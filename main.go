@@ -1,17 +1,20 @@
 // Command inkling is the Inkling desktop mail and calendar client.
 //
-// This file is the Wails layer. The work lives in plain packages under internal/; here they
-// are registered as services and nothing else happens, so the shell stays thin and replaceable
-// (ADR 0001).
+// This package is the Wails layer. The work lives in plain packages under internal/. Here they
+// are registered as services and joined to the window and the tray, and nothing else happens,
+// so the shell stays thin and replaceable (ADR 0001).
 package main
 
 import (
 	"embed"
 	"log"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/shell"
 )
 
 // The built frontend. The folder must exist before this package compiles: `wails3 build`
@@ -21,6 +24,14 @@ import (
 var assets embed.FS
 
 func main() {
+	// The app's options call the shell, and the shell needs the app's window, so the options
+	// reach it through this. It is empty for the first moments of a launch, when there is no
+	// window yet to open or to keep from closing.
+	var started atomic.Pointer[shell.Shell]
+
+	// Before the app is made: a second launch exits from inside application.New.
+	letRunningCopyComeForward()
+
 	app := application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
@@ -30,10 +41,26 @@ func main() {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		// One Inkling at a time. A second launch hands over to the one already running, which
+		// brings its window back: that is what starting Inkling means while it sits in the tray.
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: about.Identifier,
+			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+				if inkling := started.Load(); inkling != nil {
+					inkling.Open()
+				}
+			},
+		},
+		// Every quit comes through here, wherever it started: the tray, the app menu, the Dock.
+		ShouldQuit: func() bool {
+			if inkling := started.Load(); inkling != nil {
+				inkling.Quitting()
+			}
+			return true
+		},
 		Mac: application.MacOptions{
-			// Closing the window quits, as it does on Windows and Linux. That changes when
-			// there is a tray to keep running in (#10).
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
+			// Closing the window leaves Inkling in the menu bar and the Dock.
+			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		Linux: application.LinuxOptions{
 			// Without this the id would be "org.wails.inkling". Windows and macOS take
@@ -42,14 +69,43 @@ func main() {
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  about.Name,
 		Width:  1280,
 		Height: 800,
 		URL:    "/",
 	})
 
+	inkling := shell.New(mainWindow{window}, app.Quit)
+	started.Store(inkling)
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if !inkling.CloseRequested() {
+			event.Cancel()
+		}
+	})
+	// A click on the Dock icon while the window is closed.
+	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
+		inkling.Open()
+	})
+	addTray(app, inkling)
+
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// mainWindow is the app's window, as internal/shell asks for it.
+type mainWindow struct {
+	window *application.WebviewWindow
+}
+
+func (m mainWindow) Show() {
+	if m.window.IsMinimised() {
+		m.window.UnMinimise()
+	}
+	m.window.Show().Focus()
+}
+
+func (m mainWindow) Hide() {
+	m.window.Hide()
 }

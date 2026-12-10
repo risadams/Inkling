@@ -2,7 +2,7 @@
 
 Inkling is a desktop mail and calendar client for Gmail and Google Calendar, with no server of its own between you and your mail.
 
-**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
+**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up, and a tray icon the app keeps running under when the window is closed. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
 
 <!-- TODO: add the app icon or a screenshot here once there is a build to show. -->
 
@@ -50,6 +50,8 @@ wails3 build
 ```
 
 The build stops if your `wails3` isn't the pinned version, and says how to install the one that is.
+
+Closing the window doesn't stop the app. It stays in the tray, which on macOS is the menu bar, and you stop it with Quit Inkling in the tray icon's menu. Only one Inkling runs at a time: starting it again brings back the window of the one already running.
 
 The Go binary embeds `frontend/dist`, so Go tools can't compile the app until the frontend has been built once. `wails3 build` does that. To do it by hand on a fresh clone:
 

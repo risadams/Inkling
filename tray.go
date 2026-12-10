@@ -1,0 +1,39 @@
+package main
+
+import (
+	"runtime"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/icons"
+
+	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/shell"
+)
+
+// addTray puts Inkling's icon in the tray, which on macOS is the menu bar, with the menu the
+// shell asks for.
+func addTray(app *application.App, inkling *shell.Shell) {
+	tray := app.SystemTray.New()
+	tray.SetTooltip(about.Name)
+	if runtime.GOOS == "darwin" {
+		// A template icon takes the menu bar's own colour, light or dark.
+		tray.SetTemplateIcon(icons.SystrayMacTemplate)
+	}
+
+	menu := app.NewMenu()
+	for _, item := range inkling.TrayMenu() {
+		if item.Divider() {
+			menu.AddSeparator()
+			continue
+		}
+		menu.Add(item.Label).OnClick(func(*application.Context) { item.Do() })
+	}
+	tray.SetMenu(menu)
+
+	// On Windows and Linux a click on the icon opens the app and a right-click opens the menu.
+	// On macOS a click on a menu-bar icon opens its menu, which is what Wails does when it is
+	// given no click handler.
+	if runtime.GOOS != "darwin" {
+		tray.OnClick(inkling.Open)
+	}
+}

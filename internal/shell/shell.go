@@ -1,0 +1,84 @@
+// Package shell decides what Inkling's window and its tray icon do. Closing the window keeps
+// Inkling running, and the tray icon brings the window back or quits.
+//
+// It knows nothing of the toolkit that draws the window and the tray. The Wails layer hands it
+// the window and the way to quit, and calls it when something happens (ADR 0001).
+package shell
+
+import (
+	"sync/atomic"
+
+	"github.com/risadams/inkling/internal/about"
+)
+
+// Window is as much of the main window as the shell needs.
+type Window interface {
+	// Show puts the window on screen, restored if it was minimised, and gives it the focus.
+	Show()
+	// Hide takes the window off the screen and out of the taskbar. It stays loaded.
+	Hide()
+}
+
+// Shell keeps Inkling running in the tray while its window is closed.
+type Shell struct {
+	window   Window
+	quit     func()
+	quitting atomic.Bool
+}
+
+// New returns the shell for window. quit asks the toolkit to end the app.
+func New(window Window, quit func()) *Shell {
+	return &Shell{window: window, quit: quit}
+}
+
+// CloseRequested is called when the user closes the window, and reports whether the window
+// should really close. Until Inkling is quitting it shouldn't. It is hidden instead, and
+// Inkling stays in the tray: reminders fire from the local copy, so they only fire while
+// Inkling runs (docs/PLAN.md, How the calendar behaves).
+func (s *Shell) CloseRequested() bool {
+	if s.quitting.Load() {
+		return true
+	}
+	s.window.Hide()
+	return false
+}
+
+// Open brings the window back. The tray icon, the Dock, a second launch and a notification
+// all come through here.
+func (s *Shell) Open() {
+	s.window.Show()
+}
+
+// Quit ends Inkling, whether its window is on screen or hidden.
+func (s *Shell) Quit() {
+	s.Quitting()
+	s.quit()
+}
+
+// Quitting records that Inkling is on its way out, so closing the window is no longer turned
+// into hiding it. The toolkit calls it for a quit that starts somewhere else: the app menu,
+// the Dock, or the system shutting down.
+func (s *Shell) Quitting() {
+	s.quitting.Store(true)
+}
+
+// MenuItem is one line of the tray icon's menu.
+type MenuItem struct {
+	Label string
+	// Do runs when the line is chosen. A dividing line has no label and nothing to do.
+	Do func()
+}
+
+// Divider reports whether the item is a dividing line.
+func (item MenuItem) Divider() bool {
+	return item.Do == nil
+}
+
+// TrayMenu is what the tray icon offers, top to bottom.
+func (s *Shell) TrayMenu() []MenuItem {
+	return []MenuItem{
+		{Label: "Open " + about.Name, Do: s.Open},
+		{},
+		{Label: "Quit " + about.Name, Do: s.Quit},
+	}
+}

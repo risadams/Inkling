@@ -1,9 +1,12 @@
 /// <reference types="vitest/config" />
+import { readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
+import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import wails from '@wailsio/runtime/plugins/vite'
 import { contentPolicy } from './src/lib/contentPolicy.ts'
+import { carriedPackages, recordProblems, type BundledModule } from './src/lib/licenceRecord.ts'
 
 // Writes the page's Content-Security-Policy into index.html, first thing in <head>.
 function pagePolicy(): Plugin {
@@ -25,6 +28,34 @@ function pagePolicy(): Plugin {
   }
 }
 
+// Stops a production build when the page and THIRD-PARTY-NOTICES.md disagree about which
+// packages the page carries (docs/PLAN.md, House rules).
+function licenceRecord(): Plugin {
+  let notices = ''
+  let production = false
+  return {
+    name: 'inkling-licence-record',
+    apply: 'build',
+    configResolved(config) {
+      notices = resolve(config.root, '..', 'THIRD-PARTY-NOTICES.md')
+      // Only a production build is given out, and a development build may carry more.
+      production = config.mode === 'production'
+    },
+    generateBundle(_options, bundle) {
+      if (!production) return
+      const modules: BundledModule[] = []
+      for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk') continue
+        for (const [id, module] of Object.entries(output.modules)) {
+          modules.push([id, module.renderedLength])
+        }
+      }
+      const problems = recordProblems(carriedPackages(modules), readFileSync(notices, 'utf8'))
+      if (problems.length > 0) this.error(problems.join('\n'))
+    },
+  }
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   server: {
@@ -34,7 +65,7 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
-  plugins: [svelte(), wails('./bindings'), pagePolicy()],
+  plugins: [svelte(), wails('./bindings'), pagePolicy(), licenceRecord()],
   test: {
     // Unit tests live beside the code. e2e/ holds the browser tests, which are Playwright's.
     dir: 'src',

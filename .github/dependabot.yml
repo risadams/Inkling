@@ -1,0 +1,53 @@
+# Dependabot version updates. Security updates are on in the repository settings and need
+# nothing here. Minor and patch bumps are grouped into one weekly PR per ecosystem; major
+# bumps come one PR each, since they need reading. A version has to be a week old before it
+# is proposed, which is what frontend/.npmrc asks of npm too. A security update doesn't wait.
+version: 2
+updates:
+  # Workflow actions, all pinned to commit SHAs (Dependabot updates the SHA and its version
+  # comment together).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        update-types: [minor, patch]
+    labels: [dependencies, area:ci]
+
+  # The Go backend.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      go:
+        update-types: [minor, patch]
+    ignore:
+      # Wails is bumped by hand, on both of its sides at once: this module and
+      # @wailsio/runtime in frontend/ are one version (internal/houserules), and the work
+      # inside them is read again for THIRD-PARTY-NOTICES.md.
+      - dependency-name: github.com/wailsapp/wails/v3
+    labels: [dependencies, area:backend]
+
+  # The frontend (Svelte, Vite and the tools that check and test the page).
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      frontend:
+        update-types: [minor, patch]
+    ignore:
+      # The other side of Wails: see above.
+      - dependency-name: "@wailsio/runtime"
+      # Playwright's version is also the tag of the image the browser tests run in (ci.yml),
+      # which Dependabot doesn't follow. Bump the two together, by hand.
+      - dependency-name: "@playwright/test"
+    labels: [dependencies, area:ui]

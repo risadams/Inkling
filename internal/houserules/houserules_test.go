@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,11 +38,14 @@ func find(t *testing.T, pattern string, path ...string) string {
 	return match[1]
 }
 
+// The line of go.mod that says which Wails this is.
+const wailsInGoMod = `(?m)^(?:require\s+)?\s*github\.com/wailsapp/wails/v3\s+(v\S+)`
+
 // Wails is pinned to an exact version (ADR 0001), and it comes in two halves: the Go module
 // and the npm package the page talks to it with. The two are released together under one
 // version number, and one updated without the other is a mismatch nothing else would catch.
 func TestWailsIsOneVersionOnBothSides(t *testing.T) {
-	module := find(t, `(?m)^(?:require\s+)?\s*github\.com/wailsapp/wails/v3\s+(v\S+)`, "go.mod")
+	module := find(t, wailsInGoMod, "go.mod")
 
 	var manifest struct {
 		Dependencies map[string]string `json:"dependencies"`
@@ -141,5 +145,129 @@ func TestLinuxPackageNamesNoAddress(t *testing.T) {
 				t.Errorf("build/linux/nfpm/nfpm.yaml: homepage is %s, not Inkling's repository", value)
 			}
 		}
+	}
+}
+
+// requiredModules returns the path of every module go.mod requires, directly or not.
+func requiredModules(t *testing.T) []string {
+	t.Helper()
+	var modules []string
+	block := false
+	for line := range strings.Lines(read(t, "go.mod")) {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "require (":
+			block = true
+			continue
+		case line == ")":
+			block = false
+			continue
+		case !block && !strings.HasPrefix(line, "require "):
+			continue
+		}
+		fields := strings.Fields(strings.TrimPrefix(line, "require "))
+		if len(fields) >= 2 && fields[0] != "//" {
+			modules = append(modules, fields[0])
+		}
+	}
+	if len(modules) == 0 {
+		t.Fatal("go.mod: found no required modules")
+	}
+	return modules
+}
+
+// A row of a table in THIRD-PARTY-NOTICES.md: a link whose text is the name, then the
+// licence's SPDX name, then the copyright line. The frontend's build reads the same rows
+// (frontend/src/lib/licenceRecord.ts).
+var noticeRow = regexp.MustCompile(`^\| \[([^\]]+)\]\([^)]+\) \| ([^|]+) \| [^|]+ \|`)
+
+// recorded returns what the table under one heading of THIRD-PARTY-NOTICES.md names, with the
+// licence it gives for each.
+func recorded(t *testing.T, heading string) map[string]string {
+	t.Helper()
+	_, section, found := strings.Cut(read(t, "THIRD-PARTY-NOTICES.md"), "\n## "+heading+"\n")
+	if !found {
+		t.Fatalf("THIRD-PARTY-NOTICES.md has no section headed %q", heading)
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+
+	rows := map[string]string{}
+	lines := 0
+	for line := range strings.Lines(section) {
+		if !strings.HasPrefix(line, "|") {
+			continue
+		}
+		// A table's first two lines are its column names and the rule under them.
+		if lines++; lines <= 2 {
+			continue
+		}
+		row := noticeRow.FindStringSubmatch(line)
+		if row == nil {
+			t.Errorf("THIRD-PARTY-NOTICES.md, %s: a row must be a link, a licence and a copyright line, or nothing can check it:\n%s", heading, line)
+			continue
+		}
+		name, licence := row[1], strings.TrimSpace(row[2])
+		if _, twice := rows[name]; twice {
+			t.Errorf("THIRD-PARTY-NOTICES.md, %s: %s has two rows", heading, name)
+		}
+		rows[name] = licence
+	}
+	if len(rows) == 0 {
+		t.Fatalf("THIRD-PARTY-NOTICES.md: the table under %q has no rows", heading)
+	}
+	return rows
+}
+
+// Every module in go.mod is compiled into some build of Inkling, so each has its licence on
+// record (docs/PLAN.md, House rules), and the record names no module Inkling has stopped
+// using. The frontend's build does the same for the packages in the page.
+func TestEveryGoModuleHasItsLicenceOnRecord(t *testing.T) {
+	rows := recorded(t, "Go modules")
+	required := requiredModules(t)
+	for _, module := range required {
+		if _, found := rows[module]; !found {
+			t.Errorf("go.mod requires %s, and THIRD-PARTY-NOTICES.md has no row for it under Go modules: read its licence file and add one", module)
+		}
+	}
+	for module := range rows {
+		if !slices.Contains(required, module) {
+			t.Errorf("THIRD-PARTY-NOTICES.md has a row for %s under Go modules, and go.mod doesn't require it: remove the row", module)
+		}
+	}
+}
+
+// Inkling is given out under Apache-2.0 with other people's work inside it. These licences
+// allow that and ask only that their notice comes along. A dependency under any other one is
+// a decision to make before it goes in: whether Inkling can carry it, and what it asks.
+var acceptedLicences = []string{"Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT"}
+
+func TestEveryRecordedLicenceIsOneInklingAccepts(t *testing.T) {
+	notices := read(t, "THIRD-PARTY-NOTICES.md")
+	for _, heading := range []string{"Go modules", "Packages in the page", "Work inside those"} {
+		for name, licence := range recorded(t, heading) {
+			if !slices.Contains(acceptedLicences, licence) {
+				t.Errorf("THIRD-PARTY-NOTICES.md, %s: %s is under %q, which isn't a licence Inkling accepts (%s)",
+					heading, name, licence, strings.Join(acceptedLicences, ", "))
+				continue
+			}
+			// The notice a licence asks for includes its own words.
+			if !strings.Contains(notices, "\n### "+licence+"\n") {
+				t.Errorf("THIRD-PARTY-NOTICES.md, %s: %s is under %s, and the file has no \"### %s\" with that licence's words",
+					heading, name, licence, licence)
+			}
+		}
+	}
+}
+
+// Wails carries work by others under notices of its own, on both of its sides. Only a person
+// reading the two packages can list that, so the record says which Wails was read, and a new
+// Wails means reading again.
+func TestWorkInsideWailsWasReadAtThisVersion(t *testing.T) {
+	module := find(t, wailsInGoMod, "go.mod")
+	readAt := find(t, `last read at Wails (v[0-9]+\.[0-9]+\.[0-9]+)`, "THIRD-PARTY-NOTICES.md")
+	if readAt != module {
+		t.Errorf("THIRD-PARTY-NOTICES.md lists the work inside Wails as last read at %s, and go.mod has Wails %s: "+
+			"look for licence files and copyright comments inside the module and inside @wailsio/runtime, "+
+			"bring \"Work inside those\" up to date, and change the version it names", readAt, module)
 	}
 }

@@ -1,1 +1,41 @@
 # Inkling
+
+Inkling is a desktop mail and calendar client for Gmail and Google Calendar, with no server of its own between you and your mail.
+
+**There's nothing to install yet.** This repository holds the plan and the decisions behind it, and no code. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
+
+<!-- TODO: add the app icon or a screenshot here once there is a build to show. -->
+
+## Why build it
+
+Most desktop mail clients put something between you and your mailbox: an account with the vendor, a server the vendor runs, usage telemetry or an AI assistant. A [survey of nine of them](docs/research/mail-clients-survey.md) for this project found none that could be shown to go without all four. Four of the nine also sell tracking of the mail you send.
+
+Inkling goes without all of it, and it still has to be quick enough to use all day.
+
+## What's planned
+
+- **Mail and calendar share one window**, for several Google accounts at once, personal or Workspace.
+- **Nothing sits in between.** There's no Inkling account and no Inkling server, and no telemetry, tracking or AI. Apart from Google, for the accounts you add, the only thing Inkling contacts on its own is GitHub, to check for a newer release. You can turn that off.
+- **Mail is treated as hostile.** Remote images stay blocked until you allow them, and tracking pixels stay blocked after that. A message can't run script or reach the network.
+- **The cache is small and encrypted.** It holds a year of headers and a month of message bodies, with the key in your system's keychain. Gmail answers for anything older.
+- **Windows and macOS come first.** Linux follows at the public release.
+
+The plan has the full lists for [mail](docs/PLAN.md#mail) and [calendar](docs/PLAN.md#calendar), including what is left out on purpose.
+
+## Where it stands
+
+The next step is 0.1.0: five small proofs of the riskiest parts, which are the app shell, Google sign-in, the encrypted store, hostile mail, and sync inside Google's quota. The first release you could use every day is 0.6.0, when mail and calendar both work. There are no dates. A step is done when it meets its pass marks, and [the plan](docs/PLAN.md#steps) lists them.
+
+<!-- TODO: replace this section with install and run instructions once 0.1.0 produces a build. -->
+
+## How it's put together
+
+A Go backend does the work and makes every network request. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in ten short decision records under [docs/adr/](docs/adr/). The two surveys behind the feature lists are in [docs/research/](docs/research/).
+
+## Contributing
+
+There's no code to contribute to yet. When there is, the workflow is the one in [the plan](docs/PLAN.md#workflow): each issue gets a branch and one squash-merged pull request.
+
+## License
+
+[Apache-2.0](LICENSE)

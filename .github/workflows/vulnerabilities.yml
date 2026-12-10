@@ -1,0 +1,92 @@
+name: Vulnerabilities
+
+# Known vulnerabilities in what Inkling is built from (docs/PLAN.md, House rules). An advisory
+# can come out on any day, whether or not the code has changed, so this runs every morning as
+# well as when the code or its dependencies change.
+on:
+  pull_request:
+    paths:
+      - "**.go"
+      - go.mod
+      - go.sum
+      - frontend/package.json
+      - frontend/package-lock.json
+      - .github/workflows/vulnerabilities.yml
+  push:
+    branches: [main]
+    paths:
+      - "**.go"
+      - go.mod
+      - go.sum
+      - frontend/package.json
+      - frontend/package-lock.json
+      - .github/workflows/vulnerabilities.yml
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: vulnerabilities-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Dependabot doesn't follow this version: bump it by hand.
+  GOVULNCHECK: v1.11.0
+
+jobs:
+  # govulncheck reads the code as one system compiles it, and reports a vulnerability only
+  # where Inkling can reach the code that has it: in a module, or in Go's own library at the
+  # version go.mod names. Each system compiles different files, so each has a run of its own.
+  go:
+    name: Go (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Wails v3 draws its window with GTK 4 and WebKitGTK 6.0 on Linux, and its code can't be
+      # read without their headers.
+      - name: Install GTK and WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+      # main.go embeds frontend/dist, and Go won't read a package whose embedded files are
+      # missing. What the page holds makes no difference here, so an empty one stands in.
+      - name: Stand in for the built frontend
+        shell: bash
+        run: mkdir -p frontend/dist && echo '<!doctype html>' > frontend/dist/index.html
+      - name: govulncheck
+        shell: bash
+        run: go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK" ./...
+
+  # npm's own audit, read from the lockfile: nothing is installed.
+  npm:
+    name: npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # package.json lists what the page is made of under dependencies: Wails's runtime and
+      # Svelte. A known vulnerability in those, or in anything they need, fails at any level.
+      - name: What the page is made of
+        run: npm audit --package-lock-only --omit=dev
+      # The tools that build and test the page run on a developer's machine and in CI, and
+      # aren't in the app. They fail at high and critical.
+      - name: The tools that build and test it
+        run: npm audit --package-lock-only --audit-level=high

@@ -1,0 +1,156 @@
+# Third-party notices
+
+Inkling is built from work by others, under their licences. This file names each piece that ends up in the app and the licence it comes under. The licences' own words are at the end.
+
+Two checks keep the first two lists complete. A Go test in `internal/houserules` fails when a module in `go.mod` has no row here, and the frontend's build stops when the page would carry a package that has none. Each also fails on a row for something Inkling no longer uses. The Go test fails as well on a licence that isn't one of the five at the end.
+
+The copyright lines here leave out the email addresses that some of them carry. Each project's own licence file has its notice in full.
+
+## Go modules
+
+Every module in `go.mod`. No one build has them all, because some are for one system only.
+
+| Module | Licence | Copyright |
+| --- | --- | --- |
+| [git.sr.ht/~jackmordaunt/go-toast/v2](https://git.sr.ht/~jackmordaunt/go-toast) | MIT | Copyright (c) 2023 Jack Mordaunt |
+| [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | Copyright (c) 2025 Coder |
+| [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 | Copyright 2022-2026 The Ebitengine Authors |
+| [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT | Copyright © 2013-2017 Yasuhiro Matsumoto |
+| [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause | Copyright (c) 2013, Georg Reinke, Google |
+| [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
+| [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | BSD-3-Clause | Copyright 2009 The Go Authors |
+| [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause | Copyright 2009 The Go Authors |
+
+go-toast is offered under the MIT licence or the Unlicense. Inkling takes it under MIT.
+
+## Packages in the page
+
+The npm packages whose code is in the page that the app shows. Vite builds the page and isn't part of it, apart from a few lines it adds to load the page's script.
+
+| Package | Licence | Copyright |
+| --- | --- | --- |
+| [@wailsio/runtime](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
+| [svelte](https://github.com/sveltejs/svelte) | MIT | Copyright (c) 2016-2026 Svelte Contributors |
+| [vite](https://github.com/vitejs/vite) | MIT | Copyright (c) 2019-present, VoidZero Inc. and Vite contributors |
+
+## Work inside those
+
+Some of the above carry work by others under a notice of its own. Nothing can check this list. It was made by reading the packages, and it was last read at Wails v3.1.0. When `go.mod` has another Wails, the Go test fails, as a reminder to read again.
+
+| Work | Licence | Copyright | Where |
+| --- | --- | --- | --- |
+| [Go's standard library and runtime](https://github.com/golang/go) | BSD-3-Clause | Copyright 2009 The Go Authors | Every build |
+| [go-common-file-dialog](https://github.com/harry1453/go-common-file-dialog) | MIT | Copyright (c) 2019 Harry Phillips | Wails, on Windows |
+| [OpenWebView2Loader, ported to Go](https://github.com/jchv/OpenWebView2Loader) | ISC | Copyright (c) 2020 John Chadwick, Copyright (c) 2022 Wails Project Developers | Wails, on Windows |
+| [Parts of Go's runtime](https://github.com/golang/go) | BSD-3-Clause | Copyright 2009-2026 The Go Authors | purego |
+| [Nano ID](https://github.com/ai/nanoid) | MIT | Copyright 2017 Andrey Sitnik | @wailsio/runtime |
+| [is-callable](https://github.com/inspect-js/is-callable) | MIT | Copyright (c) 2015 Jordan Harband | @wailsio/runtime |
+| [htmx](https://github.com/bigskysoftware/htmx) | BSD-2-Clause | Copyright (c) 2020, Big Sky Software | @wailsio/runtime |
+| [is-promise](https://github.com/then/is-promise) | MIT | Copyright (c) 2014 Forbes Lindesay | svelte |
+
+The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. The three images under `build/` are still the template's own: `appicon.png`, which becomes the app's icon, and the two that the macOS disk image uses. All of it comes under Wails's MIT licence.
+
+## Licence texts
+
+### MIT
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### ISC
+
+```text
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
+
+Coder's copy says "and distribute" where this one says "and/or distribute".
+
+### BSD-2-Clause
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### BSD-3-Clause
+
+As Go has it.
+
+```text
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### Apache-2.0
+
+This is Inkling's own licence too. Its words are in [LICENSE](LICENSE).

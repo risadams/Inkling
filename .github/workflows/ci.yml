@@ -45,9 +45,10 @@ jobs:
           frontend=$all
           # Go code, its modules and lint settings, and what the app is built from. The guard
           # tests in internal/houserules read the frontend's package files, and the generated
-          # bindings live under frontend/, so those count for both sides.
-          if echo "$files" | grep -qE '\.go$|^internal/|^go\.(mod|sum)$|^Taskfile\.yml$|^build/|^\.golangci|^frontend/bindings/|^frontend/package(-lock)?\.json$'; then go=true; fi
-          if echo "$files" | grep -qE '^frontend/'; then frontend=true; fi
+          # bindings live under frontend/, so those count for both sides. So does the licence
+          # record, which a Go test and the frontend's build both read.
+          if echo "$files" | grep -qE '\.go$|^internal/|^go\.(mod|sum)$|^Taskfile\.yml$|^build/|^\.golangci|^frontend/bindings/|^frontend/package(-lock)?\.json$|^THIRD-PARTY-NOTICES\.md$'; then go=true; fi
+          if echo "$files" | grep -qE '^frontend/|^THIRD-PARTY-NOTICES\.md$'; then frontend=true; fi
           echo "go=$go" >> "$GITHUB_OUTPUT"
           echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
 

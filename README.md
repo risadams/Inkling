@@ -85,6 +85,8 @@ That runs one suite at a time, on about a quarter of the machine's threads, so t
 
 CI runs all of this on Windows, macOS and Linux for every pull request. The app itself has only been run on Windows so far.
 
+Two more things are checked. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the licence of everything the app is built from: a Go test fails if a module in `go.mod` is missing from it, and `npm run build` stops if the page would carry a package it doesn't name. And a workflow of its own looks for known vulnerabilities in the Go modules, in Go itself and in the npm packages. It runs when the code or its dependencies change and again every morning, because an advisory can come out on any day. [`.github/workflows/vulnerabilities.yml`](.github/workflows/vulnerabilities.yml) has the commands, if you want to run them yourself.
+
 ## Contributing
 
 The workflow is the one in [the plan](docs/PLAN.md#workflow): each issue gets a branch and one squash-merged pull request.

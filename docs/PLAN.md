@@ -256,7 +256,7 @@ These cut across every step.
 
 - **Sign-in happens in the browser.** Inkling never shows a Google password field.
 - **Secrets live in the OS keychain:** tokens, OAuth client secrets and the database key.
-- **Few dependencies, checked in CI** for known vulnerabilities, with licences recorded as in Git Revenge.
+- **Few dependencies, checked in CI** for known vulnerabilities, with licences recorded as in Git Revenge, in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
 
 **Housekeeping**
 

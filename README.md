@@ -81,6 +81,8 @@ wails3 task test
 
 That runs one suite at a time, on about a quarter of the machine's threads, so the machine stays usable while they run. Each suite has a task of its own (`test:go`, `test:unit` and `test:browser`), and `wails3 task test:go PKG=./internal/about/...` runs only the packages you name. The browser tests need Playwright's WebKit, which `npx playwright install webkit` fetches once, from `frontend/`. On Windows the Chromium tests use Edge. Anywhere else they need `npx playwright install chromium` too.
 
+The Go tests never read a real mailbox. `internal/accounttest` makes up the Google accounts they run against, mail and calendars both: the same account every time, with every address on a domain reserved for examples.
+
 `frontend/bindings` is generated from the Go services each time the app is built. Commit exactly what the build writes.
 
 CI runs all of this on Windows, macOS and Linux for every pull request. The app itself has only been run on Windows so far.

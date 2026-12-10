@@ -190,7 +190,7 @@ Noted, with no change:
 
 A first draft, to be revised after the first real measurements. The memory figure is the least certain, because the webview's share hasn't been measured.
 
-The reference is a generated mailbox, not real mail. That keeps runs repeatable and keeps mail out of test fixtures. It has three accounts, each with 100,000 cached headers and 10,000 cached bodies, which is a heavy year under the cache rule.
+The reference is a generated mailbox, not real mail. That keeps runs repeatable and keeps mail out of test fixtures. It has three accounts, each with 100,000 cached headers and 10,000 cached bodies, which is a heavy year under the cache rule. `internal/accounttest` makes it.
 
 | Measure | Target |
 |---|---|
@@ -272,7 +272,7 @@ These cut across every step.
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org/).
 - **Versioning.** Semver, from `0.1.0`.
 - **Testing.**
-  - Go tests run against generated mailboxes and calendars, never real ones.
+  - Go tests run against generated mailboxes and calendars, never real ones. `internal/accounttest` makes them.
   - Frontend tests run on both browser engines, Chromium and WebKit.
   - A suite of hostile messages runs in CI on both engines, and every one must fail to do harm.
   - CI runs on Windows, macOS and Linux.

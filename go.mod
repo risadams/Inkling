@@ -1,6 +1,6 @@
 module github.com/risadams/inkling
 
-go 1.27.4
+go 1.27.5
 
 ignore ./frontend/node_modules
 

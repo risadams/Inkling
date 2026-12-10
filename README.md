@@ -34,7 +34,7 @@ A Go backend does the work and makes every network request. A Svelte frontend in
 
 ## Building from source
 
-You'll need Go 1.27.4 or newer, Node 24, and the Wails v3 command at the version pinned in `go.mod`:
+You'll need Go 1.27.5 or newer, Node 24, and the Wails v3 command at the version pinned in `go.mod`:
 
 ```sh
 go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0

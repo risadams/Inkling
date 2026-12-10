@@ -32,11 +32,14 @@ func main() {
 	// Before the app is made: a second launch exits from inside application.New.
 	letRunningCopyComeForward()
 
+	notices := newDesktop()
+
 	app := application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
 		Services: []application.Service{
 			application.NewService(&about.Service{}),
+			application.NewService(&notificationsLifecycle{notices}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
@@ -87,6 +90,7 @@ func main() {
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		inkling.Open()
 	})
+	addTestNotification(app, inkling, notices)
 	addTray(app, inkling)
 
 	if err := app.Run(); err != nil {

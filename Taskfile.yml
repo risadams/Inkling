@@ -43,6 +43,47 @@ tasks:
     cmds:
       - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
 
+  test:
+    summary: Runs every test suite, one after another, on a share of the machine
+    desc: |
+      The Go tests, then the frontend's unit tests, then the browser tests on each engine.
+      One suite runs at a time, and each takes about a quarter of the machine's threads, so
+      the machine stays usable while they run and no test times out for want of a turn. CI
+      runs the same suites at full width, on machines of their own.
+    cmds:
+      - task: test:go
+      - task: test:unit
+      - task: test:browser
+
+  test:go:
+    summary: Runs the Go tests, one package at a time, on a quarter of the machine's threads
+    desc: |
+      To run only what you changed, name the packages:
+        wails3 task test:go PKG=./internal/about/...
+    vars:
+      SHARE: '{{max 1 (div numCPU 4)}}'
+      PKG: '{{.PKG | default "./..."}}'
+    preconditions:
+      - sh: '[ -d frontend/dist ]'
+        msg: |
+          frontend/dist isn't there yet, and the Go code embeds it. Run `wails3 build` once, or
+          build the frontend by hand as the README shows.
+    cmds:
+      - go test -p 1 -parallel {{.SHARE}} {{.PKG}}
+
+  test:unit:
+    summary: Runs the frontend's unit tests
+    dir: frontend
+    cmds:
+      - npm test
+
+  test:browser:
+    summary: Runs the browser tests on Chromium, then on WebKit
+    dir: frontend
+    cmds:
+      - npm run test:browser
+      - npm run test:browser:webkit
+
   check:wails3:
     summary: Checks that the wails3 on the PATH is the version go.mod pins
     desc: |

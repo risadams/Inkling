@@ -8,16 +8,20 @@
     "build:dev": "vite build --minify false --mode development",
     "build": "vite build --mode production",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit -p e2e",
     "lint": "eslint .",
-    "test": "vitest run --dir src"
+    "test": "vitest run",
+    "test:browser": "playwright test --project=chromium",
+    "test:browser:webkit": "playwright test --project=webkit"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
+    "@types/node": "^24.19.4",
     "eslint": "^10.16.0",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.14.0",

@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { availableParallelism } from 'node:os'
 import { defineConfig, type Plugin } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import wails from '@wailsio/runtime/plugins/vite'
@@ -34,4 +35,12 @@ export default defineConfig({
     strictPort: true,
   },
   plugins: [svelte(), wails('./bindings'), pagePolicy()],
+  test: {
+    // Unit tests live beside the code. e2e/ holds the browser tests, which are Playwright's.
+    dir: 'src',
+    // On a desk, the tests take a quarter of the machine's threads and leave the rest, so the
+    // machine stays usable while they run and no test times out for want of a turn. A CI
+    // machine is the tests' own, so there Vitest's default stands.
+    maxWorkers: process.env.CI ? undefined : Math.max(1, Math.floor(availableParallelism() / 4)),
+  },
 })

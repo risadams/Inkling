@@ -60,20 +60,26 @@ npm run build
 cd ..
 ```
 
-Then the checks:
+Then the linters:
 
 ```sh
-go test ./...
 golangci-lint run
 cd frontend
 npm run check
 npm run lint
-npm test
 ```
+
+And the tests, which are the Go tests, the frontend's unit tests, and the browser tests on Chromium and WebKit:
+
+```sh
+wails3 task test
+```
+
+That runs one suite at a time, on about a quarter of the machine's threads, so the machine stays usable while they run. Each suite has a task of its own (`test:go`, `test:unit` and `test:browser`), and `wails3 task test:go PKG=./internal/about/...` runs only the packages you name. The browser tests need Playwright's WebKit, which `npx playwright install webkit` fetches once, from `frontend/`. On Windows the Chromium tests use Edge. Anywhere else they need `npx playwright install chromium` too.
 
 `frontend/bindings` is generated from the Go services each time the app is built. Commit exactly what the build writes.
 
-So far the app has been built and run on Windows only. macOS and Linux wait on the CI workflow.
+CI runs all of this on Windows, macOS and Linux for every pull request. The app itself has only been run on Windows so far.
 
 ## Contributing
 

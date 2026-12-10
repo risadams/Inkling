@@ -1,0 +1,77 @@
+// Stands in for the Go backend. The page calls Go by posting to /wails/runtime on its own
+// origin, so a test answers those requests and everything in the page stays real: the built
+// bundle, the generated bindings and the Wails runtime.
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+
+/**
+ * What the backend gives for each Go method, named as "package.Method" ("about.Version"). A
+ * function is called with the page's arguments, and one that throws is a call that fails.
+ */
+export type Answers = Record<string, unknown>
+
+export interface Backend {
+  /** Every call the page made, in order: the method's name, then its arguments. */
+  calls: [string, ...unknown[]][]
+}
+
+const BINDINGS = fileURLToPath(new URL('../bindings/github.com/risadams/inkling/internal/', import.meta.url))
+
+// The generated bindings call Go methods by number. Reading the number out of the binding ties
+// a test's "about.Version" to the Go method of that name: rename the method and the test fails
+// here, instead of passing against an answer nothing asks for any more.
+function methodID(name: string): number {
+  const [pkg, method] = name.split('.')
+  let source: string
+  try {
+    source = readFileSync(`${BINDINGS}${pkg}/service.ts`, 'utf8')
+  } catch {
+    throw new Error(`"${name}": the generated bindings have no package "${pkg}"`)
+  }
+  const match = new RegExp(`export function ${method}\\(.*?\\$Call\\.ByID\\((\\d+)`, 's').exec(source)
+  if (!match) throw new Error(`"${name}": the generated bindings for "${pkg}" have no method "${method}"`)
+  return Number(match[1])
+}
+
+// What the Wails runtime posts for a call to a bound method.
+interface RuntimeRequest {
+  object: number
+  method: number
+  args?: { methodID?: number; args?: unknown[] }
+}
+
+/** Answers the page's calls to Go. Call it before the page loads. */
+export async function stubBackend(page: Page, answers: Answers): Promise<Backend> {
+  const known = new Map(Object.entries(answers).map(([name, answer]) => [methodID(name), { name, answer }]))
+  const backend: Backend = { calls: [] }
+
+  await page.route('**/wails/**', async (route) => {
+    const request = route.request()
+    // The runtime also looks for an optional /wails/custom.js. The app has none.
+    if (new URL(request.url()).pathname !== '/wails/runtime') {
+      await route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' })
+      return
+    }
+
+    const sent = request.postDataJSON() as RuntimeRequest
+    // Object 0, method 0 is a call to a bound Go method.
+    const bound = sent.object === 0 && sent.method === 0 ? known.get(sent.args?.methodID ?? -1) : undefined
+    if (!bound) {
+      const message = `the test gave no answer for ${JSON.stringify(sent)}`
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'ReferenceError', message }) })
+      return
+    }
+
+    const args = sent.args?.args ?? []
+    backend.calls.push([bound.name, ...args])
+    try {
+      const value: unknown = typeof bound.answer === 'function' ? await (bound.answer as (...args: unknown[]) => unknown)(...args) : bound.answer
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) })
+    } catch (error) {
+      await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'RuntimeError', message: String(error) }) })
+    }
+  })
+
+  return backend
+}

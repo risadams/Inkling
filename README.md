@@ -2,7 +2,7 @@
 
 Inkling is a desktop mail and calendar client for Gmail and Google Calendar, with no server of its own between you and your mail.
 
-**There's nothing to install yet.** This repository holds the plan and the decisions behind it, and no code. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
+**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
 
 <!-- TODO: add the app icon or a screenshot here once there is a build to show. -->
 
@@ -32,9 +32,52 @@ The next step is 0.1.0: five small proofs of the riskiest parts, which are the a
 
 A Go backend does the work and makes every network request. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in ten short decision records under [docs/adr/](docs/adr/). The two surveys behind the feature lists are in [docs/research/](docs/research/).
 
+## Building from source
+
+You'll need Go 1.27.4 or newer, Node 24, and the Wails v3 command at the version pinned in `go.mod`:
+
+```sh
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+```
+
+`wails3 doctor` says what else your platform needs. On Windows 11 that is nothing more.
+
+To run the app with hot reload, or build it to `bin/inkling` (`bin\inkling.exe` on Windows):
+
+```sh
+wails3 dev
+wails3 build
+```
+
+The build stops if your `wails3` isn't the pinned version, and says how to install the one that is.
+
+The Go binary embeds `frontend/dist`, so Go tools can't compile the app until the frontend has been built once. `wails3 build` does that. To do it by hand on a fresh clone:
+
+```sh
+cd frontend
+npm ci
+npm run build
+cd ..
+```
+
+Then the checks:
+
+```sh
+go test ./...
+golangci-lint run
+cd frontend
+npm run check
+npm run lint
+npm test
+```
+
+`frontend/bindings` is generated from the Go services each time the app is built. Commit exactly what the build writes.
+
+So far the app has been built and run on Windows only. macOS and Linux wait on the CI workflow.
+
 ## Contributing
 
-There's no code to contribute to yet. When there is, the workflow is the one in [the plan](docs/PLAN.md#workflow): each issue gets a branch and one squash-merged pull request.
+The workflow is the one in [the plan](docs/PLAN.md#workflow): each issue gets a branch and one squash-merged pull request.
 
 ## License
 

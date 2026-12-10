@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0",
-    "svelte": "^5.59.2"
+    "svelte": "^5.60.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

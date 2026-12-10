@@ -3,6 +3,10 @@
 frontend/dist/
 frontend/node_modules/
 
+# Written by the browser tests
+frontend/test-results/
+frontend/playwright-report/
+
 # Written by every build from build/appicon.png
 build/windows/icon.ico
 build/darwin/icons.icns

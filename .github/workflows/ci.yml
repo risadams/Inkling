@@ -1,0 +1,208 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # What a change can affect. Pull requests skip the jobs for the side they don't touch; pushes
+  # to main and changes to the workflows run everything.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          echo "$files"
+          all=false
+          if echo "$files" | grep -qE '^\.github/workflows/'; then all=true; fi
+          go=$all
+          frontend=$all
+          # Go code, its modules and lint settings, and what the app is built from. The guard
+          # tests in internal/houserules read the frontend's package files, and the generated
+          # bindings live under frontend/, so those count for both sides.
+          if echo "$files" | grep -qE '\.go$|^internal/|^go\.(mod|sum)$|^Taskfile\.yml$|^build/|^\.golangci|^frontend/bindings/|^frontend/package(-lock)?\.json$'; then go=true; fi
+          if echo "$files" | grep -qE '^frontend/'; then frontend=true; fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+
+  frontend:
+    name: Frontend (check, lint, test, build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  # Windows shows the page in a Chromium web view, and macOS and Linux show it in a WebKit one,
+  # so the page is tested in both engines (ADR 0010).
+  browser:
+    name: Browser (${{ matrix.browser }})
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # Playwright's own image has the browsers and the system packages they need, so nothing is
+    # downloaded or installed with apt. Its version must match @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Playwright matches the image
+        run: |
+          v=$(node -p "require('@playwright/test/package.json').version")
+          if [ "$v" != "1.65.1" ]; then
+            echo "::error::@playwright/test is $v but the browser job's image is v1.65.1. Update the image tag in ci.yml."
+            exit 1
+          fi
+      - run: npx playwright test --project=${{ matrix.browser }}
+        env:
+          HOME: /root
+
+  go:
+    name: Go and the app (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Wails v3 draws its window with GTK 4 and WebKitGTK 6.0 on Linux.
+      - name: Install GTK and WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+      # The work lives under internal/, in packages that need neither Wails nor a built
+      # frontend (ADR 0001). Running their tests first, before either exists, keeps that true.
+      - name: go test ./internal/... before anything is built
+        run: go test ./internal/...
+      # main.go embeds frontend/dist, so the frontend is built before any Go tool sees it.
+      - name: Build frontend
+        working-directory: frontend
+        shell: bash
+        run: npm ci && npm run build
+      - run: go vet ./...
+      - name: go test
+        shell: bash
+        # The race detector needs cgo: macOS and Linux runners have a compiler, Windows
+        # runners have no gcc.
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then go test ./...; else go test -race ./...; fi
+      # Lint findings are the same on every OS, so one run is enough.
+      - if: runner.os == 'Linux'
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+      # go.mod is the one place that says which Wails this is. The build refuses any other
+      # wails3 (Taskfile.yml, check:wails3).
+      - name: Read the Wails version from go.mod
+        id: wails
+        shell: bash
+        run: echo "version=$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wails3
+        with:
+          path: ~/go/bin/wails3*
+          key: wails3-${{ runner.os }}-${{ runner.arch }}-${{ steps.wails.outputs.version }}
+      - name: Install the wails3 command
+        if: steps.wails3.outputs.cache-hit != 'true'
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@${{ steps.wails.outputs.version }}
+      - name: wails3 build
+        run: wails3 build
+      # The build writes go.mod and go.sum (go mod tidy), the lockfile (npm install) and
+      # frontend/bindings again. If any of them changed, what's committed is out of date: the
+      # page would call Go methods as they were, and svelte-check, which reads the committed
+      # bindings, wouldn't notice. Anything new and untracked is a build output that
+      # .gitignore doesn't know about yet.
+      - name: Building changed no committed file
+        shell: bash
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            git status --porcelain
+            git diff
+            echo "::error::Building changed files that are committed, or left new ones behind. Run 'wails3 build' and commit what it writes, or add the new files to .gitignore."
+            exit 1
+          fi
+
+  # One check that says whether the run passed: every job passed or was skipped as
+  # unaffected.
+  result:
+    name: CI
+    if: always()
+    needs: [changes, frontend, browser, go]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS"
+          if [ "$FAILED" = "true" ]; then exit 1; fi

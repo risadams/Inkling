@@ -1,0 +1,73 @@
+version: '3'
+
+vars:
+  APP_NAME: "inkling"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  # Target OS for build/package/run. Defaults to the host OS, and is overridden
+  # by `wails3 build GOOS=...` (or the GOOS env var) for cross-compilation. The
+  # tasks below dispatch to the matching platform Taskfile via this variable.
+  GOOS: '{{.GOOS | default OS}}'
+
+# Inkling builds for Windows, macOS and Linux (ADR 0010). The iOS and Android
+# Taskfiles and the server-mode tasks that `wails3 init` generates are left out.
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    deps:
+      - task: check:wails3
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    deps:
+      - task: check:wails3
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  check:wails3:
+    summary: Checks that the wails3 on the PATH is the version go.mod pins
+    desc: |
+      Wails is pinned to an exact version (ADR 0001). The library comes from go.mod and the
+      frontend runtime from package.json, and a test holds those two together. The wails3
+      command is installed by hand, so this holds it to the same version: it writes the
+      bindings and the Windows resources, and a different version writes different ones.
+    internal: true
+    run: once
+    vars:
+      PINNED:
+        sh: go list -m -f '{{"{{"}}.Version{{"}}"}}' github.com/wailsapp/wails/v3
+    preconditions:
+      # wails3 prints its version on stderr.
+      - sh: '[ "$(wails3 version 2>&1)" = "{{.PINNED}}" ]'
+        msg: |
+          The wails3 on your PATH is not {{.PINNED}}, the version go.mod pins. Install it with:
+            go install github.com/wailsapp/wails/v3/cmd/wails3@{{.PINNED}}
+
+  install:msix:tools:
+    summary: Installs tools required for Windows MSIX packaging
+    cmds:
+      - task: windows:install:msix:tools
+
+  setup:docker:
+    summary: Builds Docker image for cross-compilation (~800MB download)
+    cmds:
+      - task: common:setup:docker

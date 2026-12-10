@@ -1,0 +1,17 @@
+/* Plain on purpose. The look of the shell is its own track (docs/PLAN.md, Frontend), and
+   screens stay plain until it lands. The font is the system's: every asset ships inside the
+   app, and nothing is fetched (ADR 0008). */
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 40rem;
+  padding: 2rem;
+}

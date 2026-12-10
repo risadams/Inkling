@@ -105,3 +105,25 @@ func TestTheTrayMenuOpensAndQuits(t *testing.T) {
 		t.Errorf("%q asked to quit %d times, want once", menu[2].Label, *quits)
 	}
 }
+
+func TestLinesAddedToTheTrayMenuGoBetweenOpenAndQuit(t *testing.T) {
+	s, _, _ := started()
+	var chosen []string
+	s.AddToTray(MenuItem{Label: "First", Do: func() { chosen = append(chosen, "first") }})
+	s.AddToTray(MenuItem{Label: "Second", Do: func() { chosen = append(chosen, "second") }})
+
+	menu := s.TrayMenu()
+
+	var labels []string
+	for _, item := range menu {
+		labels = append(labels, item.Label)
+	}
+	if want := []string{"Open Inkling", "", "First", "Second", "", "Quit Inkling"}; !slices.Equal(labels, want) {
+		t.Fatalf("the tray menu reads %q, want %q", labels, want)
+	}
+	menu[2].Do()
+	menu[3].Do()
+	if want := []string{"first", "second"}; !slices.Equal(chosen, want) {
+		t.Errorf("choosing the added lines did %v, want %v", chosen, want)
+	}
+}

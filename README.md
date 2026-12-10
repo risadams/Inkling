@@ -2,7 +2,7 @@
 
 Inkling is a desktop mail and calendar client for Gmail and Google Calendar, with no server of its own between you and your mail.
 
-**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up, and a tray icon the app keeps running under when the window is closed. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
+**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up, a tray icon the app keeps running under when the window is closed, and a test notification whose buttons reach the app. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
 
 <!-- TODO: add the app icon or a screenshot here once there is a build to show. -->
 
@@ -52,6 +52,8 @@ wails3 build
 The build stops if your `wails3` isn't the pinned version, and says how to install the one that is.
 
 Closing the window doesn't stop the app. It stays in the tray, which on macOS is the menu bar, and you stop it with Quit Inkling in the tray icon's menu. Only one Inkling runs at a time: starting it again brings back the window of the one already running.
+
+The tray icon's menu also has Send a test notification. One of the notification's buttons brings the window back. The other is answered with a second notification, and leaves the window closed if it was closed. If the system has notifications turned off, Inkling says so. On macOS a notification needs the app to be in a bundle, which `wails3 dev` makes for itself and `wails3 package` makes as `bin/inkling.app`.
 
 The Go binary embeds `frontend/dist`, so Go tools can't compile the app until the frontend has been built once. `wails3 build` does that. To do it by hand on a fresh clone:
 

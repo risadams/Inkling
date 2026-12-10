@@ -24,6 +24,8 @@ type Shell struct {
 	window   Window
 	quit     func()
 	quitting atomic.Bool
+	// Lines other parts of Inkling have added to the tray menu.
+	added []MenuItem
 }
 
 // New returns the shell for window. quit asks the toolkit to end the app.
@@ -74,11 +76,18 @@ func (item MenuItem) Divider() bool {
 	return item.Do == nil
 }
 
+// AddToTray gives the tray menu lines besides the shell's own. They go between Open and Quit,
+// in the order they were added. Add them before the tray icon is made.
+func (s *Shell) AddToTray(items ...MenuItem) {
+	s.added = append(s.added, items...)
+}
+
 // TrayMenu is what the tray icon offers, top to bottom.
 func (s *Shell) TrayMenu() []MenuItem {
-	return []MenuItem{
-		{Label: "Open " + about.Name, Do: s.Open},
-		{},
-		{Label: "Quit " + about.Name, Do: s.Quit},
+	menu := []MenuItem{{Label: "Open " + about.Name, Do: s.Open}}
+	if len(s.added) > 0 {
+		menu = append(menu, MenuItem{})
+		menu = append(menu, s.added...)
 	}
+	return append(menu, MenuItem{}, MenuItem{Label: "Quit " + about.Name, Do: s.Quit})
 }

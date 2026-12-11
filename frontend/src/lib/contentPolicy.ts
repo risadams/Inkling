@@ -10,6 +10,8 @@
  * - Scripts, styles, pictures and fonts come from the app's own files. There is no inline
  *   script, no eval, and no http:, https:, data: or blob: source anywhere.
  * - `connect-src` is the app too: that is how the page calls Go.
+ * - `frame-src` is the app too: messages are shown in frames that Go serves from the app's own
+ *   address, each with a stricter policy of its own (ADR 0006, internal/frame).
  * - Styles may be inline, because Svelte sets them. With every other source closed, a style
  *   can't fetch anything.
  *
@@ -40,6 +42,7 @@ export function contentPolicy(dev = false): string {
     `img-src ${OWN}`,
     `font-src ${OWN}`,
     `connect-src ${OWN}${dev ? ` ${HOT_RELOAD}` : ''}`,
+    `frame-src ${OWN}`,
     "base-uri 'none'",
     "form-action 'none'",
   ].join('; ')

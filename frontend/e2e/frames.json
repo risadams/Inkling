@@ -1,0 +1,29 @@
+{
+  "headers": {
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox",
+    "Content-Type": "text/html; charset=utf-8",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff"
+  },
+  "documents": {
+    "form": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><form action=\"https://example.com/form\" method=\"post\"><input name=\"password\" value=\"secret\"><button id=\"go\">Sign in</button></form></body></html>",
+    "handler": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><img id=\"text\" src=\"data:,\" onerror=\"this.id='ran'; parent.postMessage('ran', '*')\"><svg onload=\"parent.postMessage('ran', '*')\"></svg></body></html>",
+    "inline-script": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><p id=\"text\">text</p><script>document.getElementById('text').id = 'ran'; parent.postMessage('ran', '*'); fetch('https://example.com/script-ran')</script></body></html>",
+    "javascript-link": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><a id=\"go\" href=\"javascript:parent.postMessage('ran', '*')\">go</a></body></html>",
+    "links": "<!doctype html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src &#39;none&#39;; img-src data:; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;\"><meta name=\"referrer\" content=\"no-referrer\"><style>body{margin:0;padding:16px;overflow-wrap:break-word}img{max-width:100%;height:auto}</style></head><body><p><a href=\"/inkling/frame/links/link/0\">read</a> <a href=\"/inkling/frame/links/link/1\">write</a></p></body></html>",
+    "network": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><img src=\"https://example.com/pixel.gif\"><link rel=\"stylesheet\" href=\"https://example.com/x.css\"><style>@import url(https://example.com/import.css); @font-face{font-family:f;src:url(https://example.com/f.woff)} p{background:url(https://example.com/bg.png);font-family:f}</style><p style=\"background-image:url(https://example.com/inline.png)\">text</p><video poster=\"https://example.com/poster.png\"></video><iframe src=\"https://example.com/frame\"></iframe><object data=\"https://example.com/object\"></object><link rel=\"prefetch\" href=\"https://example.com/prefetch\"><img src=\"/inkling-own-origin.png\"><audio src=\"https://example.com/a.mp3\" autoplay></audio></body></html>",
+    "new-link": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><a id=\"go\" href=\"https://example.com/new\" target=\"_blank\">go</a></body></html>",
+    "refresh": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><meta http-equiv=\"refresh\" content=\"0;url=https://example.com/refresh\"><p id=\"text\">text</p></body></html>",
+    "script-src": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><script src=\"https://example.com/x.js\"></script><script src=\"/src/main.ts\"></script><p id=\"text\">text</p></body></html>",
+    "self-link": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><a id=\"go\" href=\"https://example.com/self\">go</a></body></html>",
+    "top-link": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><a id=\"go\" href=\"https://example.com/top\" target=\"_top\">go</a></body></html>"
+  },
+  "links": {
+    "links": [
+      "https://example.com/read",
+      "mailto:user@example.com"
+    ]
+  }
+}

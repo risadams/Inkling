@@ -50,6 +50,11 @@ describe('contentPolicy', () => {
     }
   })
 
+  it('frames only what the app itself serves', () => {
+    // Messages, which Go serves under /inkling/frame/ with their own policy.
+    expect(directives(contentPolicy()).get('frame-src')).toEqual(["'self'", 'wails:'])
+  })
+
   it('keeps the page from being re-based or posting a form anywhere', () => {
     const policy = directives(contentPolicy())
     expect(policy.get('base-uri')).toEqual(["'none'"])

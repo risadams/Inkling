@@ -66,3 +66,16 @@ func TestReplyToWhatTheUserSent(t *testing.T) {
 		t.Errorf("to %v", got)
 	}
 }
+
+func TestReplyGoesWhereTheSenderAsks(t *testing.T) {
+	listed := original
+	listed.ReplyTo = []store.Address{{Name: "The list", Email: "list@example.org"}}
+	d := Reply(listed, "", mine, true)
+	if got := emails(d.To); !slices.Equal(got, []string{"list@example.org"}) {
+		t.Errorf("to %v", got)
+	}
+	// Reply all still copies everyone else.
+	if got := emails(d.Cc); !slices.Contains(got, "bob@example.org") {
+		t.Errorf("cc %v", got)
+	}
+}

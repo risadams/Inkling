@@ -117,6 +117,11 @@ CREATE TABLE inline (
 	PRIMARY KEY (message, cid)
 ) STRICT;
 `,
+	// 4: where a message's sender asks for replies to go (Reply-To), as JSON. Messages kept
+	// before this step have none, and replies to them go to From.
+	`
+ALTER TABLE messages ADD COLUMN reply_to TEXT NOT NULL DEFAULT '[]';
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

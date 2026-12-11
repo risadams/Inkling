@@ -63,6 +63,7 @@ type Gmail struct {
 	fetched    []string            // the attachments asked for, in order
 	sent       []Sent              // what was sent, in order
 	unverified []string            // send-as addresses Gmail hasn't verified
+	replyTo    map[string]string   // Reply-To headers a test gave messages
 	units      int
 	requests   []string
 	refuse     []int // the statuses to answer the next fetches with, instead of the message
@@ -398,6 +399,11 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 		{"List-Id", m.ListID},
 		{"MIME-Version", "1.0"},
 	}
+	g.mu.Lock()
+	if to, ok := g.replyTo[m.ID]; ok {
+		headers = append(headers, [2]string{"Reply-To", to})
+	}
+	g.mu.Unlock()
 	var kept []map[string]string
 	for _, h := range headers {
 		if h[1] == "" || (!whole && !slices.ContainsFunc(only, func(o string) bool { return strings.EqualFold(o, h[0]) })) {
@@ -772,4 +778,14 @@ func (g *Gmail) Unverified(email string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.unverified = append(g.unverified, email)
+}
+
+// ReplyTo gives a message a Reply-To header, as a mailing list does.
+func (g *Gmail) ReplyTo(id, header string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.replyTo == nil {
+		g.replyTo = map[string]string{}
+	}
+	g.replyTo[id] = header
 }

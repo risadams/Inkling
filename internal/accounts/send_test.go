@@ -16,6 +16,19 @@ func TestSendingAndReplying(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		account := accounttest.New(1, accounttest.Small)
+		var original, listed accounttest.Message
+		for n := 0; listed.ID == ""; n++ {
+			m := account.Message(n)
+			if !m.Has("INBOX") || m.Has("SPAM") || m.Has("TRASH") || m.Has("SENT") {
+				continue
+			}
+			if original.ID == "" {
+				original = m
+			} else if m.ThreadID != original.ThreadID {
+				listed = m
+			}
+		}
+		r.google.gmail.ReplyTo(listed.ID, `"The list" <list@example.org>`)
 		s := r.service(t)
 		defer s.stop()
 		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
@@ -69,15 +82,13 @@ func TestSendingAndReplying(t *testing.T) {
 		sent(1)
 
 		// A reply, in its conversation.
-		var original accounttest.Message
-		for n := 0; ; n++ {
-			if original = account.Message(n); original.Has("INBOX") && !original.Has("SPAM") && !original.Has("TRASH") && !original.Has("SENT") {
-				break
-			}
-		}
 		d, err := s.Reply(t.Context(), a.Name, original.ThreadID, original.ID, false)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// A message that asks for replies elsewhere.
+		if l, err := s.Reply(t.Context(), a.Name, listed.ThreadID, listed.ID, false); err != nil || len(l.To) != 1 || l.To[0].Email != "list@example.org" {
+			t.Errorf("a reply to a list goes to %+v (%v)", l.To, err)
 		}
 		if len(d.To) != 1 || !strings.EqualFold(d.To[0].Email, original.From.Email) || d.ThreadID != original.ThreadID || d.InReplyTo == "" {
 			t.Errorf("reply %+v", d)

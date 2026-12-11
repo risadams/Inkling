@@ -160,6 +160,7 @@
       <button disabled={acting} onclick={() => act('archive')}>Archive</button>
       <button disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}>{starred ? '★ Starred' : '☆ Star'}</button>
       <button disabled={acting} onclick={() => act('trash')}>Delete</button>
+      <button disabled={acting} onclick={() => act('unread')}>Mark unread</button>
     </div>
   {/if}
   {#if failed}

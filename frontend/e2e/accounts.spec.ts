@@ -349,6 +349,13 @@ test('archives, stars and deletes a conversation, and undoes it', async ({ page,
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(2)
   expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'untrash'])
+
+  // Marked unread, it closes and stays in the list: reading it would mark it read again.
+  await list.getByRole('button', { name: /Subject 2/ }).click()
+  await tools.getByRole('button', { name: 'Mark unread' }).click()
+  await expect(reading).toHaveCount(0)
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'unread'])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

@@ -3,8 +3,8 @@
   // Google every ten minutes; a week further off is read from Google when shown. Read only, for now.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-  import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
-  import { addDays, answer, daysOf, hours, isoRange, on, sameDay, weekOf, weekText } from './lib/calendar'
+  import { addDays, answer, daysOf, hours, isoRange, midnight, on, place, sameDay, weekOf, weekText } from './lib/calendar'
+  import EventDetails from './lib/EventDetails.svelte'
   import { reason, when } from './lib/accounts'
 
   let { account }: { account: string } = $props()
@@ -59,16 +59,34 @@
     hidden = show ? hidden.filter((h) => h !== id) : [...hidden, id]
   }
 
-  /** Google's notes may be simple HTML: shown as text. DOMParser runs nothing it reads. */
-  function notesText(notes: string): string {
-    if (!/[<&]/.test(notes)) return notes
-    const doc = new DOMParser().parseFromString(notes.replace(/<br\s*\/?>/gi, '\n'), 'text/html')
-    return doc.body.textContent ?? ''
-  }
+  // Shown as a week of hours, or as a list of days; the user's choice, kept for next time.
+  let view = $state<'week' | 'list'>(localStorage.getItem('inkling.calendar.view') === 'list' ? 'list' : 'week')
+  $effect(() => localStorage.setItem('inkling.calendar.view', view))
 
-  function who(e: Event): string {
-    return e.organiser.self ? 'You' : e.organiser.name || e.organiser.email
-  }
+  // The event opened in the week, by its calendar and ID.
+  let opened = $state('')
+  const openedEvent = $derived(events.find((e) => e.calendarId + '\n' + e.id === opened))
+  $effect(() => {
+    void monday
+    opened = ''
+  })
+
+  // Now, to the minute, for the line across today.
+  let now = $state(new Date())
+  $effect(() => {
+    const timer = setInterval(() => (now = new Date()), 60_000)
+    return () => clearInterval(timer)
+  })
+  const nowAt = $derived((+now - +midnight(now)) / (24 * 60 * 60 * 1000))
+
+  // The hours open on seven in the morning.
+  let scroller = $state<HTMLElement | null>(null)
+  $effect(() => {
+    if (scroller && view === 'week') scroller.scrollTop = 7 * HOUR - 12
+  })
+  const HOUR = 48
+  const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
+  const dayShort = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' })
 </script>
 
 <section class="calendar" aria-labelledby="calendar-heading" aria-busy={loading}>
@@ -78,6 +96,10 @@
       <button class="quiet" onclick={() => (monday = addDays(monday, -7))}>Previous week</button>
       <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
       <button class="quiet" onclick={() => (monday = addDays(monday, 7))}>Next week</button>
+      <span class="views">
+        <button class="quiet" aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
+        <button class="quiet" aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
+      </span>
     </div>
   </header>
   {#if failed}
@@ -103,6 +125,61 @@
   {#if loading && !agenda}
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
+  {#if view === 'week'}
+    <div class="week" class:stale={loading} role="group" aria-label="Week">
+      <div class="heads">
+        <span></span>
+        {#each days as day (+day)}
+          <span class="head" class:now={sameDay(day, now)}>{dayShort.format(day)}</span>
+        {/each}
+      </div>
+      <div class="whole">
+        <span class="meta small">All day</span>
+        {#each days as day (+day)}
+          <ul aria-label="{dayName.format(day)}, all day">
+            {#each on(day, events).filter((e) => e.allDay) as e (e.calendarId + e.id)}
+              <li>
+                <button class="block" class:declined={e.response === 'declined'} aria-pressed={opened === e.calendarId + '\n' + e.id} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === e.calendarId + '\n' + e.id ? '' : e.calendarId + '\n' + e.id)}>{e.summary || '(No title)'}</button>
+              </li>
+            {/each}
+          </ul>
+        {/each}
+      </div>
+      <div class="hours" bind:this={scroller}>
+        <div class="clock" style:height="{24 * HOUR}px">
+          {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}
+            <span style:top="{h * HOUR}px">{h === 0 ? '' : clock.format(new Date(2000, 0, 1, h))}</span>
+          {/each}
+        </div>
+        {#each days as day (+day)}
+          <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)}>
+            {#each place(day, events) as p (p.event.calendarId + p.event.id)}
+              {@const e = p.event}
+              {@const key = e.calendarId + '\n' + e.id}
+              <li style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
+                <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} aria-pressed={opened === key} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === key ? '' : key)}>
+                  <span class="what">{e.summary || '(No title)'}</span>
+                  <span class="time">{hours(e, day)}</span>
+                </button>
+              </li>
+            {/each}
+            {#if sameDay(day, now)}<li class="now-line" style:top="{nowAt * 100}%" aria-hidden="true"></li>{/if}
+          </ol>
+        {/each}
+      </div>
+    </div>
+    {#if openedEvent}
+      {@const said = answer(openedEvent.response)}
+      <aside class="opened" aria-label="Event">
+        <header>
+          <h3>{openedEvent.summary || '(No title)'}</h3>
+          <button class="quiet" onclick={() => (opened = '')}>Close</button>
+        </header>
+        <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
+        <EventDetails event={openedEvent} />
+      </aside>
+    {/if}
+  {:else}
   <ol class="days" class:stale={loading}>
     {#each days as day (+day)}
       {@const listed = on(day, events)}
@@ -122,17 +199,7 @@
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <dl>
-                    {#if e.location}<dt>Where</dt><dd>{e.location}</dd>{/if}
-                    {#if e.meeting}<dt>Video call</dt><dd class="mono">{e.meeting}</dd>{/if}
-                    {#if e.repeats}<dt>Repeats</dt><dd>Yes</dd>{/if}
-                    <dt>Organiser</dt><dd>{who(e)}</dd>
-                    {#if e.guests?.length}
-                      <dt>Guests</dt>
-                      <dd>{e.guests.map((g) => (g.self ? 'You' : g.name || g.email)).join(', ')}</dd>
-                    {/if}
-                  </dl>
-                  {#if e.notes}<p class="notes">{notesText(e.notes)}</p>{/if}
+                  <EventDetails event={e} />
                 </details>
               </li>
             {/each}
@@ -141,6 +208,7 @@
       </li>
     {/each}
   </ol>
+  {/if}
 </section>
 
 <style>
@@ -244,20 +312,125 @@
   .tentative .what {
     font-style: italic;
   }
-  details dl {
+  .views {
+    margin-left: 12px;
+    display: inline-flex;
+    gap: 2px;
+  }
+  .views [aria-pressed='true'] {
+    background: var(--paper-deep);
+  }
+  .week {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+    margin-top: 8px;
+    border-top: 1px solid var(--rule);
+  }
+  .heads,
+  .whole,
+  .hours {
     display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 2px 12px;
-    margin: 4px 0 4px 14px;
-    font-size: 13px;
+    grid-template-columns: 3.5em repeat(7, minmax(0, 1fr));
   }
-  details dd {
+  .head {
+    padding: 4px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    text-align: center;
+  }
+  .head.now {
+    color: var(--rose-deep);
+    font-weight: 600;
+  }
+  .whole {
+    border-bottom: 1px solid var(--rule);
+  }
+  .whole ul {
     margin: 0;
-    overflow-wrap: anywhere;
+    padding: 2px;
+    list-style: none;
+    border-left: 1px solid var(--rule);
+    min-height: 1.6em;
   }
-  .notes {
-    margin: 4px 0 8px 14px;
-    font-size: 13px;
-    white-space: pre-wrap;
+  .hours {
+    flex: 1;
+    min-height: 240px;
+    overflow-y: auto;
+  }
+  .clock {
+    position: relative;
+  }
+  .clock span {
+    position: absolute;
+    right: 6px;
+    transform: translateY(-50%);
+    font-size: 11px;
+    color: var(--ink-mute);
+  }
+  .column {
+    position: relative;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-left: 1px solid var(--rule);
+    background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, var(--rule) 47px, var(--rule) 48px);
+  }
+  .column li {
+    position: absolute;
+    padding: 0 1px;
+    box-sizing: border-box;
+  }
+  .block {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    padding: 1px 4px;
+    border: 0;
+    border-left: 3px solid var(--ink-of);
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--ink-of) 22%, var(--paper));
+    color: var(--ink);
+    font-size: 12px;
+    text-align: left;
+    line-height: 1.25;
+  }
+  .block[aria-pressed='true'] {
+    outline: 2px solid var(--ink-of);
+  }
+  .block .time {
+    display: block;
+    color: var(--ink-mute);
+    font-size: 11px;
+  }
+  .block.declined {
+    text-decoration: line-through;
+    background: var(--paper);
+  }
+  .block.tentative {
+    background: repeating-linear-gradient(45deg, var(--paper), var(--paper) 4px, color-mix(in srgb, var(--ink-of) 18%, var(--paper)) 4px, color-mix(in srgb, var(--ink-of) 18%, var(--paper)) 8px);
+  }
+  .now-line {
+    left: 0;
+    right: 0;
+    height: 0;
+    border-top: 2px solid var(--rose);
+    z-index: 1;
+  }
+  .opened {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--edge);
+  }
+  .opened header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .opened h3 {
+    margin: 0;
+    font-size: 15px;
   }
 </style>

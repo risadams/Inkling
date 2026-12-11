@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, answer, daysOf, hours, on, span, weekOf } from './calendar'
+import { addDays, answer, daysOf, hours, on, place, span, weekOf } from './calendar'
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d: Date) => d.toISOString()
@@ -59,5 +59,40 @@ describe('answers', () => {
     expect(answer('needsAction')).toBe('Not answered')
     expect(answer('tentative')).toBe('Maybe')
     expect(answer('declined')).toBe('Declined')
+  })
+})
+
+describe('placing a day', () => {
+  const day = local(2026, 12, 11)
+  const ev = (id: string, h1: number, m1: number, h2: number, m2: number, d2 = 11) => ({
+    id, start: local(2026, 12, 11, h1, m1).toISOString(), end: local(2026, 12, d2, h2, m2).toISOString(), allDay: false,
+  })
+  const hour = 1 / 24
+  it('puts events where they happen, by the hour', () => {
+    const [p] = place(day, [ev('a', 9, 0, 10, 30)])
+    expect(p.top).toBeCloseTo(9 * hour)
+    expect(p.height).toBeCloseTo(1.5 * hour)
+    expect([p.lane, p.lanes]).toEqual([0, 1])
+  })
+  it('cuts an event to the day, and draws a short one a quarter of an hour tall', () => {
+    const [late] = place(day, [ev('late', 23, 0, 2, 0, 12)])
+    expect(late.top + late.height).toBeCloseTo(1)
+    const [next] = place(local(2026, 12, 12), [ev('late', 23, 0, 2, 0, 12)])
+    expect([next.top, next.height]).toEqual([0, expect.closeTo(2 * hour)])
+    const [blip] = place(day, [ev('blip', 12, 0, 12, 0)])
+    expect(blip.height).toBeCloseTo(hour / 4)
+  })
+  it('sets overlapping events side by side, and only those', () => {
+    const got = place(day, [ev('a', 9, 0, 11, 0), ev('b', 9, 30, 10, 0), ev('c', 10, 0, 12, 0), ev('d', 13, 0, 14, 0), { id: 'x', start: '2026-12-11', end: '2026-12-12', allDay: true }])
+    const of = (id: string) => got.find((p) => p.event.id === id)!
+    expect(got).toHaveLength(4) // not the whole day's
+    expect([of('a').lane, of('b').lane, of('c').lane]).toEqual([0, 1, 1]) // c takes the lane b left
+    expect([of('a').lanes, of('b').lanes, of('c').lanes]).toEqual([2, 2, 2])
+    expect([of('d').lane, of('d').lanes]).toEqual([0, 1])
+  })
+  it('makes a group as wide as its most at once', () => {
+    const got = place(day, [ev('a', 9, 0, 12, 0), ev('b', 9, 0, 10, 0), ev('c', 9, 0, 10, 0), ev('e', 11, 0, 11, 30)])
+    expect(got.map((p) => p.lanes)).toEqual([3, 3, 3, 3])
+    expect(got.find((p) => p.event.id === 'e')!.lane).toBe(1)
   })
 })

@@ -101,3 +101,55 @@ export function isoRange(monday: Date): [string, string] {
 }
 
 
+
+/** A timed event placed on one day: how far down it starts and how tall it is, as fractions of
+ * the day, and which of the side-by-side lanes it takes, of how many. */
+export interface Placed<T> {
+  event: T
+  top: number
+  height: number
+  lane: number
+  lanes: number
+}
+
+/** The least height an event is drawn with, as a fraction of the day: a quarter of an hour. */
+const SHORTEST = 15 / (24 * 60)
+
+/** place lays out the timed events on day: each from where it starts to where it ends on that
+ * day, and events that overlap side by side, each group of them as wide as it needs. */
+export function place<T extends Timed>(day: Date, events: T[]): Placed<T>[] {
+  const from = +midnight(day)
+  const to = +addDays(midnight(day), 1)
+  const length = to - from
+  const placed = on(day, events)
+    .filter((e) => !e.allDay)
+    .map((event) => {
+      const s = span(event)
+      const top = (Math.max(+s.start, from) - from) / length
+      const bottom = (Math.min(+s.end, to) - from) / length
+      return { event, top, height: Math.max(bottom - top, SHORTEST), lane: 0, lanes: 1 }
+    })
+    .sort((a, b) => a.top - b.top || b.height - a.height)
+
+  // Groups of events that overlap one another, through each other too; in each, an event takes
+  // the first lane free when it starts.
+  let group: Placed<T>[] = []
+  let ends: number[] = [] // where each lane of the group is free from
+  let groupEnd = -1
+  const close = () => {
+    for (const p of group) p.lanes = ends.length
+    group = []
+    ends = []
+  }
+  for (const p of placed) {
+    if (p.top >= groupEnd) close()
+    let lane = ends.findIndex((end) => end <= p.top)
+    if (lane < 0) lane = ends.push(0) - 1
+    ends[lane] = p.top + p.height
+    p.lane = lane
+    group.push(p)
+    groupEnd = Math.max(groupEnd, p.top + p.height)
+  }
+  close()
+  return placed
+}

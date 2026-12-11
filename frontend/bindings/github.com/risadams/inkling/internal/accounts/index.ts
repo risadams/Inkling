@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Agenda,
     Check,
     Folder,
     Listing,

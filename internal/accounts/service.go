@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/keychain"
@@ -386,7 +387,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	y.opened(db)
 	limiter := quota.Gmail()
 	provider := gmail.New(client, limiter)
-	y.connected(limiter, provider)
+	y.connected(limiter, provider, calendar.New(client))
 	first := mailsync.First{
 		Provider: provider,
 		Store:    db,
@@ -479,6 +480,7 @@ type syncing struct {
 	db          *store.Store
 	quota       *quota.Limiter
 	gmail       *gmail.Provider
+	calendar    *calendar.Provider
 	identities  []gmail.Identity // the addresses it sends as, once asked for
 	began, over time.Time        // when the sync began and finished, this launch
 	stage       string
@@ -544,9 +546,9 @@ func (y *syncing) checked(n int) {
 
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
-func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider) {
+func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider) {
 	y.mu.Lock()
-	y.quota, y.gmail, y.began = l, p, time.Now()
+	y.quota, y.gmail, y.calendar, y.began = l, p, c, time.Now()
 	y.mu.Unlock()
 }
 

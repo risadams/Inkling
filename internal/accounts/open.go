@@ -64,7 +64,8 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 	if len(headers) == 0 {
 		return nil, fmt.Errorf("there is no conversation %q", threadID)
 	}
-	if slices.Contains(bodies, nil) {
+	// A body missing, or kept before its attachments were: the whole conversation again.
+	if slices.ContainsFunc(bodies, func(b *store.Body) bool { return b == nil || !b.PartsKnown }) {
 		if headers, bodies, err = s.fetchConversation(ctx, y, db, threadID); err != nil {
 			return nil, err
 		}

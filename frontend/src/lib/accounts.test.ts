@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { busy, count, looksLikeClientID, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
+import { busy, count, fileSize, looksLikeClientID, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
 
 const status = (over: Partial<Status>): Status => ({
   name: 'a1',
@@ -75,5 +75,17 @@ describe('talking to Go', () => {
   it('knows a client ID when it sees one', () => {
     expect(looksLikeClientID(' 1234-test.apps.googleusercontent.com ')).toBe(true)
     expect(looksLikeClientID('1234-test.apps.example.com')).toBe(false)
+  })
+})
+
+describe('fileSize', () => {
+  it('reads as people say it', () => {
+    expect(fileSize(1)).toBe('1 byte')
+    expect(fileSize(512)).toBe('512 bytes')
+    expect(fileSize(999)).toBe('999 bytes')
+    expect(fileSize(1000)).toBe('1 KB')
+    expect(fileSize(12_400)).toBe('12 KB')
+    expect(fileSize(3_400_000)).toBe('3.4 MB')
+    expect(fileSize(25_000_000)).toBe('25 MB')
   })
 })

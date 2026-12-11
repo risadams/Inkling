@@ -9,7 +9,7 @@
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
-  import { reason, when } from './lib/accounts'
+  import { fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
 
@@ -31,6 +31,23 @@
     acted: (action: string) => void
     reply: (draft: Draft) => void
   } = $props()
+
+  // Saving an attachment: Go asks where, then fetches it. "" when the user decided not to.
+  let saved = $state('')
+  let saving = $state('')
+  async function saveFile(messageID: string, n: number) {
+    failed = ''
+    saved = ''
+    saving = `${messageID}/${n}`
+    try {
+      const path = await Accounts.SaveAttachment(account, threadID, messageID, n)
+      if (path) saved = `Saved to ${path}`
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      saving = ''
+    }
+  }
 
   async function editDraft(messageID: string) {
     failed = ''
@@ -179,7 +196,20 @@
             {#if m.to?.length}<div>To {people(m.to)}</div>{/if}
             {#if m.cc?.length}<div>Cc {people(m.cc)}</div>{/if}
             {#if m.attachments?.length}
-              <div>📎 {m.attachments.map((a) => a.name).join(', ')}</div>
+              <ul class="files" aria-label="Attachments">
+                {#each m.attachments as file, n (n)}
+                  <li>
+                    <button
+                      title="Save {file.name || 'the attachment'}"
+                      disabled={saving === `${m.id}/${n}`}
+                      onclick={() => saveFile(m.id, n)}
+                    >
+                      📎 {file.name || 'Unnamed file'} <span class="mono">{fileSize(file.size)}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              {#if saved}<p role="status">{saved}</p>{/if}
             {/if}
             <div class="replies">
               {#if m.draft}
@@ -226,6 +256,14 @@
     margin: 0;
     font-size: 20px;
     font-weight: 500;
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+    margin: 6px 0 2px;
+    padding: 0;
   }
   .replies {
     display: flex;

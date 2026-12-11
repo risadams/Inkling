@@ -45,6 +45,9 @@ type Options struct {
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
 	// two quota units each time, against 6,000 a minute.
 	Every time.Duration
+	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
+	// It gives "" when the user decides not to. Required for SaveAttachment.
+	SaveAs func(suggested string) (string, error)
 }
 
 // Service is what the page asks. Make one with New.

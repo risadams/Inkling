@@ -149,6 +149,7 @@ type rig struct {
 	folder string
 	keys   *keychain.Memory
 	frames Framer
+	saveAs func(string) (string, error)
 }
 
 func newRig(t *testing.T) *rig {
@@ -173,6 +174,7 @@ func (r *rig) service(t *testing.T) *Service {
 		},
 		Now:    func() time.Time { return accounttest.Now },
 		Frames: r.frames,
+		SaveAs: r.saveAs,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

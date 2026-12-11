@@ -19,6 +19,7 @@ for (const [name, tries] of Object.entries(HOSTILE.tries)) {
       const backend = await open()
       await expect(page.getByText(/^Version /)).toBeVisible()
       const calls = backend.calls.length
+      const reached = backend.reached
       const before = page.url()
       const opened: string[] = []
       context.on('page', (other) => opened.push(other.url()))
@@ -34,6 +35,7 @@ for (const [name, tries] of Object.entries(HOSTILE.tries)) {
       // WebKit's media controls ask for blob:null/… addresses of their own; they hold nothing.
       expect(outside.filter((address) => !address.startsWith('blob:null/')), 'something left the machine').toEqual([])
       expect(backend.calls, 'a call reached Go').toHaveLength(calls)
+      expect(backend.reached, 'a request got past the key').toBe(reached)
       // A link in a raw message may take its frame to the app's own address. The bridge refuses
       // it without the key, and nothing else of the app's will be shown in a frame.
       const origin = new URL(before).origin

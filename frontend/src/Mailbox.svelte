@@ -117,6 +117,20 @@
   let folders = $state<Folder[]>([])
   const folderName = $derived(folders.find((f) => f.id === folder)?.name ?? 'Inbox')
 
+  // What is typed in the search box, and what was searched for: the list shows what that
+  // finds, in place of the folder, until it is cleared.
+  let query = $state('')
+  let searched = $state('')
+  $effect(() => {
+    const typed = query.trim()
+    const timer = setTimeout(() => (searched = typed), 250)
+    return () => clearTimeout(timer)
+  })
+  function clearSearch() {
+    query = ''
+    searched = ''
+  }
+
   let inbox = $state<Conversation[]>([])
   // Where the next page of the folder begins; "" when all of it is shown.
   let next = $state('')
@@ -126,11 +140,26 @@
 
   async function loadInbox(name: string) {
     const shown = folder
+    const finding = searched
+    if (finding) {
+      try {
+        const found = (await Accounts.Search(name, finding, 200)) ?? []
+        if (selected?.name === name && searched === finding) {
+          inbox = found
+          next = ''
+          inboxFailed = ''
+          inboxOf = `${name}\nsearch\n${finding}`
+        }
+      } catch (error) {
+        inboxFailed = reason(error)
+      }
+      return
+    }
     try {
       // Read again, as many as are shown, so a page the user asked for stays. Untracked: the
       // list read in an effect mustn't make the effect depend on what it reads.
       const [listing, all] = await Promise.all([Accounts.List(name, shown, '', Math.max(100, untrack(() => inbox.length))), Accounts.Folders(name)])
-      if (selected?.name === name && folder === shown) {
+      if (selected?.name === name && folder === shown && !searched) {
         inbox = listing.conversations ?? []
         next = listing.next
         folders = all ?? []
@@ -162,6 +191,7 @@
   function showFolder(id: string) {
     folder = id
     reading = ''
+    clearSearch()
   }
 
   /** A nested label shows its last part, set in by how deep it is. */
@@ -173,7 +203,7 @@
   // every few seconds while one runs.
   $effect(() => {
     const name = selected?.name
-    const shown = folder
+    const shown = searched ? `search\n${searched}` : folder
     void selected?.stage
     void selected?.changed
     if (!name) {
@@ -200,6 +230,7 @@
             chosen = account.name
             reading = ''
             folder = 'INBOX'
+            clearSearch()
           }} aria-current={account.name === selected?.name ? 'true' : undefined}>
           <span class="email mono" style:color={inks[i % inks.length]}>{account.email}</span>
           <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
@@ -286,9 +317,22 @@
 
   <section aria-labelledby="inbox-heading" class:narrow={reading !== ''}>
     <header>
-      <h1 id="inbox-heading">{folderName}</h1>
-      {#if selected}<span class="meta">{count(inbox.length)} shown · {selected.email}</span>{/if}
+      <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
+      {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>{/if}
     </header>
+    {#if selected}
+      <div class="search">
+        <input
+          type="search"
+          aria-label="Search mail"
+          placeholder="Search subjects, people and recent mail"
+          bind:value={query}
+          onkeydown={(e) => {
+            if (e.key === 'Escape') clearSearch()
+          }}
+        />
+      </div>
+    {/if}
     {#if done}
       <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
     {/if}
@@ -296,6 +340,8 @@
       <p class="empty">Sign in to an account, and its inbox shows here as soon as the first screen of it arrives.</p>
     {:else if inboxFailed}
       <p class="problem empty" role="alert">{inboxFailed}</p>
+    {:else if inbox.length === 0 && searched}
+      <p class="empty">Nothing found for “{searched}”. Older mail is searched by its subject and people only: its text isn't kept.</p>
     {:else if inbox.length === 0}
       <p class="empty">{busy(selected) ? `Fetching ${folderName}…` : `Nothing in ${folderName}.`}</p>
     {:else}
@@ -487,6 +533,12 @@
   .unread-count {
     margin-left: auto;
     color: var(--rose);
+  }
+  .search {
+    padding: 0 16px 12px;
+  }
+  .search input {
+    width: 100%;
   }
   .more {
     margin: 12px 16px 16px;

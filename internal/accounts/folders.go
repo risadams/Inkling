@@ -109,3 +109,22 @@ func (s *Service) storeOf(name string) (*store.Store, error) {
 	}
 	return y.database(), nil
 }
+
+// Search finds an account's conversations by the words typed, newest first: in subjects, in
+// who wrote and was written to, and in the text of messages whose bodies are kept (the last
+// month, by default). At most limit, up to 200. Words are matched as they begin, so "inv"
+// finds "invoice".
+func (s *Service) Search(ctx context.Context, name, typed string, limit int) ([]store.Conversation, error) {
+	db, err := s.storeOf(name)
+	if err != nil {
+		return nil, err
+	}
+	if db == nil {
+		return []store.Conversation{}, nil
+	}
+	found, err := db.Search(ctx, typed, min(max(limit, 1), 200))
+	if found == nil {
+		found = []store.Conversation{}
+	}
+	return found, err
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
+	"github.com/risadams/inkling/internal/store"
 )
 
 func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
@@ -118,6 +119,61 @@ func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
 
 		if _, err := s.Folders(t.Context(), "nobody"); err == nil {
 			t.Error("an account that isn't there has folders")
+		}
+	})
+}
+
+func TestSearchFindsConversationsByWhatTheySay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		var m accounttest.Message
+		for n := 0; ; n++ {
+			if m = account.Message(n); m.Has("INBOX") && !m.Has("SPAM") && !m.Has("TRASH") && len(strings.Fields(m.Subject)) >= 2 {
+				break
+			}
+		}
+		longest := ""
+		for _, w := range strings.Fields(m.Subject) {
+			w = strings.Trim(w, ".,:;!?()[]\"'")
+			if len(w) > len(longest) {
+				longest = w
+			}
+		}
+		finds := func(typed string) bool {
+			t.Helper()
+			found, err := s.Search(t.Context(), a.Name, typed, 200)
+			if err != nil {
+				t.Fatalf("%q: %v", typed, err)
+			}
+			return slices.ContainsFunc(found, func(c store.Conversation) bool { return c.ThreadID == m.ThreadID })
+		}
+		if !finds(longest) {
+			t.Errorf("searching %q doesn't find %q", longest, m.Subject)
+		}
+		if len(longest) > 3 && !finds(strings.ToLower(longest[:3])) {
+			t.Errorf("the start of %q doesn't find it", longest)
+		}
+		if !finds(m.From.Email) {
+			t.Errorf("who wrote it, %s, doesn't find it", m.From.Email)
+		}
+		if finds(longest + " zzzqqqxxx") {
+			t.Error("a word it doesn't have found it")
+		}
+		for _, typed := range []string{`"`, `a OR b`, `NEAR(`, `*`, `-x`, ``, `   `} {
+			if _, err := s.Search(t.Context(), a.Name, typed, 10); err != nil {
+				t.Errorf("%q: %v", typed, err)
+			}
 		}
 	})
 }

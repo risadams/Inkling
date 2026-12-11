@@ -509,3 +509,32 @@ func TestALabelTakenOffEverythingCountsNothing(t *testing.T) {
 	}
 	counted(t, s)
 }
+
+func TestMissingNamesWhatIsntKept(t *testing.T) {
+	account := accounttest.New(1, accounttest.Small)
+	s := loaded(t, account)
+	var ids []string
+	for m := range account.Messages() {
+		ids = append(ids, m.ID)
+	}
+	ctx := context.Background()
+	asked := []string{"nope-1", ids[0], ids[len(ids)-1], "nope-2", ids[accounttest.Small.Bodies]}
+	got, err := s.Missing(ctx, asked, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"nope-1", "nope-2"}; !slices.Equal(got, want) {
+		t.Errorf("missing headers: %v, want %v", got, want)
+	}
+	got, err = s.Missing(ctx, asked, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The newest has its body kept; the oldest and the first past the bodies don't.
+	if want := []string{"nope-1", ids[len(ids)-1], "nope-2", ids[accounttest.Small.Bodies]}; !slices.Equal(got, want) {
+		t.Errorf("missing bodies: %v, want %v", got, want)
+	}
+	if got, err := s.Missing(ctx, nil, true); err != nil || got != nil {
+		t.Errorf("nothing asked: %v %v", got, err)
+	}
+}

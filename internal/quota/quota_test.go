@@ -83,6 +83,35 @@ func TestTheUserGoesBeforeWaitingBackgroundWork(t *testing.T) {
 	})
 }
 
+// What the user spends comes out of the reserve, not out of background work's share, until
+// the user has spent more than the reserve.
+func TestTheUsersSpendingComesOutOfTheReserve(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := limiter(t)
+		start := time.Now()
+		take(t, l, Foreground, 10)
+		take(t, l, Background, 90)
+		if waited := time.Since(start); waited != 0 {
+			t.Errorf("background work waited %v behind a user who spent only the reserve", waited)
+		}
+		time.Sleep(30 * time.Second)
+		take(t, l, Background, 1) // background work has its 90 in the window already
+		if waited := time.Since(start); waited != time.Minute {
+			t.Errorf("background work spent past its share after %v", waited)
+		}
+	})
+	synctest.Test(t, func(t *testing.T) {
+		l := limiter(t)
+		start := time.Now()
+		take(t, l, Foreground, 30) // more than the reserve
+		take(t, l, Background, 70)
+		take(t, l, Background, 1) // the quota itself is full
+		if waited := time.Since(start); waited != time.Minute {
+			t.Errorf("background work went past the quota after %v", waited)
+		}
+	})
+}
+
 // Background work that would fit doesn't slip in ahead of a user who is waiting: it would only
 // make the user wait longer.
 func TestBackgroundWorkDoesntSlipInAheadOfTheUser(t *testing.T) {
@@ -126,7 +155,7 @@ func TestTheWindowSlides(t *testing.T) {
 }
 
 // Whatever the mix of requests, no stretch of a window spends more than the quota, and
-// background work never spends the reserve.
+// background work never spends into the reserve.
 func TestNoWindowSpendsMoreThanTheQuota(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := limiter(t)
@@ -157,14 +186,20 @@ func TestNoWindowSpendsMoreThanTheQuota(t *testing.T) {
 		}
 		wg.Wait()
 		for i, g := range grants {
-			sum := 0
+			sum, background := 0, 0
 			for _, h := range grants[:i+1] {
 				if g.at.Sub(h.at) < time.Minute {
 					sum += h.units
+					if h.p == Background {
+						background += h.units
+					}
 				}
 			}
-			if sum > l.ceiling(g.p) {
-				t.Fatalf("at %v the window held %d units after %v spent %d, over %d", g.at, sum, g.p, g.units, l.ceiling(g.p))
+			if sum > l.limit {
+				t.Fatalf("at %v the window held %d units, over the quota of %d", g.at, sum, l.limit)
+			}
+			if background > l.ceiling(Background) {
+				t.Fatalf("at %v background work had spent %d units in the window, into the reserve", g.at, background)
 			}
 		}
 	})
@@ -228,6 +263,15 @@ func TestGivingUpSpendsNothing(t *testing.T) {
 		}
 		if background, _ := l.Spent(); background != 90 {
 			t.Errorf("spent %d, want 90", background)
+		}
+		// Nor does a request whose context had ended before it asked, even with room to spare.
+		ended, cancel := context.WithCancel(t.Context())
+		cancel()
+		if err := l.Take(ended, Foreground, 1); !errors.Is(err, context.Canceled) {
+			t.Errorf("an ended context got %v", err)
+		}
+		if _, foreground := l.Spent(); foreground != 0 {
+			t.Errorf("an ended context spent %d", foreground)
 		}
 		// Nor does a user who gave up keep background work waiting.
 		take(t, l, Foreground, 10)

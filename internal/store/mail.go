@@ -131,6 +131,38 @@ func (s *Store) PutBodies(ctx context.Context, bodies []Body) error {
 	})
 }
 
+// Missing gives the IDs, of those given, whose header isn't kept, or, with bodies, whose body
+// isn't. They come back in the order they were given.
+func (s *Store) Missing(ctx context.Context, ids []string, bodies bool) ([]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	query := `SELECT value FROM json_each(?) WHERE value NOT IN (SELECT id FROM messages) ORDER BY key`
+	if bodies {
+		query = `SELECT value FROM json_each(?)
+			WHERE NOT EXISTS (SELECT 1 FROM messages JOIN bodies USING (message) WHERE messages.id = value)
+			ORDER BY key`
+	}
+	rows, err := s.db.QueryContext(ctx, query, string(list))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var missing []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		missing = append(missing, id)
+	}
+	return missing, rows.Err()
+}
+
 // DeleteMessages forgets messages, as when Gmail says they are gone. A conversation left
 // with none goes too. IDs that aren't kept are passed over.
 func (s *Store) DeleteMessages(ctx context.Context, ids []string) error {

@@ -10,6 +10,7 @@
   import Compose from './Compose.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
+  import { SHORTCUTS, shortcut } from './lib/keys'
 
   let { accounts, changed, editClient }: { accounts: Status[]; changed: () => void; editClient: () => void } = $props()
 
@@ -86,6 +87,45 @@
 
   // The message being written, in place of the conversation; null for none.
   let composing = $state<Draft | null>(null)
+
+  // The list's shortcuts; the reader has its own for the conversation open.
+  let searchBox = $state<HTMLInputElement | null>(null)
+  // The conversation last open, so j and k go on from it once it is closed.
+  let lastRead = ''
+  $effect(() => {
+    if (reading) lastRead = reading
+  })
+  let helping = $state(false)
+  function onKey(e: KeyboardEvent) {
+    const key = shortcut(e)
+    if (!key || !selected) return
+    if (helping) {
+      if (key === 'Escape' || key === '?') helping = false
+      return
+    }
+    if (composing) return
+    const at = inbox.findIndex((c) => c.ThreadID === (reading || lastRead))
+    switch (key) {
+      case 'j':
+      case 'k': {
+        const next = key === 'j' ? (at < 0 ? 0 : at + 1) : at - 1
+        if (next >= 0 && next < inbox.length) reading = inbox[next].ThreadID
+        break
+      }
+      case 'c':
+        composing = blank()
+        break
+      case '/':
+        searchBox?.focus()
+        break
+      case '?':
+        helping = true
+        break
+      default:
+        return
+    }
+    e.preventDefault()
+  }
   const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [] })
   function wasSent(account: string) {
     composing = null
@@ -106,9 +146,10 @@
     changed()
     // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
     // or the bin, it has left the folder shown.
-    if (action === 'unread' || action === 'notspam' || action === 'untrash') reading = ''
+    // Only the conversation acted on is closed: the user may have gone on to another.
+    if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash')) reading = ''
     if (action !== 'archive' && action !== 'trash') return
-    reading = ''
+    if (reading === thread) reading = ''
     clearTimeout(doneTimer)
     done = {
       text: action === 'archive' ? 'Archived.' : 'Moved to the bin.',
@@ -240,6 +281,19 @@
   })
 </script>
 
+<svelte:window onkeydown={onKey} />
+{#if helping}
+  <div class="help" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
+    <h2>Keyboard shortcuts</h2>
+    <dl>
+      {#each SHORTCUTS as [keys, what] (keys)}
+        <dt><kbd>{keys}</kbd></dt>
+        <dd>{what}</dd>
+      {/each}
+    </dl>
+    <button onclick={() => (helping = false)}>Close</button>
+  </div>
+{/if}
 <div class="panes">
   <nav aria-label="Accounts">
     <div class="meta heading">Accounts</div>
@@ -346,6 +400,7 @@
           type="search"
           aria-label="Search mail"
           placeholder="Search subjects, people and recent mail"
+          bind:this={searchBox}
           bind:value={query}
           onkeydown={(e) => {
             if (e.key === 'Escape') clearSearch()
@@ -397,11 +452,36 @@
     <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
-    }} acted={(action) => acted(selected.name, reading, action)} reply={(d) => (composing = d)} />
+    }} acted={(action, thread) => acted(selected.name, thread, action)} reply={(d) => (composing = d)} />
   {/if}
 </div>
 
 <style>
+  .help {
+    position: fixed;
+    top: 15%;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+    min-width: 320px;
+    padding: 16px 20px;
+    background: var(--paper);
+    border: 1px solid var(--edge);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+  }
+  .help h2 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+  .help dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 4px 16px;
+    margin: 0 0 12px;
+  }
+  .help dd {
+    margin: 0;
+  }
   .panes {
     flex: 1 1 0;
     min-height: 0;

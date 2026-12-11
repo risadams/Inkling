@@ -1,6 +1,8 @@
 <script lang="ts">
-  // A message being written: new, or a reply that Go started. Go checks every address again,
-  // and sends only from an address the account sends as.
+  // A message being written: new, a reply that Go started, or a draft opened again. Go checks
+  // every address again, and sends only from an address the account sends as. What is written
+  // is saved as a Gmail draft two seconds after typing stops; Close keeps it, Discard deletes
+  // it.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import type { Identity } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
@@ -18,6 +20,10 @@
   let showCopies = $state((start.cc?.length ?? 0) + (start.bcc?.length ?? 0) > 0)
   let subject = $state(start.subject)
   let text = $state(start.text)
+
+  let draftId = $state(start.draftId)
+  let saving = $state<'' | 'saving' | 'saved'>('')
+  let saveFailed = $state('')
 
   let identities = $state<Identity[]>([])
   let failed = $state('')
@@ -38,21 +44,71 @@
   const wrong = $derived([...fields.to.wrong, ...fields.cc.wrong, ...fields.bcc.wrong])
   const nobody = $derived(fields.to.addresses.length + fields.cc.addresses.length + fields.bcc.addresses.length === 0)
 
+  // The draft as it stands, with the addresses that read as addresses.
+  function current(): Draft {
+    const sender = identities.find((i) => i.email === from)
+    return {
+      ...start,
+      draftId,
+      from: { name: sender?.name ?? '', email: from },
+      to: fields.to.addresses,
+      cc: fields.cc.addresses,
+      bcc: fields.bcc.addresses,
+      subject,
+      text,
+    }
+  }
+  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, text]))
+  const first = untrack(() => written)
+  let lastSaved = first
+  let saves: Promise<void> = Promise.resolve()
+
+  // Saves one at a time, so a draft is never made twice.
+  function save(): Promise<void> {
+    saves = saves.then(async () => {
+      const now = untrack(() => written)
+      if (now === lastSaved || !from || sending) return
+      saving = 'saving'
+      try {
+        draftId = await Accounts.SaveDraft(account, untrack(current))
+        lastSaved = now
+        saving = 'saved'
+        saveFailed = ''
+      } catch (error) {
+        saving = ''
+        saveFailed = reason(error)
+      }
+    })
+    return saves
+  }
+  $effect(() => {
+    if (written === first) return
+    const timer = setTimeout(() => void save(), 2000)
+    return () => clearTimeout(timer)
+  })
+
+  async function keep() {
+    await save()
+    close()
+  }
+  async function discard() {
+    await saves
+    try {
+      await Accounts.DiscardDraft(account, draftId)
+    } catch (error) {
+      failed = reason(error)
+      return
+    }
+    close()
+  }
+
   async function send() {
     if (wrong.length > 0 || nobody || sending) return
-    const sender = identities.find((i) => i.email === from)
+    await saves
     sending = true
     failed = ''
     try {
-      await Accounts.Send(account, {
-        ...start,
-        from: { name: sender?.name ?? '', email: from },
-        to: fields.to.addresses,
-        cc: fields.cc.addresses,
-        bcc: fields.bcc.addresses,
-        subject,
-        text,
-      })
+      await Accounts.Send(account, current())
       sent()
     } catch (error) {
       failed = reason(error)
@@ -64,8 +120,10 @@
 
 <article class="compose" aria-labelledby="compose-heading">
   <header>
-    <h2 id="compose-heading">{start.threadId ? 'Reply' : 'New message'}</h2>
-    <button class="link" onclick={close}>Discard</button>
+    <h2 id="compose-heading">{start.draftId ? 'Draft' : start.threadId ? 'Reply' : 'New message'}</h2>
+    <span class="meta" role="status">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'Saved to Drafts' : ''}</span>
+    <button class="link" onclick={keep}>Close</button>
+    <button class="link" onclick={discard}>Discard</button>
   </header>
   <form
     onsubmit={(e) => {
@@ -100,6 +158,7 @@
       <p class="problem" role="alert">Not an address: {wrong.join(', ')}</p>
     {/if}
     {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
+    {#if saveFailed}<p class="problem" role="alert">Not saved: {saveFailed}</p>{/if}
     <div class="buttons">
       <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from}>{sending ? 'Sending…' : 'Send'}</button>
     </div>

@@ -27,6 +27,7 @@ type Draft struct {
 	InReplyTo  string          `json:"inReplyTo"`  // the Message-ID replied to, with its angle brackets
 	References []string        `json:"references"` // the conversation's Message-IDs, oldest first
 	ThreadID   string          `json:"threadId"`   // Gmail's conversation, for a reply
+	DraftID    string          `json:"draftId"`    // Gmail's draft it is saved as, once saved
 }
 
 // ErrNoRecipient is what Write returns for a draft addressed to nobody.
@@ -38,6 +39,15 @@ func Write(d Draft, now time.Time) ([]byte, error) {
 	if len(d.To)+len(d.Cc)+len(d.Bcc) == 0 {
 		return nil, ErrNoRecipient
 	}
+	return write(d, now)
+}
+
+// WriteDraft writes a draft to be saved, not sent: it may go to nobody yet.
+func WriteDraft(d Draft, now time.Time) ([]byte, error) {
+	return write(d, now)
+}
+
+func write(d Draft, now time.Time) ([]byte, error) {
 	var b bytes.Buffer
 	header := func(name, value string) {
 		if value != "" {

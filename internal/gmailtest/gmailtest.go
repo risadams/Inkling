@@ -64,6 +64,8 @@ type Gmail struct {
 	sent       []Sent              // what was sent, in order
 	unverified []string            // send-as addresses Gmail hasn't verified
 	replyTo    map[string]string   // Reply-To headers a test gave messages
+	saved      map[string]Sent     // drafts saved through the API, by draft ID
+	savedSoFar int
 	units      int
 	requests   []string
 	refuse     []int // the statuses to answer the next fetches with, instead of the message
@@ -711,6 +713,9 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 			thread = fmt.Sprintf("sent-thread-%d", n)
 		}
 		status, header, body = success(map[string]any{"id": fmt.Sprintf("sent-%d", n), "threadId": thread, "labelIds": []string{"SENT"}})
+		return status, header, body, true
+	case path == "drafts" || strings.HasPrefix(path, "drafts/"):
+		status, header, body = g.drafts(req, strings.TrimPrefix(strings.TrimPrefix(path, "drafts"), "/"))
 		return status, header, body, true
 	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
 		g.spend(CostLabelDelete)

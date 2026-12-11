@@ -86,7 +86,7 @@
 
   // The message being written, in place of the conversation; null for none.
   let composing = $state<Draft | null>(null)
-  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '' })
+  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '', draftId: '' })
   function wasSent(account: string) {
     composing = null
     clearTimeout(doneTimer)

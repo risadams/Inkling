@@ -459,6 +459,7 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
       inReplyTo: '<m1@example.com>',
       references: ['<m1@example.com>'],
       threadId: 't1',
+      draftId: '',
     }),
     'accounts.Send': () => ({}),
   })
@@ -477,7 +478,7 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   await compose.getByLabel('Subject').fill('Hello')
   await compose.getByLabel('Message').fill('Hi there')
   await compose.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByRole('status')).toHaveText('Sent.')
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   await expect(compose).toHaveCount(0)
   const first = backend.calls.find(([m]) => m === 'accounts.Send')
   expect(first?.[2]).toMatchObject({
@@ -498,10 +499,65 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   await expect(reply.getByLabel('Subject')).toHaveValue('Re: Plans')
   await expect(reply.getByLabel('Message')).toHaveValue(/> Body/)
   await reply.getByRole('button', { name: 'Send' }).click()
-  await expect(page.getByRole('status')).toHaveText('Sent.')
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const second = backend.calls.filter(([m]) => m === 'accounts.Send')[1]
   expect(second?.[2]).toMatchObject({ threadId: 't1', inReplyTo: '<m1@example.com>', subject: 'Re: Plans' })
   expect(backend.calls).toContainEqual(['accounts.Reply', 'a0123456789', 't1', 'm1', false])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('saves what is written as a draft, keeps it on Close, deletes it on Discard, and opens it again', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  let saves = 0
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => {
+      saves++
+      return 'r-1'
+    },
+    'accounts.DiscardDraft': () => ({}),
+    'accounts.Open': () => [
+      { id: 'd1', from: { email: 'user@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Unfinished', unread: false, starred: false, draft: true, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.EditDraft': () => ({
+      from: { name: 'User', email: 'user@example.com' }, to: [{ name: '', email: 'friend@example.com' }], cc: [], bcc: [],
+      subject: 'Unfinished', text: 'Where was I', inReplyTo: '', references: [], threadId: '', draftId: 'draft-d1',
+    }),
+  })
+  const drafts = () => backend.calls.filter(([m]) => m === 'accounts.SaveDraft').map(([, , d]) => d as { subject: string; draftId: string })
+
+  // Saved once typing stops, then again in place.
+  await page.getByRole('button', { name: 'New message' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  await compose.getByLabel('Subject').fill('Plans')
+  await expect(compose.getByRole('status')).toHaveText('Saved to Drafts', { timeout: 10_000 })
+  expect(drafts()).toEqual([expect.objectContaining({ subject: 'Plans', draftId: '' })])
+  await compose.getByLabel('Message').fill('More')
+  await expect.poll(() => saves, { timeout: 10_000 }).toBe(2)
+  expect(drafts()[1]).toMatchObject({ draftId: 'r-1', text: 'More' })
+
+  // Close keeps it; Discard on another deletes it.
+  await compose.getByRole('button', { name: 'Close' }).click()
+  await expect(compose).toHaveCount(0)
+  expect(backend.calls.filter(([m]) => m === 'accounts.DiscardDraft')).toEqual([])
+  await page.getByRole('button', { name: 'New message' }).click()
+  await page.getByRole('article', { name: 'New message' }).getByLabel('Subject').fill('Never mind')
+  await expect.poll(() => saves, { timeout: 10_000 }).toBe(3)
+  await page.getByRole('article', { name: 'New message' }).getByRole('button', { name: 'Discard' }).click()
+  expect(backend.calls).toContainEqual(['accounts.DiscardDraft', 'a0123456789', 'r-1'])
+
+  // A draft opens again from its conversation.
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Edit draft' }).click()
+  const draft = page.getByRole('article', { name: 'Draft' })
+  await expect(draft.getByLabel('Message')).toHaveValue('Where was I')
+  await expect(draft.getByLabel('To')).toHaveValue('friend@example.com')
+  expect(backend.calls).toContainEqual(['accounts.EditDraft', 'a0123456789', 't1', 'd1'])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

@@ -115,10 +115,94 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 	if err != nil {
 		return err
 	}
-	if _, _, err := provider.Send(quota.WithPriority(ctx, quota.Foreground), raw, d.ThreadID); err != nil {
+	user := quota.WithPriority(ctx, quota.Foreground)
+	if d.DraftID != "" {
+		// A saved draft is sent as it is now, and leaves Drafts.
+		if _, err := provider.SaveDraft(user, d.DraftID, raw, d.ThreadID); err != nil {
+			return err
+		}
+		if err := provider.SendDraft(user, d.DraftID); err != nil {
+			return err
+		}
+	} else if _, _, err := provider.Send(user, raw, d.ThreadID); err != nil {
 		return err
 	}
 	return s.Refresh(name)
+}
+
+// SaveDraft saves what the user is writing as a Gmail draft, which shows in Drafts on every
+// device: a new one, or in place of d.DraftID (15 units). It gives the draft's ID. It may go
+// to nobody yet, but only from one of the account's addresses.
+func (s *Service) SaveDraft(ctx context.Context, name string, d compose.Draft) (string, error) {
+	ids, err := s.Identities(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	if !slices.ContainsFunc(ids, func(i gmail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
+		return "", fmt.Errorf("the account doesn't send as %q", d.From.Email)
+	}
+	raw, err := compose.WriteDraft(d, time.Now())
+	if err != nil {
+		return "", err
+	}
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return "", err
+	}
+	return provider.SaveDraft(quota.WithPriority(ctx, quota.Foreground), d.DraftID, raw, d.ThreadID)
+}
+
+// DiscardDraft deletes a saved draft for good (10 units). Nothing is done for "".
+func (s *Service) DiscardDraft(ctx context.Context, name, draftID string) error {
+	if draftID == "" {
+		return nil
+	}
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return err
+	}
+	if err := provider.DeleteDraft(quota.WithPriority(ctx, quota.Foreground), draftID); err != nil {
+		return err
+	}
+	return s.Refresh(name)
+}
+
+// EditDraft opens a draft kept in Drafts for the user to go on writing: what the store keeps
+// of it, and the Gmail draft it is (5 units a page of drafts). Bcc isn't kept, so it is
+// empty.
+func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID string) (compose.Draft, error) {
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return compose.Draft{}, errors.Join(err, errors.New("the account isn't open yet"))
+	}
+	headers, bodies, err := db.Conversation(ctx, threadID)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
+	if i < 0 || !slices.Contains(headers[i].Labels, "DRAFT") {
+		return compose.Draft{}, fmt.Errorf("there is no draft %q in that conversation", messageID)
+	}
+	draftID, err := provider.DraftOf(quota.WithPriority(ctx, quota.Foreground), messageID)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	if draftID == "" {
+		return compose.Draft{}, errors.New("that draft is no longer in Gmail")
+	}
+	h := headers[i]
+	d := compose.Draft{From: h.From, To: h.To, Cc: h.Cc, Subject: h.Subject, InReplyTo: h.InReplyTo, References: h.References, DraftID: draftID}
+	if len(headers) > 1 {
+		d.ThreadID = threadID
+	}
+	if bodies[i] != nil {
+		d.Text = bodies[i].Text
+	}
+	return d, nil
 }
 
 // connectedTo is an account's sync and Gmail, once it is connected.

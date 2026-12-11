@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/risadams/inkling/internal/frame"
 )
 
 func serve(g *Gate, method, path string, header map[string]string) *httptest.ResponseRecorder {
@@ -78,5 +80,23 @@ func TestTheScriptHandsOverTheKeyAndNothingElse(t *testing.T) {
 	want := `globalThis.__inklingKey="` + g.key + `";globalThis.dispatchEvent(new Event("inkling:key"));`
 	if got := g.Script(); got != want {
 		t.Errorf("the script is\n  %s\nwant\n  %s", got, want)
+	}
+}
+
+func TestNothingButAMessageCanBeFramed(t *testing.T) {
+	g := New()
+	for _, path := range []string{"/", "/index.html", "/assets/index.js", "/wails/runtime", "/wails/runtime.js", "/beacon/x"} {
+		w := serve(g, http.MethodGet, path, nil)
+		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Errorf("%s has the policy %q", path, got)
+		}
+		if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s has X-Frame-Options %q", path, got)
+		}
+	}
+	// A message frame keeps its own policy, which lets the app's page frame it.
+	w := serve(g, http.MethodGet, frame.Prefix+"0123456789abcdef0123456789abcdef", nil)
+	if len(w.Header().Values("Content-Security-Policy")) != 0 || w.Header().Get("X-Frame-Options") != "" {
+		t.Errorf("a message frame gets %v", w.Header())
 	}
 }

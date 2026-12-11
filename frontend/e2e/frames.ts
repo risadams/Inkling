@@ -1,5 +1,6 @@
 // Shows the frame documents internal/frame's tests write (e2e/frames.json) in a message frame,
-// served as Go serves them. Shared by the frame's tests and the bridge's.
+// served as Go serves them. Shared by the frame's tests, the bridge's and the hostile set's, which
+// bring their own documents (e2e/hostile.json).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Frame, Page, Request } from '@playwright/test'
@@ -31,7 +32,7 @@ export interface Shown {
 }
 
 /** Shows one of the documents in a message frame, as the page does, served as Go serves it. */
-export async function show(page: Page, name: string): Promise<Shown> {
+export async function show(page: Page, name: string, fixture: Fixture = FIXTURE): Promise<Shown> {
   const asked: string[] = []
   const own: string[] = []
   const origin = new URL(page.url()).origin
@@ -49,11 +50,11 @@ export async function show(page: Page, name: string): Promise<Shown> {
     const path = new URL(route.request().url()).pathname
     asked.push(path)
     const [document, link] = path.slice(FRAME_PREFIX.length).split('/link/')
-    const headers = FIXTURE.headers
-    if (link !== undefined && FIXTURE.links[document]?.[Number(link)] !== undefined) {
+    const headers = fixture.headers
+    if (link !== undefined && fixture.links[document]?.[Number(link)] !== undefined) {
       await route.fulfill({ status: 204, headers })
-    } else if (link === undefined && FIXTURE.documents[document] !== undefined) {
-      await route.fulfill({ status: 200, headers, body: FIXTURE.documents[document] })
+    } else if (link === undefined && fixture.documents[document] !== undefined) {
+      await route.fulfill({ status: 200, headers, body: fixture.documents[document] })
     } else {
       await route.fulfill({ status: 404, headers, body: '' })
     }

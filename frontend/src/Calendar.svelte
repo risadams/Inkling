@@ -176,7 +176,7 @@
           <button class="quiet" onclick={() => (opened = '')}>Close</button>
         </header>
         <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-        <EventDetails event={openedEvent} />
+        <EventDetails event={openedEvent} {account} />
       </aside>
     {/if}
   {:else}
@@ -199,7 +199,7 @@
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <EventDetails event={e} />
+                  <EventDetails event={e} {account} />
                 </details>
               </li>
             {/each}

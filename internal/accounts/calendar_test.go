@@ -12,6 +12,7 @@ import (
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/calendartest"
+	"github.com/risadams/inkling/internal/store"
 )
 
 func TestTheAgenda(t *testing.T) {
@@ -184,4 +185,72 @@ func begins(e calendar.Event) time.Time {
 	}
 	t, _ := time.Parse(time.RFC3339, e.Start)
 	return t
+}
+
+func TestJoiningACall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+
+		// An event of the account's with a call, and one without, both kept.
+		from, to := accounttest.Now.AddDate(0, 0, -30), accounttest.Now.AddDate(0, 0, 90)
+		agenda, err := s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), from.AddDate(0, 0, 100).Format(time.RFC3339))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var call, none calendar.Event
+		for _, e := range agenda.Events {
+			if e.Meeting != "" && call.ID == "" {
+				call = e
+			}
+			if e.Meeting == "" && none.ID == "" {
+				none = e
+			}
+		}
+		if call.ID == "" || none.ID == "" {
+			t.Fatalf("the generated account has no event with a call, or none without, of %d", len(agenda.Events))
+		}
+		if err := s.Join(t.Context(), a.Name, call.CalendarID, call.ID); err != nil {
+			t.Fatal(err)
+		}
+		if len(r.opened) != 1 || r.opened[0] != call.Meeting {
+			t.Errorf("opened %v, want %s", r.opened, call.Meeting)
+		}
+		if err := s.Join(t.Context(), a.Name, call.CalendarID, "nothing"); err == nil || !strings.Contains(err.Error(), "isn't kept") {
+			t.Errorf("an event not kept: %v", err)
+		}
+		for _, bad := range [][3]string{{a.Name, none.CalendarID, none.ID}, {a.Name, call.CalendarID, "nothing"}, {a.Name, "elsewhere", call.ID}, {"nobody", call.CalendarID, call.ID}} {
+			if err := s.Join(t.Context(), bad[0], bad[1], bad[2]); err == nil {
+				t.Errorf("joined %v", bad)
+			}
+		}
+
+		// Calls that aren't plain https aren't opened, whatever Google said.
+		db := s.syncs[a.Name].database()
+		odd := store.Calendars{Calendars: agenda.Calendars[:1], From: from, To: to, Read: accounttest.Now}
+		for i, m := range []string{"http://meet.example/abc", "javascript:alert(1)", "file:///C:/Windows/notepad.exe", "https://user:pass@meet.example/x", "ms-settings:"} {
+			odd.Events = append(odd.Events, calendar.Event{ID: strconv.Itoa(i), CalendarID: agenda.Calendars[0].ID, Meeting: m, Start: call.Start, End: call.End})
+		}
+		if err := db.KeepCalendars(t.Context(), odd); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range odd.Events {
+			if err := s.Join(t.Context(), a.Name, e.CalendarID, e.ID); err == nil {
+				t.Errorf("opened %s", e.Meeting)
+			}
+		}
+		if len(r.opened) != 1 {
+			t.Errorf("opened %v", r.opened)
+		}
+	})
 }

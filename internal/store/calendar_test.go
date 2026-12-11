@@ -59,6 +59,14 @@ func TestKeepingTheCalendars(t *testing.T) {
 		t.Error("a window past what is held is held")
 	}
 
+	// One event, by its calendar and ID.
+	if e, ok, err := s.Event(ctx, "team", "both"); err != nil || !ok || e.Summary != "Same time, team" {
+		t.Errorf("an event kept: %+v %v (%v)", e, ok, err)
+	}
+	if _, ok, err := s.Event(ctx, "main", "holiday"); err != nil || ok {
+		t.Errorf("an event of another calendar: %v (%v)", ok, err)
+	}
+
 	// Kept again, it is all replaced: a calendar gone, and its events with it.
 	k.Calendars, k.Events = cals[:1], k.Events[:1]
 	if err := s.KeepCalendars(ctx, k); err != nil {

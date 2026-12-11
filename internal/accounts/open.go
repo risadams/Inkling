@@ -33,7 +33,8 @@ type Message struct {
 	Subject     string             `json:"subject"`
 	Unread      bool               `json:"unread"`
 	Starred     bool               `json:"starred"`
-	Draft       bool               `json:"draft"` // a draft the user hasn't sent: EditDraft opens it
+	Draft       bool               `json:"draft"`  // a draft the user hasn't sent: EditDraft opens it
+	Labels      []string           `json:"labels"` // the user's own labels on it, by ID
 	Attachments []store.Attachment `json:"attachments"`
 	// Frame is the address its body is shown from (ADR 0006), or "" when it has no body:
 	// Gmail couldn't give one.
@@ -80,6 +81,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			Unread:      slices.Contains(h.Labels, "UNREAD"),
 			Starred:     slices.Contains(h.Labels, "STARRED"),
 			Draft:       slices.Contains(h.Labels, "DRAFT"),
+			Labels:      ownLabels(h.Labels),
 			Attachments: nonNil(h.Attachments),
 		}
 		if b := bodies[i]; b != nil {
@@ -306,4 +308,42 @@ func nonNil[T any](list []T) []T {
 		return []T{}
 	}
 	return list
+}
+
+// ownLabels are the labels the user made, of those given: Gmail's own have IDs in capitals.
+func ownLabels(labels []string) []string {
+	own := []string{}
+	for _, l := range labels {
+		if strings.HasPrefix(l, "Label_") {
+			own = append(own, l)
+		}
+	}
+	return own
+}
+
+// Label puts one of the user's own labels on a conversation, or takes it off: at once here,
+// then in Gmail (10 units), and back if Gmail refuses.
+func (s *Service) Label(ctx context.Context, name, threadID, labelID string, on bool) error {
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return errors.Join(err, errors.New("the account isn't open yet"))
+	}
+	labels, err := db.Labels(ctx)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(labels, func(l store.Label) bool { return l.ID == labelID })
+	if i < 0 || labels[i].System {
+		return fmt.Errorf("there is no label %q of the user's", labelID)
+	}
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	change := []string{labelID}
+	if on {
+		return s.relabel(ctx, y, db, threadID, change, nil, "the label is off again, as Gmail couldn't put it on",
+			func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, change, nil) })
+	}
+	return s.relabel(ctx, y, db, threadID, nil, change, "the label is back, as Gmail couldn't take it off",
+		func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, nil, change) })
 }

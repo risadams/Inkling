@@ -98,6 +98,11 @@ export interface Message {
      * a draft the user hasn't sent: EditDraft opens it
      */
     "draft": boolean;
+
+    /**
+     * the user's own labels on it, by ID
+     */
+    "labels": string[] | null;
     "attachments": store$0.Attachment[] | null;
 
     /**

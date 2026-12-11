@@ -201,3 +201,79 @@ func threadsOf(a *accounttest.Account) map[string][]int {
 	}
 	return threads
 }
+
+func TestLabellingAConversation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		var label string
+		for _, l := range account.Labels {
+			if !l.System {
+				label = l.ID
+				break
+			}
+		}
+		var m accounttest.Message
+		for each := range account.Messages() {
+			if each.Has("INBOX") && !each.Has(label) && !each.Has("SPAM") && !each.Has("TRASH") && accounttest.Now.Sub(each.Time) < 20*24*time.Hour {
+				m = each
+				break
+			}
+		}
+		here := func() bool {
+			opened, err := s.Open(t.Context(), a.Name, m.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(opened, func(o Message) bool { return slices.Contains(o.Labels, label) })
+		}
+		inGmail := func() bool {
+			headers, _, err := gmail.New(r.google.gmail, quota.Gmail()).Conversation(t.Context(), m.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(headers, func(h store.Header) bool { return slices.Contains(h.Labels, label) })
+		}
+		if here() {
+			t.Fatal("labelled already")
+		}
+		if err := s.Label(t.Context(), a.Name, m.ThreadID, label, true); err != nil {
+			t.Fatal(err)
+		}
+		if !here() {
+			t.Error("not labelled here at once")
+		}
+		time.Sleep(time.Second)
+		if !inGmail() {
+			t.Error("not labelled in Gmail")
+		}
+		in, err := s.List(t.Context(), a.Name, label, "", 1000)
+		if err != nil || !slices.ContainsFunc(in.Conversations, func(c store.Conversation) bool { return c.ThreadID == m.ThreadID }) {
+			t.Errorf("not in the label's folder: %v", err)
+		}
+		if err := s.Label(t.Context(), a.Name, m.ThreadID, label, false); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if here() || inGmail() {
+			t.Error("still labelled")
+		}
+		// Gmail's own aren't labels to put on this way, nor are ones that don't exist.
+		for _, other := range []string{"INBOX", "TRASH", "Label_nothing"} {
+			if err := s.Label(t.Context(), a.Name, m.ThreadID, other, true); err == nil {
+				t.Errorf("put %s on", other)
+			}
+		}
+	})
+}

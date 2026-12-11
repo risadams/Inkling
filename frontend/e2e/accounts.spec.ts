@@ -727,3 +727,46 @@ test('shows spam and the bin, and takes a conversation out of each', async ({ pa
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('puts labels on a conversation and takes them off', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  let refuse = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Folders': () => [
+      { id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 },
+      { id: 'Label_1', name: 'Projects', system: false, unread: 0, total: 1 },
+      { id: 'Label_2', name: 'Receipts', system: false, unread: 0, total: 0 },
+    ],
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 's', unread: false, starred: false, draft: false, labels: ['Label_1'], attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Label': () => {
+      if (refuse) throw new Error('Gmail said no')
+      return {}
+    },
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const reading = page.getByRole('article')
+  await reading.getByRole('button', { name: 'Labels' }).click()
+  const boxes = reading.getByRole('group', { name: 'Labels' })
+  await expect(boxes.getByRole('checkbox', { name: 'Projects' })).toBeChecked()
+  await expect(boxes.getByRole('checkbox', { name: 'Receipts' })).not.toBeChecked()
+
+  await boxes.getByRole('checkbox', { name: 'Receipts' }).check()
+  await boxes.getByRole('checkbox', { name: 'Projects' }).uncheck()
+  expect(backend.calls).toContainEqual(['accounts.Label', 'a0123456789', 't1', 'Label_2', true])
+  await expect.poll(() => backend.calls.filter(([m]) => m === 'accounts.Label').length).toBe(2)
+  expect(backend.calls).toContainEqual(['accounts.Label', 'a0123456789', 't1', 'Label_1', false])
+
+  // Refused: the box goes back, and why is said.
+  refuse = true
+  await boxes.getByRole('checkbox', { name: 'Projects' }).click()
+  await expect(reading.getByRole('alert')).toContainText('Gmail said no')
+  await expect(boxes.getByRole('checkbox', { name: 'Projects' })).not.toBeChecked()
+  expect(outside).toEqual([])
+  expect(errors.filter((e) => !e.includes('Gmail said no'))).toEqual([])
+})

@@ -3,7 +3,7 @@
   // the frame can't run script or fetch anything, so it can't size itself to its content. One
   // message is open at a time and fills the pane; the others show who wrote and when.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Folder, Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Address } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
@@ -24,10 +24,12 @@
     acted,
     reply,
     folder = 'INBOX',
+    labels = [],
   }: {
     account: string
     threadID: string
     folder?: string
+    labels?: Folder[]
     close: () => void
     opened: () => void
     acted: (action: string) => void
@@ -78,6 +80,25 @@
     }
   }
 
+  // The user's labels on the conversation, and the list of them to tick, when shown.
+  let labelled = $state<string[]>([])
+  let choosing = $state(false)
+  async function label(id: string, box: HTMLInputElement) {
+    const on = box.checked
+    acting = true
+    failed = ''
+    try {
+      await Accounts.Label(account, threadID, id, on)
+      labelled = on ? [...labelled, id] : labelled.filter((l) => l !== id)
+      acted('label')
+    } catch (error) {
+      failed = reason(error)
+      box.checked = !on
+    } finally {
+      acting = false
+    }
+  }
+
   let starred = $state(false)
   let acting = $state(false)
   async function act(action: string) {
@@ -114,6 +135,7 @@
         messages = list ?? []
         open = messages.at(-1)?.id ?? ''
         starred = messages.some((m) => m.starred)
+        labelled = [...new Set(messages.flatMap((m) => m.labels ?? []))]
         loading = false
         opened()
       },
@@ -178,7 +200,21 @@
       <button disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}>{starred ? '★ Starred' : '☆ Star'}</button>
       {#if folder !== 'TRASH'}<button disabled={acting} onclick={() => act('trash')}>Delete</button>{/if}
       <button disabled={acting} onclick={() => act('unread')}>Mark unread</button>
+      {#if labels.length > 0}
+        <button aria-expanded={choosing} onclick={() => (choosing = !choosing)}>Labels</button>
+      {/if}
     </div>
+    {#if choosing}
+      <fieldset class="labels">
+        <legend>Labels</legend>
+        {#each labels as l (l.id)}
+          <label>
+            <input type="checkbox" disabled={acting} checked={labelled.includes(l.id)} onchange={(e) => label(l.id, e.currentTarget)} />
+            {l.name}
+          </label>
+        {/each}
+      </fieldset>
+    {/if}
   {/if}
   {#if failed}
     <p class="problem" role="alert">{failed}</p>
@@ -288,6 +324,17 @@
     display: flex;
     gap: 8px;
     margin: 6px 0 2px;
+  }
+  .labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0 16px 12px;
+    border: 1px solid var(--edge);
+    padding: 8px 12px;
+  }
+  .labels legend {
+    padding: 0 4px;
   }
   .tools {
     display: flex;

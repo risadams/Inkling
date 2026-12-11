@@ -49,7 +49,7 @@ func TestStore(t *testing.T) {
 	ciphers := []store.Cipher{store.None, store.Adiantum, store.XTS}
 	sets := make([]*held, len(ciphers))
 	for i, cipher := range ciphers {
-		sets[i] = loadAll(t, ctx, base, cipher, accounts)
+		sets[i] = loadAll(ctx, t, base, cipher, accounts)
 		t.Logf("%s: the reference set put in %s", cipher, sets[i].load.Round(time.Second))
 	}
 
@@ -70,7 +70,7 @@ func TestStore(t *testing.T) {
 	}
 	measures := []measure{
 		{"launch: open the 3 stores, read every label's count and each inbox's first page", true, time.Second, func(h *held) func() {
-			return func() { launch(t, ctx, h, labels) }
+			return func() { launch(ctx, t, h, labels) }
 		}},
 		{"first page of the inbox", true, 100 * time.Millisecond, func(h *held) func() {
 			return func() { must(h.stores[0].Conversations(ctx, inbox, store.Page{}, 50)) }
@@ -170,14 +170,16 @@ func TestStore(t *testing.T) {
 
 	var report strings.Builder
 	w := tabwriter.NewWriter(&report, 0, 0, 2, ' ', tabwriter.AlignRight)
-	fmt.Fprintf(w, "measure\ttarget\t")
+	// Writing to memory can't fail.
+	cell := func(format string, a ...any) { _, _ = fmt.Fprintf(w, format, a...) }
+	cell("measure\ttarget\t")
 	for _, h := range sets {
-		fmt.Fprintf(w, "%s\t", h.cipher)
+		cell("%s\t", h.cipher)
 	}
 	for _, h := range sets[1:] {
-		fmt.Fprintf(w, "%s/none\t", h.cipher)
+		cell("%s/none\t", h.cipher)
 	}
-	fmt.Fprintln(w)
+	cell("\n")
 	passes := map[store.Cipher]bool{}
 	for _, h := range sets[1:] {
 		passes[h.cipher] = true
@@ -187,9 +189,9 @@ func TestStore(t *testing.T) {
 		for i := range sets {
 			medians[i] = median(took[m][i])
 		}
-		fmt.Fprintf(w, "%s\t%s\t", measure.name, measure.target)
+		cell("%s\t%s\t", measure.name, measure.target)
 		for _, d := range medians {
-			fmt.Fprintf(w, "%s\t", show(d))
+			cell("%s\t", show(d))
 		}
 		for i := range sets[1:] {
 			ratio := float64(medians[i+1]) / float64(medians[0])
@@ -197,15 +199,15 @@ func TestStore(t *testing.T) {
 			if measure.list && ratio > allowance {
 				passes[sets[i+1].cipher], mark = false, " over"
 			}
-			fmt.Fprintf(w, "%.2f%s\t", ratio, mark)
+			cell("%.2f%s\t", ratio, mark)
 		}
-		fmt.Fprintln(w)
+		cell("\n")
 	}
-	fmt.Fprintf(w, "putting the reference set in\t\t")
+	cell("putting the reference set in\t\t")
 	for _, h := range sets {
-		fmt.Fprintf(w, "%s\t", h.load.Round(time.Second))
+		cell("%s\t", h.load.Round(time.Second))
 	}
-	fmt.Fprintln(w)
+	cell("\n")
 	_ = w.Flush()
 	t.Logf("medians of %d rounds, on %s/%s with %d threads:\n%s", rounds, runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), report.String())
 	t.Logf("Go's heap with the nine stores open: %d MB in use", memory.HeapInuse>>20)
@@ -224,7 +226,7 @@ func TestStore(t *testing.T) {
 }
 
 // loadAll puts the reference set into a folder of its own, under one cipher.
-func loadAll(t *testing.T, ctx context.Context, base string, cipher store.Cipher, accounts []*accounttest.Account) *held {
+func loadAll(ctx context.Context, t *testing.T, base string, cipher store.Cipher, accounts []*accounttest.Account) *held {
 	t.Helper()
 	h := &held{cipher: cipher, folder: filepath.Join(base, cipher.String()), keys: keychain.NewMemory()}
 	if err := os.MkdirAll(h.folder, 0o700); err != nil {
@@ -237,14 +239,14 @@ func loadAll(t *testing.T, ctx context.Context, base string, cipher store.Cipher
 		if err != nil {
 			t.Fatal(err)
 		}
-		put(t, ctx, s, account)
+		put(ctx, t, s, account)
 		h.stores = append(h.stores, s)
 	}
 	h.load = time.Since(began)
 	return h
 }
 
-func put(t *testing.T, ctx context.Context, s *store.Store, account *accounttest.Account) {
+func put(ctx context.Context, t *testing.T, s *store.Store, account *accounttest.Account) {
 	t.Helper()
 	var labels []store.Label
 	for _, l := range account.Labels {
@@ -284,7 +286,7 @@ func put(t *testing.T, ctx context.Context, s *store.Store, account *accounttest
 
 // launch is what starting Inkling asks of the store: every account's database opened afresh,
 // with nothing of it in memory, every label counted and each inbox's first page read.
-func launch(t *testing.T, ctx context.Context, h *held, labels []string) {
+func launch(ctx context.Context, t *testing.T, h *held, labels []string) {
 	for i, old := range h.stores {
 		if err := old.Close(); err != nil {
 			t.Fatal(err)

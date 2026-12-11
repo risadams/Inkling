@@ -18,8 +18,8 @@ import (
 // as it is.
 const secret = "Subject: the plans for the spring launch, written out in full"
 
-// header is how every plain SQLite file begins.
-var header = []byte("SQLite format 3\x00")
+// sqliteHeader is how every plain SQLite file begins.
+var sqliteHeader = []byte("SQLite format 3\x00")
 
 func openFor(t *testing.T, folder, account string, keys keychain.Keychain, cipher Cipher) *Store {
 	t.Helper()
@@ -99,7 +99,7 @@ func TestWhatIsWrittenIsNotOnDiskAsItWasWritten(t *testing.T) {
 			if len(disk) == 0 {
 				t.Fatal("nothing was written to disk")
 			}
-			if bytes.Contains(disk, []byte(secret)) || bytes.Contains(disk, []byte("notes")) || bytes.HasPrefix(disk, header) {
+			if bytes.Contains(disk, []byte(secret)) || bytes.Contains(disk, []byte("notes")) || bytes.HasPrefix(disk, sqliteHeader) {
 				t.Error("with the database closed, its file can be read without the key")
 			}
 
@@ -139,7 +139,7 @@ func TestTheCheckWouldFindPlainText(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if disk := onDisk(t, folder, "1"); !bytes.Contains(disk, []byte(secret)) || !bytes.HasPrefix(disk, header) {
+	if disk := onDisk(t, folder, "1"); !bytes.Contains(disk, []byte(secret)) || !bytes.HasPrefix(disk, sqliteHeader) {
 		t.Error("a database that isn't encrypted doesn't look like plain SQLite with the text in it")
 	}
 }

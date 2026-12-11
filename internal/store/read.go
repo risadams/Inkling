@@ -1,0 +1,289 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Conversation is a row of the list: a conversation as Gmail groups it.
+type Conversation struct {
+	ThreadID    string
+	Newest      time.Time // when its newest message came
+	Subject     string    // its first message's
+	Snippet     string    // its newest message's
+	From        []string  // who wrote in it, each once, the first first: a name, or an address with none
+	Messages    int
+	Unread      bool // whether any of its messages is unread
+	Starred     bool // whether any is starred
+	Attachments bool // whether any brings a file
+}
+
+// Count is what the list says about a label: the messages that carry it, the conversations
+// with such a message, and how many of each are unread, as Gmail counts them.
+type Count struct {
+	Messages, UnreadMessages int
+	Threads, UnreadThreads   int
+}
+
+// Page is where a page of the list ends, so the next can begin after it. The zero Page is
+// the beginning.
+type Page struct {
+	newest, thread int64
+	started        bool
+}
+
+// Conversations returns a page of the conversations under a label, newest first, and where
+// the next page begins. A page shorter than limit is the last.
+func (s *Store) Conversations(ctx context.Context, label string, after Page, limit int) ([]Conversation, Page, error) {
+	query := `SELECT thread, newest FROM thread_labels WHERE label = ?1 ORDER BY newest DESC, thread DESC LIMIT ?2`
+	args := []any{label, limit}
+	if after.started {
+		query = `SELECT thread, newest FROM thread_labels WHERE label = ?1 AND (newest, thread) < (?3, ?4)
+			ORDER BY newest DESC, thread DESC LIMIT ?2`
+		args = append(args, after.newest, after.thread)
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, after, err
+	}
+	var threads [][2]int64
+	for rows.Next() {
+		var t [2]int64
+		if err := rows.Scan(&t[0], &t[1]); err != nil {
+			_ = rows.Close()
+			return nil, after, err
+		}
+		threads = append(threads, t)
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, after, err
+	}
+	list, err := s.summarise(ctx, threads)
+	if err != nil {
+		return nil, after, err
+	}
+	next := after
+	if n := len(threads); n > 0 {
+		next = Page{newest: threads[n-1][1], thread: threads[n-1][0], started: true}
+	}
+	return list, next, nil
+}
+
+// summarise makes a row of the list for each conversation, in the order given.
+func (s *Store) summarise(ctx context.Context, threads [][2]int64) ([]Conversation, error) {
+	if len(threads) == 0 {
+		return nil, nil
+	}
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = conn.Close() }()
+	messages, err := conn.PrepareContext(ctx, `
+		SELECT t.id, m.subject, m.snippet, m.from_name, m.from_email, m.attachments != '[]',
+			EXISTS (SELECT 1 FROM message_labels WHERE label = '`+unread+`' AND message = m.message),
+			EXISTS (SELECT 1 FROM message_labels WHERE label = '`+starred+`' AND message = m.message)
+		FROM messages m JOIN threads t USING (thread) WHERE m.thread = ? ORDER BY m.received`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = messages.Close() }()
+
+	list := make([]Conversation, 0, len(threads))
+	for _, t := range threads {
+		c := Conversation{Newest: time.UnixMilli(t[1]).UTC()}
+		rows, err := messages.QueryContext(ctx, t[0])
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var subject, snippet, name, email string
+			var attached, isUnread, isStarred bool
+			if err := rows.Scan(&c.ThreadID, &subject, &snippet, &name, &email, &attached, &isUnread, &isStarred); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			if c.Messages == 0 {
+				c.Subject = subject
+			}
+			c.Messages++
+			c.Snippet = snippet
+			who := name
+			if who == "" {
+				who = email
+			}
+			if !slices.Contains(c.From, who) {
+				c.From = append(c.From, who)
+			}
+			c.Attachments = c.Attachments || attached
+			c.Unread = c.Unread || isUnread
+			c.Starred = c.Starred || isStarred
+		}
+		if err := closeRows(rows); err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	return list, nil
+}
+
+// Count counts a label. A label nothing carries counts nothing.
+func (s *Store) Count(ctx context.Context, label string) (Count, error) {
+	var c Count
+	err := s.db.QueryRowContext(ctx, `SELECT messages, unread_messages, threads, unread_threads
+		FROM label_counts WHERE label = ?`, label).
+		Scan(&c.Messages, &c.UnreadMessages, &c.Threads, &c.UnreadThreads)
+	if err == sql.ErrNoRows {
+		return Count{}, nil
+	}
+	return c, err
+}
+
+// Labels returns the account's labels, by name.
+func (s *Store) Labels(ctx context.Context) ([]Label, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, system FROM labels ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	var labels []Label
+	for rows.Next() {
+		var l Label
+		if err := rows.Scan(&l.ID, &l.Name, &l.System); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		labels = append(labels, l)
+	}
+	return labels, closeRows(rows)
+}
+
+// Conversation returns the headers of a conversation's messages, oldest first, with the
+// body of each that has one kept.
+func (s *Store) Conversation(ctx context.Context, threadID string) ([]Header, []*Body, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.message, m.id, m.received, m.from_name, m.from_email, m.recipients, m.subject, m.snippet,
+			m.size, m.message_id, m.in_reply_to, m.refs, m.list_id, m.attachments, b.text, b.html
+		FROM threads t JOIN messages m USING (thread) LEFT JOIN bodies b USING (message)
+		WHERE t.id = ? ORDER BY m.received`, threadID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var headers []Header
+	var bodies []*Body
+	var keys []int64
+	for rows.Next() {
+		var h Header
+		var key, received int64
+		var recipients, refs, attachments string
+		var text, html sql.NullString
+		if err := rows.Scan(&key, &h.ID, &received, &h.From.Name, &h.From.Email, &recipients, &h.Subject, &h.Snippet,
+			&h.Size, &h.MessageID, &h.InReplyTo, &refs, &h.ListID, &attachments, &text, &html); err != nil {
+			_ = rows.Close()
+			return nil, nil, err
+		}
+		h.ThreadID, h.Received = threadID, time.UnixMilli(received).UTC()
+		var people []recipient
+		for _, field := range []struct {
+			text string
+			into any
+		}{{recipients, &people}, {refs, &h.References}, {attachments, &h.Attachments}} {
+			if err := json.Unmarshal([]byte(field.text), field.into); err != nil {
+				_ = rows.Close()
+				return nil, nil, fmt.Errorf("store: message %s: %w", h.ID, err)
+			}
+		}
+		for _, p := range people {
+			if p.Cc {
+				h.Cc = append(h.Cc, p.Address)
+			} else {
+				h.To = append(h.To, p.Address)
+			}
+		}
+		var body *Body
+		if text.Valid {
+			body = &Body{ID: h.ID, Text: text.String, HTML: html.String}
+		}
+		headers, bodies, keys = append(headers, h), append(bodies, body), append(keys, key)
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, nil, err
+	}
+	for i, key := range keys {
+		labels, err := s.labelsOn(ctx, key)
+		if err != nil {
+			return nil, nil, err
+		}
+		headers[i].Labels = labels
+	}
+	return headers, bodies, nil
+}
+
+func (s *Store) labelsOn(ctx context.Context, message int64) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT label FROM message_labels WHERE message = ? ORDER BY label`, message)
+	if err != nil {
+		return nil, err
+	}
+	var labels []string
+	for rows.Next() {
+		var l string
+		if err := rows.Scan(&l); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		labels = append(labels, l)
+	}
+	return labels, closeRows(rows)
+}
+
+// Search finds the conversations with a message that has every word typed, at the start of
+// a word, in its subject, the people it is from or to, or its body when that is kept. The
+// newest come first, up to limit. Case and accents don't matter.
+func (s *Store) Search(ctx context.Context, typed string, limit int) ([]Conversation, error) {
+	query := words(typed)
+	if query == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT m.thread, max(m.received) AS newest FROM search JOIN messages m ON m.message = search.rowid
+		WHERE search MATCH ? GROUP BY m.thread ORDER BY newest DESC, m.thread DESC LIMIT ?`, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	var threads [][2]int64
+	for rows.Next() {
+		var t [2]int64
+		if err := rows.Scan(&t[0], &t[1]); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		threads = append(threads, t)
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, err
+	}
+	found, err := s.summarise(ctx, threads)
+	if err != nil {
+		return nil, err
+	}
+	// A conversation is dated by its newest message overall, as in the list.
+	for i := range found {
+		var newest int64
+		if err := s.db.QueryRowContext(ctx, `SELECT newest FROM threads WHERE thread = ?`, threads[i][0]).Scan(&newest); err != nil {
+			return nil, err
+		}
+		found[i].Newest = time.UnixMilli(newest).UTC()
+	}
+	return found, nil
+}
+
+func closeRows(rows *sql.Rows) error {
+	err := rows.Err()
+	if closeErr := rows.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/bridge"
 	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/shell"
 )
@@ -35,6 +36,10 @@ func main() {
 
 	notices := newDesktop()
 
+	// Only Inkling's own page may call Go (ADR 0006): every request to Wails' bridge must carry
+	// this launch's key, which the page is handed below, each time it loads.
+	gate := bridge.New()
+
 	// Messages are shown in frames that Go serves (ADR 0006). A click on a link in one reaches
 	// Go, never the page's own address bar, and the page is told which address was asked for.
 	var app *application.App
@@ -53,7 +58,7 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
-			Middleware: frames.Middleware,
+			Middleware: application.ChainMiddleware(gate.Middleware, frames.Middleware),
 		},
 		// One Inkling at a time. A second launch hands over to the one already running, which
 		// brings its window back: that is what starting Inkling means while it sits in the tray.
@@ -88,6 +93,13 @@ func main() {
 		Width:  1280,
 		Height: 800,
 		URL:    "/",
+	})
+
+	// The page is handed the key by script run in the window: no frame and no request can
+	// intercept that. A reload loses it, and the runtime reports ready again, so it is handed
+	// over each time.
+	window.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+		window.ExecJS(gate.Script())
 	})
 
 	inkling := shell.New(mainWindow{window}, app.Quit)

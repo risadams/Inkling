@@ -35,6 +35,8 @@ var raw = map[string]string{
 	"top-link":  `<a id="go" href="https://example.com/top" target="_top">go</a>`,
 	"new-link":  `<a id="go" href="https://example.com/new" target="_blank">go</a>`,
 	"self-link": `<a id="go" href="https://example.com/self">go</a>`,
+	"bridge": `<a id="go" href="/wails/runtime?object=0&amp;method=0">go</a><img src="/wails/runtime">` +
+		`<form action="/wails/runtime" method="post"><input name="object" value="0"><button id="send">send</button></form>`,
 }
 
 // made documents are built by Document, as messages are, from cleaned HTML.

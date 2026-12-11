@@ -21,7 +21,7 @@ Four layers, each of which would be enough alone:
 1. **Cleaned before display.** Message HTML passes an allow-list. It drops scripts, event handlers, forms, frames, embedded objects, redirects and external stylesheets. Every address in it is rewritten: images attached to the message are inlined, remote images are removed and remembered ([ADR 0007](0007-remote-content.md)), and links are kept as data, not as live links.
 2. **Shown in a sandboxed frame.** Scripts are off, and the frame's content policy allows no network request of any kind. The browser engine enforces this even if the cleaner misses something. Go serves each message as a document of its own at the app's address, with that policy and a sandbox in its headers, and the frame sets the same sandbox. The document never shares the page's origin, so the page can't reach into it and it can't reach the page. A message isn't written into the page as a string, which would hand it the page's own policy.
 3. **The webview never fetches for a message.** Anything remote that the user allows is fetched by Go and handed over as data (ADR 0007).
-4. **The bridge answers only Inkling's own page.** Each launch makes a secret that only the main page holds, and the Go side refuses any call without it.
+4. **The bridge answers only Inkling's own page.** Each launch makes a secret that only the main page holds, and the Go side refuses any call without it. Go hands the secret to the page by running script in the window, never in an answer to a request, so nothing that can only make requests can get it.
 
 And around those:
 

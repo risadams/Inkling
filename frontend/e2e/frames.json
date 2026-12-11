@@ -8,6 +8,7 @@
     "X-Content-Type-Options": "nosniff"
   },
   "documents": {
+    "bridge": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><a id=\"go\" href=\"/wails/runtime?object=0&amp;method=0\">go</a><img src=\"/wails/runtime\"><form action=\"/wails/runtime\" method=\"post\"><input name=\"object\" value=\"0\"><button id=\"send\">send</button></form></body></html>",
     "form": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><form action=\"https://example.com/form\" method=\"post\"><input name=\"password\" value=\"secret\"><button id=\"go\">Sign in</button></form></body></html>",
     "handler": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><img id=\"text\" src=\"data:,\" onerror=\"this.id='ran'; parent.postMessage('ran', '*')\"><svg onload=\"parent.postMessage('ran', '*')\"></svg></body></html>",
     "inline-script": "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><p id=\"text\">text</p><script>document.getElementById('text').id = 'ran'; parent.postMessage('ran', '*'); fetch('https://example.com/script-ran')</script></body></html>",

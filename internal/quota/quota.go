@@ -3,8 +3,10 @@
 // account decides when each request may go.
 //
 // Background work, such as sync, may only spend up to the quota less a reserve. What the user
-// is waiting on, such as opening a message, may spend the reserve too, and goes ahead of any
-// background work that is waiting. So opening a message never waits behind sync.
+// is waiting on, such as opening a message, may spend the reserve, and anything background
+// work has left, and goes ahead of any background work that is waiting. So opening a message
+// never waits behind sync, and what the user spends doesn't slow sync until the user has spent
+// more than the reserve.
 //
 // The quota is counted over a sliding window: in no stretch of a minute does the account spend
 // more than its quota, which is stricter than a bucket that refills and so can't be caught out
@@ -59,6 +61,7 @@ var ErrTooLarge = errors.New("quota: the request costs more than the window allo
 type spend struct {
 	at    time.Time
 	units int
+	p     Priority
 }
 
 // Limiter is one account's quota. It is safe for use by many goroutines.
@@ -69,8 +72,8 @@ type Limiter struct {
 	mu sync.Mutex
 	// What was spent, oldest first, within the last window.
 	spent []spend
-	// The sum of spent.
-	inWindow int
+	// The sum of spent, and the part of it that was background work.
+	inWindow, backgroundInWindow int
 	// Foreground requests waiting: background requests wait behind them.
 	waitingForeground int
 	// Nothing is spent before this: the provider asked us to stop.
@@ -111,6 +114,9 @@ func (l *Limiter) Take(ctx context.Context, p Priority, units int) error {
 	if units < 0 {
 		return fmt.Errorf("quota: %d units", units)
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if units > l.ceiling(p) {
 		return fmt.Errorf("%w: %d units at %v, against %d", ErrTooLarge, units, p, l.ceiling(p))
 	}
@@ -129,8 +135,11 @@ func (l *Limiter) Take(ctx context.Context, p Priority, units int) error {
 		l.forget(now)
 		wait := l.waitFor(now, p, units)
 		if wait == 0 {
-			l.spent = append(l.spent, spend{at: now, units: units})
+			l.spent = append(l.spent, spend{at: now, units: units, p: p})
 			l.inWindow += units
+			if p == Background {
+				l.backgroundInWindow += units
+			}
 			l.total[p] += units
 			l.mu.Unlock()
 			return nil
@@ -160,14 +169,24 @@ func (l *Limiter) waitFor(now time.Time, p Priority, units int) time.Duration {
 	if p == Background && l.waitingForeground > 0 {
 		return -1
 	}
-	over := l.inWindow + units - l.ceiling(p)
-	if over <= 0 {
+	// Everything together stays within the quota. Background work on its own stays within
+	// the quota less the reserve: what the user spends comes out of the reserve, not out of
+	// background work's share, and background work never spends the reserve.
+	over := l.inWindow + units - l.limit
+	overBackground := 0
+	if p == Background {
+		overBackground = l.backgroundInWindow + units - l.ceiling(Background)
+	}
+	if over <= 0 && overBackground <= 0 {
 		return 0
 	}
 	// Wait until enough of what was spent has left the window.
 	for _, s := range l.spent {
 		over -= s.units
-		if over <= 0 {
+		if s.p == Background {
+			overBackground -= s.units
+		}
+		if over <= 0 && overBackground <= 0 {
 			return s.at.Add(l.window).Sub(now)
 		}
 	}
@@ -179,6 +198,9 @@ func (l *Limiter) forget(now time.Time) {
 	i := 0
 	for i < len(l.spent) && !now.Before(l.spent[i].at.Add(l.window)) {
 		l.inWindow -= l.spent[i].units
+		if l.spent[i].p == Background {
+			l.backgroundInWindow -= l.spent[i].units
+		}
 		i++
 	}
 	l.spent = l.spent[i:]

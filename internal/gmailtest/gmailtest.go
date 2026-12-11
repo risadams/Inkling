@@ -31,6 +31,9 @@ import (
 // Host is the only host it answers for.
 const Host = "gmail.googleapis.com"
 
+// QuotaPerMinute is the quota of one account, in units a minute.
+const QuotaPerMinute = 6000
+
 // The quota each request costs, as Gmail counts it.
 const (
 	CostLabels   = 1
@@ -99,6 +102,14 @@ func (g *Gmail) Delete(id string) {
 	g.gone[id] = true
 }
 
+// Restore brings back a message that Delete made gone, as when mail is taken back out of the
+// bin.
+func (g *Gmail) Restore(id string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.gone, id)
+}
+
 // RoundTrip answers one request.
 func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != "https" || req.URL.Host != Host {
@@ -106,6 +117,10 @@ func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	if req.Body != nil {
 		defer func() { _ = req.Body.Close() }()
+	}
+	// As a real transport does: a request whose context has ended isn't sent.
+	if err := req.Context().Err(); err != nil {
+		return nil, err
 	}
 	if req.Method == http.MethodPost && req.URL.Path == "/batch/gmail/v1" {
 		return g.batch(req)

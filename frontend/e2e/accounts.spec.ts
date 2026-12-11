@@ -890,6 +890,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   })
   await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
+  await calendar.getByRole('button', { name: 'List' }).click()
   await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(7)
   const agendas = () => backend.calls.filter((c) => c[0] === 'accounts.Agenda')
   expect(agendas()[0]).toEqual(['accounts.Agenda', 'a0123456789', monday.toISOString(), new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString()])
@@ -949,4 +950,70 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(1)
   expect(outside).toEqual([])
   expect(errors.filter((e) => !e.includes('Google said no'))).toEqual([])
+})
+
+test('lays the week out by the hour', async ({ page, open, errors, outside }) => {
+  const now = new Date()
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
+  const at = (day: number, hour: number, minute = 0) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day, hour, minute).toISOString()
+  const date = (day: number) => {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  const me = { name: '', email: 'user@example.com', self: true }
+  const event = (id: string, summary: string, start: string, end: string, more: object = {}) => ({
+    id, calendarId: 'user@example.com', summary, start, end, allDay: start.length === 10, location: '', notes: '', status: 'confirmed', repeats: false, meeting: '', organiser: me, guests: [], response: '', ...more,
+  })
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Folders': () => [{ id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 }],
+    'accounts.Agenda': () => ({
+      read: '', problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' }],
+      events: [
+        event('h', 'Away', date(1), date(3)),
+        event('a', 'Long meeting', at(1, 9), at(1, 11)),
+        event('b', 'Clash', at(1, 9, 30), at(1, 10), { location: 'Room 2' }),
+        event('c', 'Lunch', at(1, 12), at(1, 13)),
+      ],
+    }),
+  })
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  const week = page.getByRole('group', { name: 'Week' })
+  const name = (n: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n))
+  const tuesday = week.getByRole('list', { name: name(1), exact: true })
+  await expect(tuesday.getByRole('button')).toHaveText([/Long meeting/, /Clash/, /Lunch/])
+
+  // An hour is as tall as any other; a clash sits beside what it clashes with, half as wide.
+  const box = async (text: string) => (await tuesday.getByRole('button', { name: new RegExp(text) }).boundingBox())!
+  const long = await box('Long meeting')
+  const clash = await box('Clash')
+  const lunch = await box('Lunch')
+  expect(Math.abs(long.height - 2 * lunch.height)).toBeLessThan(3)
+  expect(Math.abs(clash.y - (long.y + long.height / 4))).toBeLessThan(3)
+  expect(clash.x).toBeGreaterThan(long.x + long.width - 3)
+  expect(Math.abs(lunch.width - (long.width + clash.width))).toBeLessThan(6)
+  expect(lunch.y - long.y).toBeGreaterThan(long.height)
+
+  // A whole-day event, across two days, above the hours.
+  await expect(week.getByRole('list', { name: `${name(1)}, all day` })).toContainText('Away')
+  await expect(week.getByRole('list', { name: `${name(2)}, all day` })).toContainText('Away')
+
+  // Opened, its details; closed again.
+  await tuesday.getByRole('button', { name: /Clash/ }).click()
+  const opened = page.getByRole('complementary', { name: 'Event' })
+  await expect(opened.getByRole('heading', { name: 'Clash' })).toBeVisible()
+  await expect(opened).toContainText('Room 2')
+  await opened.getByRole('button', { name: 'Close' }).click()
+  await expect(opened).toHaveCount(0)
+
+  // The list remembered, the next time the calendar opens.
+  await page.getByRole('button', { name: 'List' }).click()
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /Inbox/ }).click()
+  await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
 })

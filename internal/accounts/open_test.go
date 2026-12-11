@@ -128,10 +128,15 @@ func TestOpeningAConversationShowsEachMessageInAFrame(t *testing.T) {
 		if got, want := len(frames.shown()), len(messages); got != want {
 			t.Errorf("%d frames are open for a conversation of %d messages", got, want)
 		}
-		if before := r.google.gmail.Units(); before >= 0 {
-			if _, err := s.Open(t.Context(), a.Name, account.Message(old).ThreadID); err != nil || r.google.gmail.Units() != before {
-				t.Errorf("an old conversation was fetched twice (%v)", err)
-			}
+		// Once marking it read has reached Gmail, opening it again costs nothing: it was kept.
+		time.Sleep(time.Second)
+		before := r.google.gmail.Units()
+		if _, err := s.Open(t.Context(), a.Name, account.Message(old).ThreadID); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if spent := r.google.gmail.Units() - before; spent != 0 {
+			t.Errorf("opening an old conversation again cost %d units", spent)
 		}
 	})
 }

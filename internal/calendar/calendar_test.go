@@ -194,3 +194,15 @@ func TestWhatGoogleSaysLessOften(t *testing.T) {
 		t.Errorf("refused: %v, after %v", err, time.Since(began))
 	}
 }
+
+func TestSpan(t *testing.T) {
+	loc := time.FixedZone("here", -5*3600)
+	s, e := Span(Event{AllDay: true, Start: "2027-01-04", End: "2027-01-06"}, loc)
+	if !s.Equal(time.Date(2027, 1, 4, 0, 0, 0, 0, loc)) || !e.Equal(time.Date(2027, 1, 6, 0, 0, 0, 0, loc)) {
+		t.Errorf("whole days %v to %v, want midnights here", s, e)
+	}
+	s, e = Span(Event{Start: "2027-01-04T09:00:00+01:00", End: "2027-01-04T10:30:00+01:00"}, loc)
+	if !s.Equal(time.Date(2027, 1, 4, 8, 0, 0, 0, time.UTC)) || e.Sub(s) != 90*time.Minute {
+		t.Errorf("timed %v to %v", s, e)
+	}
+}

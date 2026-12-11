@@ -305,3 +305,33 @@ func refusal(status int, body io.Reader) error {
 	}
 	return e
 }
+
+// Span is when an event starts and ends. An event of whole days goes from midnight to
+// midnight where the user is, in loc.
+func Span(e Event, loc *time.Location) (start, end time.Time) {
+	if e.AllDay {
+		start, _ = time.ParseInLocation(time.DateOnly, e.Start, loc)
+		end, _ = time.ParseInLocation(time.DateOnly, e.End, loc)
+		return start, end
+	}
+	start, _ = time.Parse(time.RFC3339, e.Start)
+	end, _ = time.Parse(time.RFC3339, e.End)
+	return start, end
+}
+
+// Sort puts events in the order they happen, events of whole days read in loc; at the same
+// time, in the order of their calendars in cals.
+func Sort(events []Event, cals []Calendar, loc *time.Location) {
+	order := map[string]int{}
+	for i, c := range cals {
+		order[c.ID] = i
+	}
+	slices.SortStableFunc(events, func(a, b Event) int {
+		sa, _ := Span(a, loc)
+		sb, _ := Span(b, loc)
+		if c := sa.Compare(sb); c != 0 {
+			return c
+		}
+		return order[a.CalendarID] - order[b.CalendarID]
+	})
+}

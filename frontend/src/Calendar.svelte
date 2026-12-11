@@ -1,11 +1,11 @@
 <script lang="ts">
-  // The account's calendars, a week at a time: what Google Calendar holds, read each time the
-  // week is shown. Read only, for now.
+  // The account's calendars, a week at a time: as kept on this computer, which reads them from
+  // Google every ten minutes; a week further off is read from Google when shown. Read only, for now.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, answer, daysOf, hours, isoRange, on, sameDay, weekOf, weekText } from './lib/calendar'
-  import { reason } from './lib/accounts'
+  import { reason, when } from './lib/accounts'
 
   let { account }: { account: string } = $props()
 
@@ -16,26 +16,36 @@
   // Calendars the user has hidden here, by ID.
   let hidden = $state<string[]>([])
 
+  // The week shown, read when it changes, and again every half a minute for what the
+  // account has read since: from this computer, which costs nothing.
   $effect(() => {
     const [from, to] = isoRange(monday)
     const name = account
     let current = true
-    loading = true
-    failed = ''
-    Accounts.Agenda(name, from, to).then(
-      (got) => {
-        if (!current) return
-        agenda = got
-        loading = false
-      },
-      (error: unknown) => {
-        if (!current) return
-        failed = reason(error)
-        loading = false
-      },
-    )
+    const read = (first: boolean) => {
+      if (first) {
+        loading = true
+        failed = ''
+      }
+      Accounts.Agenda(name, from, to).then(
+        (got) => {
+          if (!current) return
+          agenda = got
+          failed = ''
+          loading = false
+        },
+        (error: unknown) => {
+          if (!current) return
+          failed = reason(error)
+          loading = false
+        },
+      )
+    }
+    read(true)
+    const timer = setInterval(() => read(false), 30_000)
     return () => {
       current = false
+      clearInterval(timer)
     }
   })
 
@@ -72,6 +82,10 @@
   </header>
   {#if failed}
     <p class="problem" role="alert">Couldn't read the calendar: {failed}</p>
+  {:else if agenda?.problem}
+    <p class="problem" role="alert">Couldn't read the calendar again: {agenda.problem}. Shown as read {when(agenda.read)}.</p>
+  {:else if agenda?.read}
+    <p class="meta read">Read from Google: {when(agenda.read)}</p>
   {/if}
   {#if shown.length > 0}
     <ul class="legend" aria-label="Calendars">
@@ -153,6 +167,9 @@
   .weeks {
     display: flex;
     gap: 6px;
+  }
+  .read {
+    margin: 4px 0 0;
   }
   .legend {
     display: flex;

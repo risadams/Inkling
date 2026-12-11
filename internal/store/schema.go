@@ -127,6 +127,36 @@ ALTER TABLE messages ADD COLUMN reply_to TEXT NOT NULL DEFAULT '[]';
 	`
 UPDATE bodies SET parts_known = 0;
 `,
+	// 6: the account's calendars, and the events of its shown calendars in a window of time
+	// around now, as Google last gave them: one row each time an event happens, Google having
+	// expanded those that repeat. They are kept as the JSON of internal/calendar's types, with
+	// when each event starts and ends, in Unix seconds, to find them by. kept says what window
+	// is held, and when it was read.
+	`
+CREATE TABLE calendars (
+	id    TEXT PRIMARY KEY,
+	place INTEGER NOT NULL,
+	data  TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE events (
+	calendar TEXT NOT NULL REFERENCES calendars ON DELETE CASCADE,
+	id       TEXT NOT NULL,
+	starts   INTEGER NOT NULL,
+	ends     INTEGER NOT NULL,
+	data     TEXT NOT NULL,
+	PRIMARY KEY (calendar, id)
+) STRICT;
+
+CREATE INDEX events_by_time ON events (starts);
+
+CREATE TABLE calendar_kept (
+	only    INTEGER PRIMARY KEY CHECK (only = 1),
+	from_s  INTEGER NOT NULL,
+	to_s    INTEGER NOT NULL,
+	read    TEXT NOT NULL
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

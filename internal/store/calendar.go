@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/risadams/inkling/internal/calendar"
+)
+
+// Calendars is what the store holds of an account's calendars: the calendars, and the events
+// of the shown ones from From to To, as read from Google at Read.
+type Calendars struct {
+	Calendars []calendar.Calendar
+	Events    []calendar.Event
+	From, To  time.Time
+	Read      time.Time
+}
+
+// slack is how far past a window events of whole days are looked for: their dates are read
+// where the user is, which may be up to a day from UTC.
+const slack = 26 * time.Hour
+
+// KeepCalendars replaces all the store holds of the account's calendars with k.
+func (s *Store) KeepCalendars(ctx context.Context, k Calendars) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, q := range []string{`DELETE FROM events`, `DELETE FROM calendars`} {
+			if _, err := tx.ExecContext(ctx, q); err != nil {
+				return err
+			}
+		}
+		for i, c := range k.Calendars {
+			data, err := json.Marshal(c)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO calendars (id, place, data) VALUES (?, ?, ?)`, c.ID, i, string(data)); err != nil {
+				return err
+			}
+		}
+		insert, err := tx.PrepareContext(ctx, `INSERT INTO events (calendar, id, starts, ends, data) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (calendar, id) DO UPDATE SET starts = excluded.starts, ends = excluded.ends, data = excluded.data`)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = insert.Close() }()
+		for _, e := range k.Events {
+			data, err := json.Marshal(e)
+			if err != nil {
+				return err
+			}
+			start, end := calendar.Span(e, time.UTC)
+			if _, err := insert.ExecContext(ctx, e.CalendarID, e.ID, start.Unix(), end.Unix(), string(data)); err != nil {
+				return err
+			}
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO calendar_kept (only, from_s, to_s, read) VALUES (1, ?, ?, ?)
+			ON CONFLICT (only) DO UPDATE SET from_s = excluded.from_s, to_s = excluded.to_s, read = excluded.read`,
+			k.From.Unix(), k.To.Unix(), k.Read.UTC().Format(time.RFC3339Nano))
+		return err
+	})
+}
+
+// CalendarsBetween reads what the store holds of the account's calendars: the calendars, and
+// the events that happen between from and to, by when they start, events of whole days read
+// in loc. held says whether the store holds that whole window; if not, it may hold some of it,
+// or nothing.
+func (s *Store) CalendarsBetween(ctx context.Context, from, to time.Time, loc *time.Location) (k Calendars, held bool, err error) {
+	var fromS, toS int64
+	var read string
+	err = s.db.QueryRowContext(ctx, `SELECT from_s, to_s, read FROM calendar_kept`).Scan(&fromS, &toS, &read)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Calendars{}, false, nil
+	}
+	if err != nil {
+		return Calendars{}, false, err
+	}
+	k.From, k.To = time.Unix(fromS, 0), time.Unix(toS, 0)
+	k.Read, _ = time.Parse(time.RFC3339Nano, read)
+
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM calendars ORDER BY place`)
+	if err != nil {
+		return Calendars{}, false, err
+	}
+	order := map[string]int{}
+	for rows.Next() {
+		var data string
+		var c calendar.Calendar
+		if err = rows.Scan(&data); err == nil {
+			err = json.Unmarshal([]byte(data), &c)
+		}
+		if err != nil {
+			_ = rows.Close()
+			return Calendars{}, false, err
+		}
+		order[c.ID] = len(k.Calendars)
+		k.Calendars = append(k.Calendars, c)
+	}
+	if err = rows.Close(); err != nil {
+		return Calendars{}, false, err
+	}
+
+	rows, err = s.db.QueryContext(ctx, `SELECT data FROM events WHERE starts < ? AND ends > ? ORDER BY starts`,
+		to.Add(slack).Unix(), from.Add(-slack).Unix())
+	if err != nil {
+		return Calendars{}, false, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var data string
+		var e calendar.Event
+		if err = rows.Scan(&data); err == nil {
+			err = json.Unmarshal([]byte(data), &e)
+		}
+		if err != nil {
+			return Calendars{}, false, err
+		}
+		start, end := calendar.Span(e, loc)
+		if end.After(from) && start.Before(to) || start.Equal(end) && !start.Before(from) && start.Before(to) {
+			k.Events = append(k.Events, e)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return Calendars{}, false, err
+	}
+	calendar.Sort(k.Events, k.Calendars, loc)
+	return k, !from.Before(k.From) && !to.After(k.To), nil
+}

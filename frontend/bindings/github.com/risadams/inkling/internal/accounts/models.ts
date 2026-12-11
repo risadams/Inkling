@@ -24,6 +24,18 @@ export interface Agenda {
      * from the calendars the user shows, by when they start
      */
     "events": calendar$0.Event[] | null;
+
+    /**
+     * Read is when what is shown was read from Google, as RFC 3339; "" when it was read just
+     * now, for a window that isn't kept.
+     */
+    "read": string;
+
+    /**
+     * Problem says why the calendars couldn't be read again lately, if they couldn't: what is
+     * shown is then as last read.
+     */
+    "problem": string;
 }
 
 /**

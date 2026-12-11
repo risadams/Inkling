@@ -4,25 +4,38 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
 	"github.com/risadams/inkling/internal/calendar"
+	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/store"
 )
 
 // longestAgenda is the most time one agenda covers, so that no request asks Google for years.
 const longestAgenda = 100 * 24 * time.Hour
 
+// The window of the calendars kept, around now: a month back, and half a year ahead.
+const (
+	keptBefore = 30
+	keptAfter  = 180
+)
+
 // Agenda is what an account's calendars hold between two times.
 type Agenda struct {
 	Calendars []calendar.Calendar `json:"calendars"` // the main calendar first
 	Events    []calendar.Event    `json:"events"`    // from the calendars the user shows, by when they start
+	// Read is when what is shown was read from Google, as RFC 3339; "" when it was read just
+	// now, for a window that isn't kept.
+	Read string `json:"read"`
+	// Problem says why the calendars couldn't be read again lately, if they couldn't: what is
+	// shown is then as last read.
+	Problem string `json:"problem"`
 }
 
 // Agenda reads what the account's calendars hold between from and to, RFC 3339 times at most
 // 100 days apart: the calendars, and the events of those the user shows in Google Calendar.
-// It asks Google each time; nothing of the calendars is kept yet.
+// A window the account keeps is read from the store; one it doesn't is asked of Google.
 func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, error) {
 	start, err1 := time.Parse(time.RFC3339, from)
 	end, err2 := time.Parse(time.RFC3339, to)
@@ -39,17 +52,35 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 		return Agenda{}, fmt.Errorf("there is no account %q", name)
 	}
 	y.mu.Lock()
-	p := y.calendar
+	p, problem := y.calendar, y.calendarProblem
 	y.mu.Unlock()
+
+	if db := y.database(); db != nil {
+		kept, held, err := db.CalendarsBetween(ctx, start, end, time.Local)
+		if err != nil {
+			return Agenda{}, err
+		}
+		if held {
+			return Agenda{Calendars: kept.Calendars, Events: kept.Events, Read: kept.Read.UTC().Format(time.RFC3339), Problem: problem}, nil
+		}
+	}
 	if p == nil {
 		return Agenda{}, errors.New("the account isn't connected yet")
 	}
-
-	cals, err := p.Calendars(ctx)
+	cals, events, err := readCalendars(ctx, p, start, end)
 	if err != nil {
 		return Agenda{}, err
 	}
-	// The calendars at once, each in its own request.
+	return Agenda{Calendars: cals, Events: events}, nil
+}
+
+// readCalendars reads the account's calendars, and the events between from and to of those
+// the user shows, every calendar at once, by when they start.
+func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error) {
+	cals, err := p.Calendars(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	var (
 		wg     sync.WaitGroup
 		mu     sync.Mutex
@@ -61,7 +92,7 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 			continue
 		}
 		wg.Go(func() {
-			got, err := p.Events(ctx, c.ID, start, end)
+			got, err := p.Events(ctx, c.ID, from, to)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -75,29 +106,46 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 	}
 	wg.Wait()
 	if failed != nil {
-		return Agenda{}, failed
+		return nil, nil, failed
 	}
-	// By when they start; at the same time, in the order of their calendars.
-	order := map[string]int{}
-	for i, c := range cals {
-		order[c.ID] = i
-	}
-	slices.SortStableFunc(events, func(a, b calendar.Event) int {
-		if c := startOf(a).Compare(startOf(b)); c != 0 {
-			return c
-		}
-		return order[a.CalendarID] - order[b.CalendarID]
-	})
-	return Agenda{Calendars: cals, Events: events}, nil
+	calendar.Sort(events, cals, time.Local)
+	return cals, events, nil
 }
 
-// startOf is when an event starts. An event of whole days starts at midnight here, where the
-// user reads it.
-func startOf(e calendar.Event) time.Time {
-	if e.AllDay {
-		t, _ := time.ParseInLocation(time.DateOnly, e.Start, time.Local)
-		return t
+// followCalendars keeps the account's calendars in the store: read at once, then again every
+// so often, and at once when the user asks. A read that fails is tried again sooner, and what
+// was kept stays until one works.
+func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, p *calendar.Provider) {
+	for {
+		err := s.keepCalendars(ctx, db, p)
+		if ctx.Err() != nil || errors.Is(err, signin.ErrRevoked) {
+			return // the mail's sync says so
+		}
+		problem := ""
+		wait := s.o.CalendarEvery
+		if err != nil {
+			problem, wait = err.Error(), s.o.Retry
+		}
+		y.mu.Lock()
+		y.calendarProblem = problem
+		y.mu.Unlock()
+		select {
+		case <-time.After(wait):
+		case <-y.calendarKick:
+		case <-ctx.Done():
+			return
+		}
 	}
-	t, _ := time.Parse(time.RFC3339, e.Start)
-	return t
+}
+
+// keepCalendars reads the window kept of the account's calendars, and keeps it.
+func (s *Service) keepCalendars(ctx context.Context, db *store.Store, p *calendar.Provider) error {
+	now := s.o.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	from, to := today.AddDate(0, 0, -keptBefore), today.AddDate(0, 0, keptAfter)
+	cals, events, err := readCalendars(ctx, p, from, to)
+	if err != nil {
+		return err
+	}
+	return db.KeepCalendars(ctx, store.Calendars{Calendars: cals, Events: events, From: from, To: to, Read: now})
 }

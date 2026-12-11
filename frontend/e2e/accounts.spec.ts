@@ -857,14 +857,18 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
     id, calendarId, summary, start, end, allDay: start.length === 10, location: '', notes: '', status: 'confirmed', repeats: false, meeting: '', organiser: me, guests: [], response: '', ...more,
   })
   let refuse = false
+  let problem = ''
+  const read = new Date(now.getTime() - 5 * 60_000).toISOString()
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
     'accounts.Folders': () => [{ id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 }],
     'accounts.Agenda': (_name: unknown, from: unknown) => {
       if (refuse) throw new Error('Google said no')
-      if (from !== monday.toISOString()) return { calendars: [], events: [] }
+      if (from !== monday.toISOString()) return { calendars: [], events: [], read: '', problem: '' }
       return {
+        read,
+        problem,
         calendars: [
           { id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' },
           { id: 'holidays@group.v.calendar.example', name: 'Holidays', colour: '#9a9cff', primary: false, access: 'reader', shown: true, timeZone: 'Europe/London' },
@@ -889,6 +893,10 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(7)
   const agendas = () => backend.calls.filter((c) => c[0] === 'accounts.Agenda')
   expect(agendas()[0]).toEqual(['accounts.Agenda', 'a0123456789', monday.toISOString(), new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString()])
+
+  // When it was read from Google.
+  const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+  if (new Date(read).toDateString() === now.toDateString()) await expect(calendar).toContainText(`Read from Google: ${clock.format(new Date(read))}`)
 
   // The days, each with what happens on it; the calendars the user doesn't show aren't listed.
   const day = (n: number) => calendar.getByRole('listitem', { name: new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n)), exact: true })
@@ -918,10 +926,17 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
 
   // Other weeks, and back.
   await calendar.getByRole('button', { name: 'Next week' }).click()
-  await expect.poll(() => agendas().length).toBe(2)
-  expect(agendas()[1][2]).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString())
+  await expect.poll(() => agendas().length).toBeGreaterThanOrEqual(2)
+  expect(agendas().at(-1)?.[2]).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString())
   await expect(calendar.getByText('Stand-up')).toHaveCount(0)
   await calendar.getByRole('button', { name: 'Today' }).click()
+  await expect(calendar.getByText('Stand-up')).toBeVisible()
+
+  // Not read again lately: shown as it was, saying why.
+  problem = 'calendar: 500 backendError: try later'
+  await calendar.getByRole('button', { name: 'Next week' }).click()
+  await calendar.getByRole('button', { name: 'Today' }).click()
+  await expect(calendar.getByRole('alert')).toContainText("Couldn't read the calendar again: calendar: 500 backendError: try later")
   await expect(calendar.getByText('Stand-up')).toBeVisible()
 
   // Google refusing.

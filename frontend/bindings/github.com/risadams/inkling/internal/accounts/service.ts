@@ -36,7 +36,7 @@ export function Act(name: string, threadID: string, action: string): $Cancellabl
 /**
  * Agenda reads what the account's calendars hold between from and to, RFC 3339 times at most
  * 100 days apart: the calendars, and the events of those the user shows in Google Calendar.
- * It asks Google each time; nothing of the calendars is kept yet.
+ * A window the account keeps is read from the store; one it doesn't is asked of Google.
  */
 export function Agenda(name: string, $from: string, to: string): $CancellablePromise<$models.Agenda> {
     return $Call.ByID(2973915971, name, $from, to);

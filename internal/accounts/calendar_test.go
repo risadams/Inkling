@@ -18,6 +18,9 @@ func TestTheAgenda(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		account := accounttest.New(1, accounttest.Small)
+		// One calendar the user doesn't show: listed, and none of its events.
+		unshown := account.Calendars[1]
+		r.google.calendar.Unshow(unshown.ID)
 		s := r.service(t)
 		defer s.stop()
 		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
@@ -28,10 +31,8 @@ func TestTheAgenda(t *testing.T) {
 			t.Fatal(err)
 		}
 		settle(t, s)
+		synctest.Wait()
 
-		// One calendar the user doesn't show: listed, and none of its events.
-		unshown := account.Calendars[1]
-		r.google.calendar.Unshow(unshown.ID)
 		from, to := accounttest.Now.AddDate(0, 0, -7), accounttest.Now.AddDate(0, 0, 30)
 		agenda, err := s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), to.Format(time.RFC3339))
 		if err != nil {
@@ -104,11 +105,70 @@ func TestTheAgenda(t *testing.T) {
 			t.Errorf("%d requests for agendas that can't be", n-asked)
 		}
 
-		// Google refusing a calendar's events: the agenda says so.
+		// Kept: read from the store, without asking Google, and said when it was read.
+		if agenda.Read != accounttest.Now.UTC().Format(time.RFC3339) || agenda.Problem != "" {
+			t.Errorf("read %q, problem %q", agenda.Read, agenda.Problem)
+		}
+		lists := func() int {
+			n := 0
+			for _, req := range r.google.calendar.Requests() {
+				if strings.HasPrefix(req, "/users/me/calendarList") {
+					n++
+				}
+			}
+			return n
+		}
+		asked = len(r.google.calendar.Requests())
+		if _, err := s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), to.Format(time.RFC3339)); err != nil || len(r.google.calendar.Requests()) != asked {
+			t.Errorf("a kept window asked Google (%v)", err)
+		}
+
+		// Read again every ten minutes, and at once when the user asks.
+		read := lists()
+		time.Sleep(10*time.Minute + time.Second)
+		settle(t, s)
+		synctest.Wait()
+		if lists() != read+1 {
+			t.Errorf("%d reads in ten minutes, want 1", lists()-read)
+		}
+		if err := s.Refresh(a.Name); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		if lists() != read+2 {
+			t.Errorf("%d reads after asking, want 2", lists()-read)
+		}
+
+		// A read that fails: what was kept is still shown, saying why it's not new; tried again
+		// sooner, and once one works, nothing more is said.
+		r.google.calendar.Refuse(http.StatusInternalServerError)
+		if err := s.Refresh(a.Name); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		agenda, err = s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), to.Format(time.RFC3339))
+		if err != nil || len(agenda.Events) != want || !strings.Contains(agenda.Problem, "500") {
+			t.Errorf("after a failed read: %d events, problem %q (%v)", len(agenda.Events), agenda.Problem, err)
+		}
+		time.Sleep(30*time.Second + time.Second)
+		settle(t, s)
+		synctest.Wait()
+		if agenda, _ = s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), to.Format(time.RFC3339)); agenda.Problem != "" {
+			t.Errorf("after reading again: problem %q", agenda.Problem)
+		}
+
+		// A window that isn't kept is asked of Google; refusing, the agenda says so.
+		later := accounttest.Now.AddDate(0, 0, 200)
 		r.google.calendar.Refuse(0, http.StatusInternalServerError)
-		_, err = s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), to.Format(time.RFC3339))
+		_, err = s.Agenda(t.Context(), a.Name, later.Format(time.RFC3339), later.AddDate(0, 0, 7).Format(time.RFC3339))
 		if err == nil || !strings.Contains(err.Error(), "500") {
 			t.Errorf("Google refusing: %v", err)
+		}
+		agenda, err = s.Agenda(t.Context(), a.Name, later.Format(time.RFC3339), later.AddDate(0, 0, 7).Format(time.RFC3339))
+		if err != nil || agenda.Read != "" {
+			t.Errorf("a window not kept: read %q (%v)", agenda.Read, err)
 		}
 	})
 }

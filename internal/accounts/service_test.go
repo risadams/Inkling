@@ -480,8 +480,10 @@ func TestTheNumbersTheSyncProofReadsOff(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if a.InboxMs <= 0 {
-			t.Errorf("the inbox took %d ms", a.InboxMs)
+		// Three round trips after sign-in: the history's position beside the labels, the
+		// inbox's list, and its first screen of headers.
+		if a.InboxMs <= 0 || a.InboxMs > 3*300 {
+			t.Errorf("the inbox took %d ms, at 300 ms a request", a.InboxMs)
 		}
 		for range 120 {
 			st := s.State().Accounts[0]

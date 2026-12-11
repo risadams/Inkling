@@ -266,12 +266,15 @@ func TestEveryConnectionHasTheKey(t *testing.T) {
 	for _, c := range held {
 		wg.Go(func() {
 			var text string
-			var temp int
+			var temp, cache int
 			if err := c.QueryRowContext(ctx, `SELECT text FROM notes`).Scan(&text); err != nil || text != secret {
 				failures <- fmt.Errorf("read %q, %w", text, err)
 			}
 			if err := c.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&temp); err != nil || temp != 2 {
 				failures <- fmt.Errorf("keeps temporary files in %d (want 2, memory), %w", temp, err)
+			}
+			if err := c.QueryRowContext(ctx, `PRAGMA cache_size`).Scan(&cache); err != nil || cache != -CacheSize>>10 {
+				failures <- fmt.Errorf("keeps a cache of %d (want %d, in KiB), %w", cache, -CacheSize>>10, err)
 			}
 		})
 	}

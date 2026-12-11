@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/ncruces/go-sqlite3"
@@ -33,6 +34,9 @@ import (
 
 	"github.com/risadams/inkling/internal/keychain"
 )
+
+// CacheSize is how much of a database each connection keeps in memory, in bytes.
+const CacheSize = 16 << 20
 
 // Cipher is how a database is encrypted. The store proof (#19) picks one by measuring.
 type Cipher int
@@ -184,8 +188,12 @@ func open(database string, cipher Cipher, key []byte) (*sql.DB, error) {
 		if err := fts5.Register(c); err != nil {
 			return err
 		}
-		// Temporary tables and sorts stay in memory, where nothing needs encrypting.
-		return c.Exec(`PRAGMA temp_store=memory; PRAGMA foreign_keys=on; PRAGMA synchronous=normal`)
+		// Temporary tables and sorts stay in memory, where nothing needs encrypting. Each
+		// connection keeps up to CacheSize of pages, already decrypted: a page that has to be
+		// read again from the file has to be decrypted again, and the store proof found
+		// SQLite's default of 2 MB too small to hold a few labels' first pages.
+		return c.Exec(`PRAGMA temp_store=memory; PRAGMA foreign_keys=on; PRAGMA synchronous=normal;
+			PRAGMA cache_size=` + strconv.Itoa(-CacheSize>>10))
 	})
 	if err != nil {
 		return nil, err

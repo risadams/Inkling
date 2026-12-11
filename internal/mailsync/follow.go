@@ -31,6 +31,9 @@ type Follow struct {
 	// user makes, renames or deletes, which Gmail's history doesn't tell of. Ten minutes when
 	// zero.
 	LabelsEvery time.Duration
+	// Arrived, when set, is told of the mail that came into the inbox unread since the last
+	// round, as it is kept: what a notification is for. Mail the user sent or wrote isn't.
+	Arrived func([]store.Header)
 
 	labelsAt time.Time
 }
@@ -145,6 +148,17 @@ func (f *Follow) fetch(ctx context.Context, arrived []string) error {
 		if err := f.Store.PutHeaders(ctx, headers); err != nil {
 			return err
 		}
+		if f.Arrived != nil {
+			var news []store.Header
+			for _, h := range headers {
+				if NewMail(h.Labels) {
+					news = append(news, h)
+				}
+			}
+			if len(news) > 0 {
+				f.Arrived(news)
+			}
+		}
 		var recent []string
 		for _, h := range headers {
 			if h.Received.After(now.Add(-window.Bodies)) {
@@ -163,4 +177,11 @@ func (f *Follow) fetch(ctx context.Context, arrived []string) error {
 		}
 	}
 	return nil
+}
+
+// NewMail says whether a message that arrived with these labels is news to the user: in the
+// inbox, unread, and neither sent by them nor a draft of theirs.
+func NewMail(labels []string) bool {
+	return slices.Contains(labels, "INBOX") && slices.Contains(labels, "UNREAD") &&
+		!slices.Contains(labels, "SENT") && !slices.Contains(labels, "DRAFT")
 }

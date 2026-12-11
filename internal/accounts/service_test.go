@@ -151,6 +151,7 @@ type rig struct {
 	frames Framer
 	saveAs func(string) (string, error)
 	pick   func() ([]string, error)
+	notify func(email string, arrived []store.Header)
 }
 
 func newRig(t *testing.T) *rig {
@@ -177,6 +178,7 @@ func (r *rig) service(t *testing.T) *Service {
 		Frames:    r.frames,
 		SaveAs:    r.saveAs,
 		PickFiles: r.pick,
+		Notify:    r.notify,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)
@@ -523,6 +525,22 @@ func TestNewMailShowsUp(t *testing.T) {
 		r := newRig(t)
 		account := accounttest.New(1, accounttest.Small)
 		r.google.gmail.Hold(4) // the four newest haven't arrived
+		var mu sync.Mutex
+		var told []string
+		var toldTo []string
+		r.notify = func(email string, arrived []store.Header) {
+			mu.Lock()
+			defer mu.Unlock()
+			toldTo = append(toldTo, email)
+			for _, h := range arrived {
+				told = append(told, h.ID)
+			}
+		}
+		toldOf := func() []string {
+			mu.Lock()
+			defer mu.Unlock()
+			return slices.Clone(told)
+		}
 		s := r.service(t)
 		defer s.stop()
 		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
@@ -549,6 +567,9 @@ func TestNewMailShowsUp(t *testing.T) {
 		if inInbox(3) {
 			t.Fatal("mail that hadn't arrived is in the inbox")
 		}
+		if got := toldOf(); len(got) != 0 {
+			t.Errorf("told of %d messages the first sync found", len(got))
+		}
 
 		// Asked for at once.
 		r.google.gmail.Arrive(1)
@@ -562,6 +583,13 @@ func TestNewMailShowsUp(t *testing.T) {
 		if st := s.State().Accounts[0]; st.Checked == "" || st.Changed == "" {
 			t.Errorf("checked %q, changed %q", st.Checked, st.Changed)
 		}
+		// Told of, if it came unread, under the account's address.
+		if m := account.Message(3); m.Has("UNREAD") != slices.Contains(toldOf(), m.ID) {
+			t.Errorf("new mail, unread %v, told of %v", m.Has("UNREAD"), toldOf())
+		}
+		if !account.Message(3).Has("UNREAD") && !account.Message(2).Has("UNREAD") {
+			t.Fatal("the account isn't as this test needs: no unread mail arrives")
+		}
 
 		// On its own, within the interval.
 		r.google.gmail.Arrive(1)
@@ -569,6 +597,20 @@ func TestNewMailShowsUp(t *testing.T) {
 		if !inInbox(2) {
 			t.Error("new mail didn't show within 30 seconds")
 		}
+		var want []string
+		for _, n := range []int{3, 2} {
+			if account.Message(n).Has("UNREAD") {
+				want = append(want, account.Message(n).ID)
+			}
+		}
+		if got := toldOf(); !slices.Equal(got, want) {
+			t.Errorf("told of %v, not %v", got, want)
+		}
+		mu.Lock()
+		if len(toldTo) == 0 || slices.ContainsFunc(toldTo, func(email string) bool { return email != a.Email }) {
+			t.Errorf("told under %q, not %q", toldTo, a.Email)
+		}
+		mu.Unlock()
 
 		// Gmail has forgotten the changes: the store is checked against the account again.
 		r.google.gmail.Arrive(2)

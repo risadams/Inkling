@@ -179,3 +179,69 @@ func TestLabelsMadeLaterAreReadAgain(t *testing.T) {
 		}
 	})
 }
+
+// New mail in the inbox, unread, is told of as it is kept; mail sent, drafts, spam and mail
+// already read aren't, nor is what the first sync found.
+func TestNewMailIsToldOf(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, accounttest.Small)
+		const held = 40
+		r.fake.Hold(held)
+		var told []string
+		f := r.follow()
+		f.Arrived = func(arrived []store.Header) {
+			for _, h := range arrived {
+				told = append(told, h.ID)
+			}
+		}
+		if err := r.first().Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if len(told) != 0 {
+			t.Fatalf("told of %d before anything arrived", len(told))
+		}
+		r.fake.Arrive(held)
+		if _, err := f.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		other := 0
+		for n := range held {
+			m := r.account.Message(n)
+			if m.Has("INBOX") && m.Has("UNREAD") && !m.Has("SENT") && !m.Has("DRAFT") && !m.Has("SPAM") && !m.Has("TRASH") {
+				want = append(want, m.ID)
+			} else {
+				other++
+			}
+		}
+		slices.Sort(want)
+		slices.Sort(told)
+		if len(want) == 0 || other == 0 {
+			t.Fatalf("the account isn't as this test needs: %d to tell of, %d not", len(want), other)
+		}
+		if !slices.Equal(told, want) {
+			t.Errorf("told of %d, not the %d unread in the inbox", len(told), len(want))
+		}
+	})
+}
+
+func TestWhatIsNewMail(t *testing.T) {
+	for _, c := range []struct {
+		labels []string
+		news   bool
+	}{
+		{[]string{"INBOX", "UNREAD"}, true},
+		{[]string{"INBOX", "UNREAD", "CATEGORY_UPDATES"}, true},
+		{[]string{"INBOX"}, false},
+		{[]string{"UNREAD"}, false},
+		{[]string{"INBOX", "UNREAD", "SENT"}, false},
+		{[]string{"INBOX", "UNREAD", "DRAFT"}, false},
+	} {
+		if got := NewMail(c.labels); got != c.news {
+			t.Errorf("%v: %v", c.labels, got)
+		}
+	}
+}

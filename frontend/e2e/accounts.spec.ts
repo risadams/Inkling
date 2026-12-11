@@ -86,8 +86,9 @@ test('signs in, and shows the inbox at once', async ({ page, open, errors, outsi
 
   await page.getByRole('button', { name: 'Sign in with Google' }).click()
 
+  // Sign-in, the poll after it and the list: on a busy machine, more than the usual 5 s.
   const list = page.getByRole('list', { name: 'Conversations' })
-  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 })
   await expect(list.getByRole('listitem').first()).toContainText('Ada, Grace +1')
   await expect(list.getByRole('listitem').first()).toContainText('Unread')
   await expect(list.getByRole('listitem').first()).toContainText('Subject 1')

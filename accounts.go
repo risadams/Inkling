@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 
@@ -10,7 +11,9 @@ import (
 	"github.com/risadams/inkling/internal/accounts"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/notify"
 	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/store"
 )
 
 // dataFolder is where Inkling keeps the list of accounts and their databases: the user's
@@ -29,7 +32,7 @@ func dataFolder() (string, error) {
 
 // newAccounts makes the accounts service: sign-in through the user's browser and the door,
 // secrets in the keychain, databases in the data folder.
-func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, saveAs func(string) (string, error), pick func() ([]string, error)) *accounts.Service {
+func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, saveAs func(string) (string, error), pick func() ([]string, error), notices *desktop) *accounts.Service {
 	return accounts.New(accounts.Options{
 		Folder:    folder,
 		Keys:      keychain.System(),
@@ -39,6 +42,16 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		Frames:    frames,
 		SaveAs:    saveAs,
 		PickFiles: pick,
+		// New mail is told of on the desktop, unless the user has switched Inkling's
+		// notifications off in the system's settings.
+		Notify: func(email string, arrived []store.Header) {
+			if ok, err := notices.Allowed(); !ok || err != nil {
+				return
+			}
+			if err := notices.Show(notify.NewMail(email, arrived)); err != nil {
+				log.Printf("notifications: new mail: %v", err)
+			}
+		},
 	})
 }
 

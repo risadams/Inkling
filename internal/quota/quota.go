@@ -230,6 +230,15 @@ func (l *Limiter) Spent() (background, foreground int) {
 	return l.total[Background], l.total[Foreground]
 }
 
+// InWindow says what each priority has spent in the last window: what the limit is held
+// against now.
+func (l *Limiter) InWindow() (background, foreground int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.forget(time.Now())
+	return l.backgroundInWindow, l.inWindow - l.backgroundInWindow
+}
+
 type priorityKey struct{}
 
 // WithPriority marks the work done under ctx as the given priority. Requests made under it

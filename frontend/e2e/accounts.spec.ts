@@ -15,7 +15,7 @@ const account = (over: Partial<Status> = {}): Status => ({
   bodiesKept: 0,
   needsSignIn: false,
   inboxMs: 1400,
-  quota: { background: 0, foreground: 300, limit: 6000 },
+  quota: { background: 0, foreground: 300, limit: 6000, average: 0 },
   ...over,
 })
 
@@ -102,14 +102,19 @@ test('follows a sync until it is done', async ({ page, open }) => {
   await open({
     'accounts.State': () => {
       polls++
-      const stage = polls < 3 ? account({ stage: 'headers', headers: 12000, headersKept: 450 * polls }) : account({ stage: 'done', headers: 12000, headersKept: 12000 })
+      const stage =
+        polls < 3
+          ? account({ stage: 'headers', headers: 12000, headersKept: 450 * polls, quota: { background: 5400, foreground: 0, limit: 6000, average: 0 } })
+          : account({ stage: 'done', headers: 12000, headersKept: 12000, quota: { background: 0, foreground: 0, limit: 6000, average: 89 } })
       return { client: CLIENT, accounts: [stage] }
     },
     'accounts.Inbox': () => [conversation(1)],
   })
   const nav = page.getByRole('navigation', { name: 'Accounts' })
   await expect(nav).toContainText('Fetching headers')
+  await expect(nav).toContainText('90% in the last minute')
   await expect(nav).toContainText('Up to date', { timeout: 10_000 })
+  await expect(nav).toContainText('89% of the quota')
   await expect(page.getByRole('progressbar')).toHaveCount(0)
 })
 

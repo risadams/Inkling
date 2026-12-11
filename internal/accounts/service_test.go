@@ -43,8 +43,9 @@ type google struct {
 	access   map[string]bool
 	refresh  map[string]bool
 	revoked  []string
-	unauthed int      // Gmail requests turned down for their token
-	tokens   []string // the token on each Gmail request
+	unauthed int           // Gmail requests turned down for their token
+	latency  time.Duration // how long each request to Google takes
+	tokens   []string      // the token on each Gmail request
 }
 
 func newGoogle() *google {
@@ -55,6 +56,10 @@ func newGoogle() *google {
 }
 
 func (g *google) Do(req *http.Request) (*http.Response, error) {
+	g.mu.Lock()
+	latency := g.latency
+	g.mu.Unlock()
+	time.Sleep(latency)
 	if req.URL.Host == "gmail.googleapis.com" {
 		g.mu.Lock()
 		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
@@ -455,5 +460,48 @@ func TestCheckingWhatGoogleAllows(t *testing.T) {
 			t.Error("checked an account that isn't there")
 		}
 		settle(t, s)
+	})
+}
+
+// What the page shows of the quota is the last minute, within the limit, and the sync's
+// average; and how long the inbox took is kept for the next launch (#34).
+func TestTheNumbersTheSyncProofReadsOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.google.latency = 300 * time.Millisecond
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.InboxMs <= 0 {
+			t.Errorf("the inbox took %d ms", a.InboxMs)
+		}
+		for range 120 {
+			st := s.State().Accounts[0]
+			if q := st.Quota; q.Background+q.Foreground > q.Limit || q.Average > 100 || q.Average < 0 {
+				t.Fatalf("at %s the quota reads %+v", st.Stage, q)
+			}
+			if st.Stage == "done" {
+				break
+			}
+			time.Sleep(15 * time.Second)
+		}
+		st := settle(t, s).Accounts[0]
+		if st.Quota.Average == 0 {
+			t.Errorf("no average after the sync: %+v", st.Quota)
+		}
+		s.stop()
+
+		again := r.service(t)
+		defer again.stop()
+		if got := again.State().Accounts[0].InboxMs; got != a.InboxMs {
+			t.Errorf("the next launch shows %d ms, not %d", got, a.InboxMs)
+		}
+		settle(t, again)
 	})
 }

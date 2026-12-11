@@ -31,6 +31,9 @@ type account struct {
 	Email  string    `json:"email"`
 	Client string    `json:"client"` // the client it signed in with
 	Added  time.Time `json:"added"`
+	// InboxMs is how long the inbox took to be ready after the account last signed in, in
+	// milliseconds (#34). Only the number is kept.
+	InboxMs int64 `json:"inboxMs,omitempty"`
 }
 
 func readBook(folder string) (book, error) {

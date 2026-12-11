@@ -598,3 +598,46 @@ test('saves an attachment where Go is told, and says where', async ({ page, open
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('attaches files Go holds, removes one, and sends the rest by their IDs', async ({ page, open, errors, outside }) => {
+  let picks = [
+    [
+      { id: 'f1', name: 'notes.txt', size: 512 },
+      { id: 'f2', name: 'scan.pdf', size: 3_400_000 },
+    ],
+    [{ id: 'f3', name: 'film.mov', size: 24 * 1024 * 1024 }],
+  ]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.PickFiles': () => {
+      const p = picks[0]
+      picks = picks.slice(1)
+      return p
+    },
+    'accounts.Send': () => ({}),
+  })
+  await page.getByRole('button', { name: 'New message' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  await compose.getByLabel('To').fill('friend@example.com')
+  await compose.getByRole('button', { name: 'Attach files' }).click()
+  const files = compose.getByRole('list', { name: 'Attached files' })
+  await expect(files.getByRole('listitem')).toHaveText([/notes\.txt\s+512 bytes/, /scan\.pdf\s+3\.4 MB/])
+
+  // Too much together: Send stays off until one goes.
+  await compose.getByRole('button', { name: 'Attach files' }).click()
+  await expect(compose.getByRole('alert')).toContainText('Gmail takes at most 25 MB')
+  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await files.getByRole('button', { name: 'Remove film.mov' }).click()
+  await files.getByRole('button', { name: 'Remove notes.txt' }).click()
+  await expect(files.getByRole('listitem')).toHaveText([/scan\.pdf/])
+
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
+  const sent = backend.calls.find(([m]) => m === 'accounts.Send')?.[2] as { files: { id: string }[] }
+  expect(sent.files.map((f) => f.id)).toEqual(['f2'])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

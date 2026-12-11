@@ -64,6 +64,7 @@ type Gmail struct {
 	sent       []Sent              // what was sent, in order
 	unverified []string            // send-as addresses Gmail hasn't verified
 	replyTo    map[string]string   // Reply-To headers a test gave messages
+	uploads    int                 // messages that came by the upload endpoint
 	saved      map[string]Sent     // drafts saved through the API, by draft ID
 	savedSoFar int
 	units      int
@@ -161,6 +162,15 @@ func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
 	g.mu.Unlock()
 	if forbidden {
 		status, header, body := failure(http.StatusForbidden, "insufficientPermissions", "Request had insufficient authentication scopes.")
+		return respond(req, status, header, body), nil
+	}
+	if strings.HasPrefix(req.URL.Path, "/upload/") {
+		if err := g.unwrap(req); err != nil {
+			status, header, body := failure(http.StatusBadRequest, "invalidArgument", err.Error())
+			return respond(req, status, header, body), nil
+		}
+	} else if req.ContentLength > TooLarge {
+		status, header, body := failure(http.StatusRequestEntityTooLarge, "tooLarge", "Request Too Large")
 		return respond(req, status, header, body), nil
 	}
 	if status, header, body, ok := g.settings(req); ok {

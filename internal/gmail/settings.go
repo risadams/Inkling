@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 
 	"github.com/risadams/inkling/internal/store"
@@ -160,28 +162,72 @@ const costSend = 100
 // Send sends a message written by internal/compose (users.messages.send), in a conversation
 // when threadID isn't "". It gives Gmail's ID for the message sent and its conversation.
 func (p *Provider) Send(ctx context.Context, raw []byte, threadID string) (id, thread string, err error) {
-	asked := map[string]string{"raw": base64.RawURLEncoding.EncodeToString(raw)}
-	if threadID != "" {
-		asked["threadId"] = threadID
-	}
-	body, err := json.Marshal(asked)
-	if err != nil {
-		return "", "", err
-	}
 	var sent struct {
 		ID       string `json:"id"`
 		ThreadID string `json:"threadId"`
 	}
-	err = p.send(ctx, costSend, func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/messages/send", bytes.NewReader(body))
+	err = p.message(ctx, costSend, http.MethodPost, "/users/me/messages/send", raw, func(m map[string]string) any {
+		if threadID != "" {
+			m["threadId"] = threadID
+		}
+		return m
+	}, &sent)
+	return sent.ID, sent.ThreadID, err
+}
+
+// simpleMost is the largest message sent inside a JSON request. Larger ones are uploaded.
+const simpleMost = 4 << 20
+
+// message sends a message written by internal/compose to path under Gmail's API: inside the
+// JSON request when it is small, uploaded beside it (multipart/related) when it isn't. wrap
+// makes the request from the message's fields: its raw form, when it goes inside, and what
+// wrap adds. The answer is decoded into into.
+func (p *Provider) message(ctx context.Context, cost int, method, path string, raw []byte, wrap func(map[string]string) any, into any) error {
+	address := API + "/gmail/v1" + path
+	fields := map[string]string{}
+	var body []byte
+	var kind string
+	if len(raw) <= simpleMost {
+		fields["raw"] = base64.RawURLEncoding.EncodeToString(raw)
+		asked, err := json.Marshal(wrap(fields))
+		if err != nil {
+			return err
+		}
+		body, kind = asked, "application/json"
+	} else {
+		meta, err := json.Marshal(wrap(fields))
+		if err != nil {
+			return err
+		}
+		var b bytes.Buffer
+		w := multipart.NewWriter(&b)
+		for _, part := range []struct {
+			kind string
+			data []byte
+		}{{"application/json; charset=UTF-8", meta}, {"message/rfc822", raw}} {
+			pw, err := w.CreatePart(textproto.MIMEHeader{"Content-Type": {part.kind}})
+			if err != nil {
+				return err
+			}
+			if _, err := pw.Write(part.data); err != nil {
+				return err
+			}
+		}
+		if err := w.Close(); err != nil {
+			return err
+		}
+		address = API + "/upload/gmail/v1" + path + "?uploadType=multipart"
+		body, kind = b.Bytes(), "multipart/related; boundary="+w.Boundary()
+	}
+	return p.send(ctx, cost, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(body))
 		if err == nil {
-			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Content-Type", kind)
 		}
 		return req, err
 	}, func(r *http.Response) error {
-		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&sent)
+		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(into)
 	})
-	return sent.ID, sent.ThreadID, err
 }
 
 // What the drafts API costs, in quota units.
@@ -194,30 +240,19 @@ const (
 // SaveDraft saves a message written by internal/compose as a draft: a new one when draftID is
 // "", in place of that draft otherwise. It gives the draft's ID.
 func (p *Provider) SaveDraft(ctx context.Context, draftID string, raw []byte, threadID string) (string, error) {
-	message := map[string]string{"raw": base64.RawURLEncoding.EncodeToString(raw)}
-	if threadID != "" {
-		message["threadId"] = threadID
-	}
-	body, err := json.Marshal(map[string]any{"message": message})
-	if err != nil {
-		return "", err
-	}
-	method, path := http.MethodPost, "/gmail/v1/users/me/drafts"
+	method, path := http.MethodPost, "/users/me/drafts"
 	if draftID != "" {
 		method, path = http.MethodPut, path+"/"+url.PathEscape(draftID)
 	}
 	var saved struct {
 		ID string `json:"id"`
 	}
-	err = p.send(ctx, costDraftWrite, func() (*http.Request, error) {
-		req, err := http.NewRequestWithContext(ctx, method, API+path, bytes.NewReader(body))
-		if err == nil {
-			req.Header.Set("Content-Type", "application/json")
+	err := p.message(ctx, costDraftWrite, method, path, raw, func(m map[string]string) any {
+		if threadID != "" {
+			m["threadId"] = threadID
 		}
-		return req, err
-	}, func(r *http.Response) error {
-		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&saved)
-	})
+		return map[string]any{"message": m}
+	}, &saved)
 	if err == nil && saved.ID == "" {
 		err = errors.New("gmail: the draft was saved without an ID")
 	}

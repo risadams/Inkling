@@ -150,6 +150,7 @@ type rig struct {
 	keys   *keychain.Memory
 	frames Framer
 	saveAs func(string) (string, error)
+	pick   func() ([]string, error)
 }
 
 func newRig(t *testing.T) *rig {
@@ -172,9 +173,10 @@ func (r *rig) service(t *testing.T) *Service {
 			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
 			return nil
 		},
-		Now:    func() time.Time { return accounttest.Now },
-		Frames: r.frames,
-		SaveAs: r.saveAs,
+		Now:       func() time.Time { return accounttest.Now },
+		Frames:    r.frames,
+		SaveAs:    r.saveAs,
+		PickFiles: r.pick,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

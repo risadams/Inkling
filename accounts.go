@@ -29,15 +29,16 @@ func dataFolder() (string, error) {
 
 // newAccounts makes the accounts service: sign-in through the user's browser and the door,
 // secrets in the keychain, databases in the data folder.
-func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, saveAs func(string) (string, error)) *accounts.Service {
+func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, saveAs func(string) (string, error), pick func() ([]string, error)) *accounts.Service {
 	return accounts.New(accounts.Options{
-		Folder: folder,
-		Keys:   keychain.System(),
-		HTTP:   way.Client(),
-		Listen: func() (signin.Answer, error) { return way.Loopback() },
-		Open:   open,
-		Frames: frames,
-		SaveAs: saveAs,
+		Folder:    folder,
+		Keys:      keychain.System(),
+		HTTP:      way.Client(),
+		Listen:    func() (signin.Answer, error) { return way.Loopback() },
+		Open:      open,
+		Frames:    frames,
+		SaveAs:    saveAs,
+		PickFiles: pick,
 	})
 }
 

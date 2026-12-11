@@ -5,11 +5,15 @@ package compose
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
+	"net/textproto"
 	"strings"
 	"time"
 
@@ -28,6 +32,7 @@ type Draft struct {
 	References []string        `json:"references"` // the conversation's Message-IDs, oldest first
 	ThreadID   string          `json:"threadId"`   // Gmail's conversation, for a reply
 	DraftID    string          `json:"draftId"`    // Gmail's draft it is saved as, once saved
+	Files      []Attached      `json:"files"`      // what is attached, as internal/accounts holds it
 }
 
 // ErrNoRecipient is what Write returns for a draft addressed to nobody.
@@ -35,19 +40,34 @@ var ErrNoRecipient = errors.New("compose: the message has nobody to go to")
 
 // Write writes a draft as a message (RFC 5322), ready for Gmail to send. Bcc is written too:
 // Gmail sends to it and takes it out of what the other recipients get.
-func Write(d Draft, now time.Time) ([]byte, error) {
+func Write(d Draft, now time.Time, files ...File) ([]byte, error) {
 	if len(d.To)+len(d.Cc)+len(d.Bcc) == 0 {
 		return nil, ErrNoRecipient
 	}
-	return write(d, now)
+	return write(d, now, files)
 }
 
 // WriteDraft writes a draft to be saved, not sent: it may go to nobody yet.
-func WriteDraft(d Draft, now time.Time) ([]byte, error) {
-	return write(d, now)
+func WriteDraft(d Draft, now time.Time, files ...File) ([]byte, error) {
+	return write(d, now, files)
 }
 
-func write(d Draft, now time.Time) ([]byte, error) {
+// Attached is a file attached to a draft, as the page knows it: internal/accounts holds the
+// file itself, by ID, and its name and size are what it says.
+type Attached struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int    `json:"size"`
+}
+
+// File is a file a message brings.
+type File struct {
+	Name string // as the recipient sees it
+	Type string // its media type; application/octet-stream when "" or not one
+	Data []byte
+}
+
+func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	var b bytes.Buffer
 	header := func(name, value string) {
 		if value != "" {
@@ -86,18 +106,76 @@ func write(d Draft, now time.Time) ([]byte, error) {
 	}
 	header("References", strings.Join(refs, " "))
 	header("MIME-Version", "1.0")
-	header("Content-Type", "text/plain; charset=utf-8")
-	header("Content-Transfer-Encoding", "quoted-printable")
+	if len(files) == 0 {
+		header("Content-Type", textType)
+		header("Content-Transfer-Encoding", "quoted-printable")
+		b.WriteString("\r\n")
+		if err := writeText(&b, d.Text); err != nil {
+			return nil, err
+		}
+		return b.Bytes(), nil
+	}
+	m := multipart.NewWriter(&b)
+	header("Content-Type", "multipart/mixed; boundary="+m.Boundary())
 	b.WriteString("\r\n")
-	w := quotedprintable.NewWriter(&b)
-	text := strings.ReplaceAll(strings.ReplaceAll(d.Text, "\r\n", "\n"), "\n", "\r\n")
-	if _, err := w.Write([]byte(text)); err != nil {
+	text, err := m.CreatePart(textproto.MIMEHeader{"Content-Type": {textType}, "Content-Transfer-Encoding": {"quoted-printable"}})
+	if err != nil {
 		return nil, err
 	}
-	if err := w.Close(); err != nil {
+	if err := writeText(text, d.Text); err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if err := writeFile(m, f); err != nil {
+			return nil, err
+		}
+	}
+	if err := m.Close(); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
+}
+
+// textType is what the text a user writes is.
+const textType = "text/plain; charset=utf-8"
+
+// writeText writes the text, in quoted-printable.
+func writeText(w io.Writer, text string) error {
+	q := quotedprintable.NewWriter(w)
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
+	if _, err := q.Write([]byte(text)); err != nil {
+		return err
+	}
+	return q.Close()
+}
+
+// writeFile writes a file as a part of its own, in base64 lines of 76.
+func writeFile(m *multipart.Writer, f File) error {
+	kind, _, err := mime.ParseMediaType(f.Type)
+	if err != nil || !strings.Contains(kind, "/") {
+		kind = "application/octet-stream"
+	}
+	name := oneLine(f.Name)
+	if name == "" {
+		name = "attachment"
+	}
+	part, err := m.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {mime.FormatMediaType(kind, map[string]string{"name": name})},
+		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": name})},
+		"Content-Transfer-Encoding": {"base64"},
+	})
+	if err != nil {
+		return err
+	}
+	encoded := base64.StdEncoding.EncodeToString(f.Data)
+	for len(encoded) > 76 {
+		if _, err := io.WriteString(part, encoded[:76]+"\r\n"); err != nil {
+			return err
+		}
+		encoded = encoded[76:]
+	}
+	_, err = io.WriteString(part, encoded+"\r\n")
+	return err
 }
 
 // address writes an address, checked: its name encoded when it has to be, on one line.

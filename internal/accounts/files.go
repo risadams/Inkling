@@ -2,13 +2,17 @@ package accounts
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"mime"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -78,4 +82,83 @@ func safeName(name string) string {
 		return "attachment"
 	}
 	return name
+}
+
+// maxAttached is the most the files attached to one message may weigh together: Gmail's.
+const maxAttached = 25 << 20
+
+// heldFile is a file attached to a draft: on disk, where the user picked it, or in memory,
+// when it came with a draft from Gmail.
+type heldFile struct {
+	name, kind, path string
+	data             []byte
+	size             int
+}
+
+// PickFiles asks the user for files to attach (the system's open dialog) and holds them, by
+// IDs the page attaches them with: the page never names a file on disk. It gives none when
+// the user decides not to. Each must be a file of at most 25 MB.
+func (s *Service) PickFiles() ([]compose.Attached, error) {
+	if s.o.PickFiles == nil {
+		return nil, errors.New("accounts: no way to ask for files")
+	}
+	paths, err := s.o.PickFiles()
+	if err != nil {
+		return nil, err
+	}
+	var picked []compose.Attached
+	for _, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s isn't a file", filepath.Base(path))
+		}
+		if info.Size() > maxAttached {
+			return nil, fmt.Errorf("%s is %d MB: Gmail takes at most 25 MB of attachments", filepath.Base(path), info.Size()>>20)
+		}
+		f := heldFile{name: filepath.Base(path), kind: mime.TypeByExtension(filepath.Ext(path)), path: path, size: int(info.Size())}
+		picked = append(picked, s.hold(f))
+	}
+	return picked, nil
+}
+
+// hold keeps a file to attach, and gives what the page knows it by.
+func (s *Service) hold(f heldFile) compose.Attached {
+	id := rand.Text()
+	s.mu.Lock()
+	if s.held == nil {
+		s.held = map[string]heldFile{}
+	}
+	s.held[id] = f
+	s.mu.Unlock()
+	return compose.Attached{ID: id, Name: f.name, Size: f.size}
+}
+
+// attached reads the files attached to a draft, by their IDs: at most 25 MB together.
+func (s *Service) attached(list []compose.Attached) ([]compose.File, error) {
+	var files []compose.File
+	total := 0
+	for _, a := range list {
+		s.mu.Lock()
+		f, ok := s.held[a.ID]
+		s.mu.Unlock()
+		if !ok {
+			return nil, fmt.Errorf("the attached file %q is no longer at hand: attach it again", a.Name)
+		}
+		data := f.data
+		if data == nil {
+			read, err := os.ReadFile(f.path)
+			if err != nil {
+				return nil, fmt.Errorf("%s can't be read: %w", f.name, err)
+			}
+			data = read
+		}
+		if total += len(data); total > maxAttached {
+			return nil, errors.New("the attachments come to more than the 25 MB Gmail takes")
+		}
+		files = append(files, compose.File{Name: f.name, Type: f.kind, Data: data})
+	}
+	return files, nil
 }

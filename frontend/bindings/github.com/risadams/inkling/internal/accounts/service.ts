@@ -99,6 +99,15 @@ export function Open(name: string, threadID: string): $CancellablePromise<$model
 }
 
 /**
+ * PickFiles asks the user for files to attach (the system's open dialog) and holds them, by
+ * IDs the page attaches them with: the page never names a file on disk. It gives none when
+ * the user decides not to. Each must be a file of at most 25 MB.
+ */
+export function PickFiles(): $CancellablePromise<compose$0.Attached[] | null> {
+    return $Call.ByID(3369667273);
+}
+
+/**
  * Refresh asks for an account's changes at once, as the user's own work, instead of at the
  * next check. It doesn't wait for them.
  */

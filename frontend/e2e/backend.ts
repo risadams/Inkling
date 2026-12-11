@@ -109,7 +109,8 @@ export async function stubBackend(page: Page, answers: Answers): Promise<Backend
     backend.calls.push([bound.name, ...args])
     try {
       const value: unknown = typeof bound.answer === 'function' ? await (bound.answer as (...args: unknown[]) => unknown)(...args) : bound.answer
-      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(value) })
+      // As Wails does: a method that returns nothing answers {}.
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify(value === undefined ? {} : value) })
     } catch (error) {
       await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ kind: 'RuntimeError', message: String(error) }) })
     }

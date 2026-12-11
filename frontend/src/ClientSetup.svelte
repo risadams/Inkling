@@ -1,0 +1,114 @@
+<script lang="ts">
+  // The OAuth client the user made in their own Google Cloud project (ADR 0003). Inkling has
+  // none of its own.
+  import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import { untrack } from 'svelte'
+  import { looksLikeClientID, reason } from './lib/accounts'
+
+  let { saved, current = '' }: { saved: () => void; current?: string } = $props()
+
+  // The form starts from the client in use, and is the user's to change from there.
+  let id = $state(untrack(() => current))
+  let secret = $state('')
+  let saving = $state(false)
+  let failed = $state('')
+
+  const ready = $derived(looksLikeClientID(id) && secret.trim() !== '' && !saving)
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault()
+    saving = true
+    failed = ''
+    try {
+      await Accounts.SaveClient(id.trim(), secret.trim())
+      secret = ''
+      saved()
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      saving = false
+    }
+  }
+</script>
+
+<section class="setup" aria-labelledby="setup-heading">
+  <span class="note" aria-hidden="true">first, a key</span>
+  <h1 id="setup-heading">Your Google client</h1>
+  <p>
+    Inkling signs in to Google with an OAuth client you make yourself, so your mail never passes through anyone else's project. In the Google Cloud console, make a client of the type
+    <em>Desktop app</em>, and turn on the Gmail and Calendar APIs. Then copy its ID and secret here.
+  </p>
+  <form onsubmit={save}>
+    <label>
+      <span class="meta">Client ID</span>
+      <input class="mono" bind:value={id} autocomplete="off" spellcheck="false" placeholder="1234-abc.apps.googleusercontent.com" />
+    </label>
+    <label>
+      <span class="meta">Client secret</span>
+      <input class="mono" type="password" bind:value={secret} autocomplete="off" spellcheck="false" />
+    </label>
+    <p class="small">The secret goes to your system's keychain, not to a file.</p>
+    {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
+    <button class="primary" type="submit" disabled={!ready}>{saving ? 'Saving…' : 'Save'}</button>
+  </form>
+</section>
+
+<style>
+  .setup {
+    max-width: 34rem;
+    margin: 4rem auto;
+    padding: 2rem 2.25rem;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: var(--paper-warm);
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .note {
+    align-self: flex-start;
+    font-family: 'Caveat', 'Segoe Script', 'Bradley Hand', cursive;
+    font-size: 24px;
+    line-height: 1;
+    color: var(--rose);
+    transform: rotate(-2deg);
+  }
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+  }
+  p {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-top: 0.5rem;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  input {
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--edge);
+    border-radius: 4px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .small {
+    font-size: 13px;
+    color: var(--ink-mute);
+  }
+  button {
+    align-self: flex-start;
+  }
+</style>

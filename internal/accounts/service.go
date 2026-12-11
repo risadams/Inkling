@@ -1,0 +1,456 @@
+// Package accounts is what the page asks about the user's accounts: the OAuth client they
+// brought (ADR 0003), signing an account in through the browser, each account's first sync
+// (ADR 0004), and its inbox. It joins internal/signin, internal/credentials, internal/store,
+// internal/gmail and internal/mailsync; the shell registers it, and nothing here knows about
+// the shell.
+package accounts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/risadams/inkling/internal/credentials"
+	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/mailsync"
+	"github.com/risadams/inkling/internal/quota"
+	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/store"
+)
+
+// Options are what a Service is made from.
+type Options struct {
+	// Folder is the data folder: the list of accounts and their databases. It must exist.
+	Folder string
+	// Keys is the keychain: keychain.System() in the app.
+	Keys keychain.Keychain
+	// HTTP reaches Google: a client from internal/door.
+	HTTP signin.Client
+	// Listen waits for the browser to come back from signing in: internal/door's Loopback.
+	Listen func() (signin.Answer, error)
+	// Open opens a page in the user's browser.
+	Open func(address string) error
+	// Now is the clock, for the sync window. time.Now when nil.
+	Now func() time.Time
+	// Retry is how long a sync that failed waits before it tries again. 30 seconds when zero.
+	Retry time.Duration
+}
+
+// Service is what the page asks. Make one with New.
+type Service struct {
+	o     Options
+	vault credentials.Vault
+
+	mu      sync.Mutex
+	book    book
+	syncs   map[string]*syncing
+	ctx     context.Context // the app's life: syncs end with it
+	cancel  context.CancelFunc
+	started bool
+}
+
+// New makes a Service. Nothing starts until Start.
+func New(o Options) *Service {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Retry == 0 {
+		o.Retry = 30 * time.Second
+	}
+	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}}
+}
+
+// Start reads the list of accounts and resumes each one's sync. It is a function, not a
+// method, because Wails offers every exported method of a service to the page.
+func Start(ctx context.Context, s *Service) error { return s.start(ctx) }
+
+// Stop ends every sync, keeping what each had, and closes the databases.
+func Stop(s *Service) { s.stop() }
+
+func (s *Service) start(ctx context.Context) error {
+	b, err := readBook(s.o.Folder)
+	if err != nil {
+		return fmt.Errorf("accounts: the list of accounts can't be read: %w", err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.book = b
+	s.ctx, s.cancel = context.WithCancel(context.WithoutCancel(ctx))
+	s.started = true
+	for _, a := range b.Accounts {
+		s.startSync(a, signin.Token{}, time.Time{})
+	}
+	return nil
+}
+
+func (s *Service) stop() {
+	s.mu.Lock()
+	if s.cancel != nil {
+		s.cancel()
+	}
+	syncs := s.syncs
+	s.syncs = map[string]*syncing{}
+	s.mu.Unlock()
+	for _, y := range syncs {
+		y.end()
+	}
+}
+
+// State is what the page shows about the accounts.
+type State struct {
+	// Client is the ID of the OAuth client sign-ins use, or "" when the user has given none.
+	Client   string   `json:"client"`
+	Accounts []Status `json:"accounts"`
+}
+
+// Status is one account, as the page shows it.
+type Status struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	// Stage is how far its first sync has got: "starting", "labels", "inbox", "listed",
+	// "headers", "bodies" or "done".
+	Stage       string `json:"stage"`
+	Headers     int    `json:"headers"`
+	HeadersKept int    `json:"headersKept"`
+	Bodies      int    `json:"bodies"`
+	BodiesKept  int    `json:"bodiesKept"`
+	// Problem is why the sync stopped, if it did. It tries again by itself unless
+	// NeedsSignIn.
+	Problem     string `json:"problem,omitempty"`
+	NeedsSignIn bool   `json:"needsSignIn"`
+	// InboxMs is how long the inbox took to be ready after sign-in, in milliseconds, when
+	// this launch signed it in (#34).
+	InboxMs int64 `json:"inboxMs,omitempty"`
+	// Quota is what the account spent in the last minute, of what it may.
+	Quota Quota `json:"quota"`
+}
+
+// Quota is an account's spending over the last minute, in Gmail's units.
+type Quota struct {
+	Background int `json:"background"`
+	Foreground int `json:"foreground"`
+	Limit      int `json:"limit"`
+}
+
+// State says where everything is.
+func (s *Service) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := State{Client: s.book.Client, Accounts: []Status{}}
+	for _, a := range s.book.Accounts {
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", Quota: Quota{Limit: quota.GmailPerMinute}}
+		if y := s.syncs[a.Name]; y != nil {
+			y.fill(&status)
+		}
+		st.Accounts = append(st.Accounts, status)
+	}
+	return st
+}
+
+// SaveClient keeps the OAuth client the user made, for sign-ins from now on. The secret
+// goes to the keychain.
+func (s *Service) SaveClient(id, secret string) error {
+	id, secret = strings.TrimSpace(id), strings.TrimSpace(secret)
+	if secret == "" {
+		return errors.New("the client secret is missing")
+	}
+	if err := s.vault.PutClient(credentials.Client{ID: id, Secret: secret}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.book
+	b.Client = id
+	if err := b.write(s.o.Folder); err != nil {
+		return err
+	}
+	s.book = b
+	return nil
+}
+
+// ErrNoClient is returned by SignIn before the user has given an OAuth client.
+var ErrNoClient = errors.New("no OAuth client has been given yet")
+
+// ErrNoMail is returned when the user signed in but didn't let Inkling read mail.
+var ErrNoMail = errors.New("permission to read and change mail wasn't given: sign in again and leave that box ticked")
+
+// SignIn signs an account in through the browser, then begins its first sync and returns
+// once the first screen of its inbox can be shown. hint is the address to offer, or "". An
+// account that signs in again keeps its name and its database. Cancelling the call stops
+// waiting for the browser.
+func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
+	s.mu.Lock()
+	clientID := s.book.Client
+	s.mu.Unlock()
+	if clientID == "" {
+		return Status{}, ErrNoClient
+	}
+	oauth, err := s.vault.Client(clientID)
+	if err != nil {
+		return Status{}, fmt.Errorf("the OAuth client can't be read from the keychain: %w", err)
+	}
+	r, err := signin.Flow{OAuth: oauth, HTTP: s.o.HTTP, Listen: s.o.Listen, Open: s.o.Open, Hint: hint}.Run(ctx)
+	if err != nil {
+		return Status{}, err
+	}
+	signedIn := time.Now()
+	if !r.Grant.Has(signin.GmailModify) {
+		_ = signin.Revoke(context.WithoutCancel(ctx), s.o.HTTP, r.Grant.Refresh)
+		return Status{}, ErrNoMail
+	}
+
+	s.mu.Lock()
+	b := s.book
+	a, known := b.byEmail(r.Email)
+	if !known {
+		if a.Name, err = newName(); err != nil {
+			s.mu.Unlock()
+			return Status{}, err
+		}
+		a.Email, a.Added = r.Email, time.Now().UTC()
+	}
+	a.Client = oauth.ID
+	if err := s.vault.PutGrant(a.Name, r.Grant); err != nil {
+		s.mu.Unlock()
+		return Status{}, err
+	}
+	b.Accounts = slices.Clone(b.Accounts)
+	if i := slices.IndexFunc(b.Accounts, func(x account) bool { return x.Name == a.Name }); i >= 0 {
+		b.Accounts[i] = a
+	} else {
+		b.Accounts = append(b.Accounts, a)
+	}
+	if err := b.write(s.o.Folder); err != nil {
+		s.mu.Unlock()
+		return Status{}, err
+	}
+	s.book = b
+	old := s.syncs[a.Name]
+	delete(s.syncs, a.Name)
+	s.mu.Unlock()
+	if old != nil {
+		old.end()
+	}
+
+	s.mu.Lock()
+	y := s.startSync(a, signin.Token{Access: r.Access, Expiry: r.Expiry}, signedIn)
+	s.mu.Unlock()
+	if y == nil {
+		return Status{}, errors.New("accounts: not started")
+	}
+	select {
+	case <-y.inbox:
+	case <-ctx.Done():
+	}
+	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}}
+	y.fill(&status)
+	return status, nil
+}
+
+// Inbox returns the newest conversations in an account's inbox, at most limit of them.
+func (s *Service) Inbox(ctx context.Context, name string, limit int) ([]store.Conversation, error) {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return nil, fmt.Errorf("there is no account %q", name)
+	}
+	db := y.database()
+	if db == nil {
+		return []store.Conversation{}, nil
+	}
+	limit = min(max(limit, 1), 200)
+	list, _, err := db.Conversations(ctx, "INBOX", store.Page{}, limit)
+	if list == nil {
+		list = []store.Conversation{}
+	}
+	return list, err
+}
+
+// Remove takes an account out of Inkling: its sync stops, its access is revoked with Google,
+// and its database and keychain entries are deleted (ADR 0003). If Google can't be reached
+// the rest is still done, and the error says so.
+func (s *Service) Remove(ctx context.Context, name string) error {
+	s.mu.Lock()
+	a, ok := s.book.byName(name)
+	y := s.syncs[name]
+	delete(s.syncs, name)
+	s.mu.Unlock()
+	if !ok {
+		return fmt.Errorf("there is no account %q", name)
+	}
+	if y != nil {
+		y.end()
+	}
+	var revoking error
+	if g, err := s.vault.Grant(name); err == nil {
+		revoking = signin.Revoke(ctx, s.o.HTTP, g.Refresh)
+	}
+	if err := s.vault.DeleteGrant(name); err != nil && !errors.Is(err, credentials.ErrNotFound) {
+		return err
+	}
+	if err := store.Remove(s.o.Folder, name, s.o.Keys); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	b := s.book
+	b.Accounts = slices.DeleteFunc(slices.Clone(b.Accounts), func(x account) bool { return x.Name == a.Name })
+	err := b.write(s.o.Folder)
+	if err == nil {
+		s.book = b
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if revoking != nil {
+		return fmt.Errorf("the account is removed, but Google couldn't be told to revoke its access: %w", revoking)
+	}
+	return nil
+}
+
+// startSync begins an account's sync. s.mu is held.
+func (s *Service) startSync(a account, token signin.Token, signedIn time.Time) *syncing {
+	if !s.started {
+		return nil
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), stage: "starting", signedIn: signedIn}
+	s.syncs[a.Name] = y
+	go s.run(ctx, a, token, y)
+	return y
+}
+
+// run is one account's sync, until it is done or its context ends. A sync that fails tries
+// again after a while, carrying on from where it was, unless the account has to sign in again.
+func (s *Service) run(ctx context.Context, a account, token signin.Token, y *syncing) {
+	defer close(y.done)
+	defer y.reachedInbox() // no one waits for an inbox that will never come
+	grant, err := s.vault.Grant(a.Name)
+	if err == nil {
+		var oauth credentials.Client
+		if oauth, err = s.vault.Client(grant.Client); err == nil {
+			err = s.syncWith(ctx, a, &authorized{http: s.o.HTTP, oauth: oauth, grant: grant, now: time.Now, token: token}, y)
+		}
+	}
+	if err != nil && ctx.Err() == nil {
+		y.failed(err, true)
+	}
+}
+
+func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y *syncing) error {
+	db, err := store.Open(s.o.Folder, a.Name, s.o.Keys, store.Options{})
+	if err != nil {
+		return err
+	}
+	y.opened(db)
+	limiter := quota.Gmail()
+	y.limiter(limiter)
+	first := mailsync.First{
+		Provider: gmail.New(client, limiter),
+		Store:    db,
+		Now:      s.o.Now,
+		Progress: y.progress,
+	}
+	for {
+		err := first.Run(ctx)
+		if err == nil || ctx.Err() != nil {
+			return nil
+		}
+		if errors.Is(err, signin.ErrRevoked) {
+			return err
+		}
+		y.failed(err, false)
+		select {
+		case <-time.After(s.o.Retry):
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// syncing is one account's sync as it runs.
+type syncing struct {
+	cancel   context.CancelFunc
+	done     chan struct{}
+	inbox    chan struct{} // closed once the first screen of the inbox is kept
+	once     sync.Once
+	signedIn time.Time // when this launch signed the account in; zero if it didn't
+
+	mu          sync.Mutex
+	db          *store.Store
+	quota       *quota.Limiter
+	stage       string
+	at          mailsync.Progress
+	problem     string
+	needsSignIn bool
+	inboxAfter  time.Duration
+}
+
+var stages = map[mailsync.Stage]string{
+	mailsync.Labels: "labels", mailsync.Inbox: "inbox", mailsync.Listed: "listed",
+	mailsync.Headers: "headers", mailsync.Bodies: "bodies", mailsync.Done: "done",
+}
+
+func (y *syncing) progress(p mailsync.Progress) {
+	y.mu.Lock()
+	y.at, y.stage, y.problem = p, stages[p.Stage], ""
+	if p.Stage >= mailsync.Inbox && y.inboxAfter == 0 && !y.signedIn.IsZero() {
+		y.inboxAfter = time.Since(y.signedIn)
+	}
+	y.mu.Unlock()
+	if p.Stage >= mailsync.Inbox {
+		y.reachedInbox()
+	}
+}
+
+func (y *syncing) reachedInbox() {
+	y.once.Do(func() { close(y.inbox) })
+}
+
+func (y *syncing) failed(err error, final bool) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	y.problem = err.Error()
+	if errors.Is(err, signin.ErrRevoked) {
+		y.needsSignIn = true
+		y.problem = "Google no longer accepts this account's sign-in. Sign in again."
+	} else if !final {
+		y.problem += " (trying again shortly)"
+	}
+}
+
+func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
+
+func (y *syncing) limiter(l *quota.Limiter) { y.mu.Lock(); y.quota = l; y.mu.Unlock() }
+
+func (y *syncing) database() *store.Store { y.mu.Lock(); defer y.mu.Unlock(); return y.db }
+
+func (y *syncing) fill(s *Status) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	s.Stage = y.stage
+	s.Headers, s.HeadersKept, s.Bodies, s.BodiesKept = y.at.Headers, y.at.HeadersKept, y.at.Bodies, y.at.BodiesKept
+	s.Problem, s.NeedsSignIn = y.problem, y.needsSignIn
+	s.InboxMs = y.inboxAfter.Milliseconds()
+	if y.quota != nil {
+		s.Quota.Background, s.Quota.Foreground = y.quota.Spent()
+	}
+}
+
+// end stops the sync, waits for it, and closes its database.
+func (y *syncing) end() {
+	y.cancel()
+	<-y.done
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	if y.db != nil {
+		_ = y.db.Close()
+		y.db = nil
+	}
+}

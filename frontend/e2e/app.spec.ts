@@ -3,9 +3,9 @@ import { expect, test } from './support'
 test('shows the version the backend reports', async ({ page, open, outside, stopped, errors }) => {
   const backend = await open({ 'about.Version': '9.8.7-test' })
 
-  await expect(page.getByRole('heading', { name: 'Inkling' })).toBeVisible()
+  await expect(page.getByRole('banner').getByRole('img', { name: 'Inkling' })).toBeVisible()
   await expect(page.getByText('Version 9.8.7-test')).toBeVisible()
-  expect(backend.calls).toEqual([['about.Version']])
+  expect(backend.calls).toEqual(expect.arrayContaining([['about.Version'], ['accounts.State']]))
 
   // The page's own work asks for nothing beyond the app, and trips nothing in its policy.
   expect(outside).toEqual([])

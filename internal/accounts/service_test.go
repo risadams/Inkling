@@ -1,0 +1,414 @@
+package accounts
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/risadams/inkling/internal/accounttest"
+	"github.com/risadams/inkling/internal/credentials"
+	"github.com/risadams/inkling/internal/gmailtest"
+	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/signin"
+)
+
+// Every test runs on fake time (testing/synctest): a sync that would take minutes takes none.
+
+// Made up, and plainly so.
+var oauth = credentials.Client{ID: "1234-test.apps.googleusercontent.com", Secret: "test-secret"}
+
+// google stands in for Google: its sign-in, as the browser and Inkling see it, and Gmail,
+// which takes only access tokens Google gave and hasn't taken back.
+type google struct {
+	mu       sync.Mutex
+	gmail    *gmailtest.Gmail
+	email    string
+	grant    []string // what the user grants; everything asked for when nil
+	issued   int
+	access   map[string]bool
+	refresh  map[string]bool
+	revoked  []string
+	unauthed int      // Gmail requests turned down for their token
+	tokens   []string // the token on each Gmail request
+}
+
+func newGoogle() *google {
+	return &google{
+		gmail: gmailtest.New(accounttest.New(1, accounttest.Small)),
+		email: "user@example.com", access: map[string]bool{}, refresh: map[string]bool{},
+	}
+}
+
+func (g *google) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Host == "gmail.googleapis.com" {
+		g.mu.Lock()
+		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
+		g.tokens = append(g.tokens, token)
+		ok := g.access[token]
+		if !ok {
+			g.unauthed++
+		}
+		g.mu.Unlock()
+		if !ok {
+			return answer(http.StatusUnauthorized, map[string]any{"error": map[string]any{"code": 401, "message": "Invalid Credentials"}}), nil
+		}
+		return g.gmail.Do(req)
+	}
+	if err := req.ParseForm(); err != nil {
+		return nil, err
+	}
+	form := req.PostForm
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	switch req.URL.String() {
+	case signin.RevokeURL:
+		g.revoked = append(g.revoked, form.Get("token"))
+		delete(g.refresh, form.Get("token"))
+		return answer(http.StatusOK, map[string]string{}), nil
+	case signin.TokenURL:
+	default:
+		return nil, errors.New("google: no such address " + req.URL.String())
+	}
+	if form.Get("client_id") != oauth.ID || form.Get("client_secret") != oauth.Secret {
+		return answer(http.StatusUnauthorized, map[string]string{"error": "invalid_client"}), nil
+	}
+	g.issued++
+	access := fmt.Sprintf("access-%d", g.issued)
+	g.access[access] = true
+	switch form.Get("grant_type") {
+	case "authorization_code":
+		refresh := fmt.Sprintf("refresh-%d", g.issued)
+		g.refresh[refresh] = true
+		claims, _ := json.Marshal(map[string]any{"iss": "https://accounts.google.com", "email": g.email, "email_verified": true})
+		scopes := g.grant
+		if scopes == nil {
+			scopes = signin.Scopes
+		}
+		return answer(http.StatusOK, map[string]any{
+			"access_token": access, "expires_in": 3599, "refresh_token": refresh, "token_type": "Bearer",
+			"scope": strings.Join(scopes, " "), "id_token": "e30." + base64.RawURLEncoding.EncodeToString(claims) + ".c2ln",
+		}), nil
+	case "refresh_token":
+		if !g.refresh[form.Get("refresh_token")] {
+			return answer(http.StatusBadRequest, map[string]string{"error": "invalid_grant"}), nil
+		}
+		return answer(http.StatusOK, map[string]any{"access_token": access, "expires_in": 3599, "token_type": "Bearer"}), nil
+	}
+	return answer(http.StatusBadRequest, map[string]string{"error": "unsupported_grant_type"}), nil
+}
+
+// expire makes Google forget every access token it gave, as an hour does.
+func (g *google) expire() { g.mu.Lock(); g.access = map[string]bool{}; g.mu.Unlock() }
+
+// forget makes Google forget every grant, as the user taking Inkling's access away does.
+func (g *google) forget() { g.mu.Lock(); g.refresh = map[string]bool{}; g.mu.Unlock() }
+
+func answer(status int, v any) *http.Response {
+	body, _ := json.Marshal(v)
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}
+}
+
+// loopback stands in for internal/door's Loopback.
+type loopback struct{ answers chan url.Values }
+
+func (l *loopback) Address() string { return "http://127.0.0.1:50123/" }
+func (l *loopback) Close() error    { return nil }
+func (l *loopback) Wait(ctx context.Context) (url.Values, error) {
+	select {
+	case a := <-l.answers:
+		return a, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type rig struct {
+	google *google
+	folder string
+	keys   *keychain.Memory
+}
+
+func newRig(t *testing.T) *rig {
+	return &rig{google: newGoogle(), folder: t.TempDir(), keys: keychain.NewMemory()}
+}
+
+// service makes a Service over the rig, as a launch of the app does. The browser it opens
+// agrees to everything.
+func (r *rig) service(t *testing.T) *Service {
+	t.Helper()
+	l := &loopback{answers: make(chan url.Values, 1)}
+	s := New(Options{
+		Folder: r.folder, Keys: r.keys, HTTP: r.google,
+		Listen: func() (signin.Answer, error) { return l, nil },
+		Open: func(address string) error {
+			page, err := url.Parse(address)
+			if err != nil {
+				return err
+			}
+			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
+			return nil
+		},
+		Now: func() time.Time { return accounttest.Now },
+	})
+	if err := s.start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// settle waits, on fake time, until every account's sync is done or has stopped.
+func settle(t *testing.T, s *Service) State {
+	t.Helper()
+	for range 600 {
+		st := s.State()
+		busy := false
+		for _, a := range st.Accounts {
+			busy = busy || (a.Stage != "done" && a.Problem == "")
+		}
+		if !busy {
+			return st
+		}
+		time.Sleep(10 * time.Second)
+	}
+	t.Fatalf("still syncing after 100 minutes: %+v", s.State())
+	return State{}
+}
+
+func TestNoSignInWithoutAClient(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newRig(t).service(t)
+		defer s.stop()
+		if _, err := s.SignIn(t.Context(), ""); !errors.Is(err, ErrNoClient) {
+			t.Errorf("got %v", err)
+		}
+		if err := s.SaveClient("not a client", "test-secret"); err == nil {
+			t.Error("took a client ID that isn't one")
+		}
+		if err := s.SaveClient(oauth.ID, " "); err == nil {
+			t.Error("took a client without its secret")
+		}
+		if got := s.State().Client; got != "" {
+			t.Errorf("the client is %q", got)
+		}
+	})
+}
+
+func TestSigningInShowsTheInboxThenFillsTheWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(" "+oauth.ID+" ", oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		if s.State().Client != oauth.ID {
+			t.Errorf("the client is %q", s.State().Client)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Email != "user@example.com" || a.Stage == "starting" || a.Stage == "labels" || a.NeedsSignIn || a.Problem != "" {
+			t.Errorf("signed in as %+v", a)
+		}
+		inbox, err := s.Inbox(t.Context(), a.Name, 50)
+		if err != nil || len(inbox) == 0 {
+			t.Fatalf("the inbox has %d conversations once signed in (%v)", len(inbox), err)
+		}
+
+		st := settle(t, s)
+		if len(st.Accounts) != 1 || st.Accounts[0].Stage != "done" || st.Accounts[0].HeadersKept != st.Accounts[0].Headers || st.Accounts[0].Headers == 0 {
+			t.Errorf("settled at %+v", st)
+		}
+		if st.Accounts[0].Quota.Limit != 6000 {
+			t.Errorf("quota %+v", st.Accounts[0].Quota)
+		}
+		// The secret and the grant are in the keychain, and not in the list of accounts.
+		data, err := os.ReadFile(filepath.Join(r.folder, bookFile))
+		if err != nil || bytes.Contains(data, []byte(oauth.Secret)) || bytes.Contains(data, []byte("refresh-")) || !bytes.Contains(data, []byte("user@example.com")) {
+			t.Errorf("the list of accounts holds %s (%v)", data, err)
+		}
+		if _, err := credentials.New(r.keys).Grant(a.Name); err != nil {
+			t.Errorf("the grant isn't in the keychain: %v", err)
+		}
+		r.google.mu.Lock()
+		defer r.google.mu.Unlock()
+		if r.google.unauthed != 0 || len(r.google.tokens) == 0 {
+			t.Errorf("%d of %d Gmail requests went without a good token", r.google.unauthed, len(r.google.tokens))
+		}
+	})
+}
+
+func TestTheAccountsComeBackAtTheNextLaunch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		s.stop()
+		before := r.google.gmail.Units()
+		r.google.expire()
+
+		again := r.service(t)
+		defer again.stop()
+		st := settle(t, again)
+		if st.Client != oauth.ID || len(st.Accounts) != 1 || st.Accounts[0].Name != a.Name || st.Accounts[0].Stage != "done" {
+			t.Fatalf("came back as %+v", st)
+		}
+		if inbox, err := again.Inbox(t.Context(), a.Name, 10); err != nil || len(inbox) == 0 {
+			t.Errorf("the inbox has %d (%v)", len(inbox), err)
+		}
+		// Only the cheap listing is asked for again: what the store holds isn't.
+		if spent := r.google.gmail.Units() - before; spent > 500 {
+			t.Errorf("the second launch spent %d units", spent)
+		}
+	})
+}
+
+func TestSigningInAgainKeepsTheAccount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		first, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.google.email = "USER@example.com"
+		second, err := s.SignIn(t.Context(), "user@example.com")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first.Name != second.Name || len(s.State().Accounts) != 1 {
+			t.Errorf("signed in as %s, then %s: %+v", first.Name, second.Name, s.State())
+		}
+		g, err := credentials.New(r.keys).Grant(first.Name)
+		if err != nil || g.Refresh == "refresh-1" {
+			t.Errorf("the grant is %+v (%v), not the new one", g, err)
+		}
+		settle(t, s)
+	})
+}
+
+func TestWithoutMailNothingIsKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.google.grant = []string{"openid", "email", signin.Events, signin.CalendarList}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SignIn(t.Context(), ""); !errors.Is(err, ErrNoMail) {
+			t.Errorf("got %v", err)
+		}
+		if len(s.State().Accounts) != 0 || len(r.google.revoked) != 1 {
+			t.Errorf("accounts %+v; revoked %v", s.State().Accounts, r.google.revoked)
+		}
+	})
+}
+
+func TestAnAccountWhoseAccessWasTakenAwayAsksToSignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SignIn(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		s.stop()
+		r.google.expire()
+		r.google.forget()
+
+		again := r.service(t)
+		defer again.stop()
+		st := settle(t, again)
+		if len(st.Accounts) != 1 || !st.Accounts[0].NeedsSignIn || st.Accounts[0].Problem == "" {
+			t.Errorf("got %+v", st)
+		}
+	})
+}
+
+// An access token runs out within the hour, or Google takes it back early. The request is
+// sent again with a fresh one.
+func TestATokenTurnedDownIsRenewed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.SignIn(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+		r.google.expire()
+		st := settle(t, s)
+		if st.Accounts[0].Stage != "done" || st.Accounts[0].Problem != "" {
+			t.Errorf("got %+v", st)
+		}
+		r.google.mu.Lock()
+		defer r.google.mu.Unlock()
+		if r.google.unauthed == 0 || r.google.unauthed > 3 {
+			t.Errorf("%d requests were turned down", r.google.unauthed)
+		}
+	})
+}
+
+func TestRemovingAnAccount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Remove(t.Context(), a.Name); err != nil {
+			t.Fatal(err)
+		}
+		if len(s.State().Accounts) != 0 || len(r.google.revoked) != 1 || r.google.revoked[0] != "refresh-1" {
+			t.Errorf("accounts %+v; revoked %v", s.State().Accounts, r.google.revoked)
+		}
+		if _, err := credentials.New(r.keys).Grant(a.Name); !errors.Is(err, credentials.ErrNotFound) {
+			t.Errorf("the grant is still kept: %v", err)
+		}
+		if files, _ := filepath.Glob(filepath.Join(r.folder, a.Name+".db*")); len(files) != 0 {
+			t.Errorf("left %v", files)
+		}
+		if _, err := s.Inbox(t.Context(), a.Name, 10); err == nil {
+			t.Error("the removed account's inbox is still read")
+		}
+		if err := s.Remove(t.Context(), a.Name); err == nil {
+			t.Error("removed twice")
+		}
+	})
+}

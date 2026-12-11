@@ -1,0 +1,152 @@
+import type { State, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
+import { expect, test } from './support'
+
+// Made up, and plainly so.
+const CLIENT = '1234-test.apps.googleusercontent.com'
+
+const account = (over: Partial<Status> = {}): Status => ({
+  name: 'a0123456789',
+  email: 'user@example.com',
+  stage: 'inbox',
+  headers: 0,
+  headersKept: 0,
+  bodies: 0,
+  bodiesKept: 0,
+  needsSignIn: false,
+  inboxMs: 1400,
+  quota: { background: 0, foreground: 300, limit: 6000 },
+  ...over,
+})
+
+const conversation = (n: number, over: Partial<Conversation> = {}): Conversation => ({
+  ThreadID: `t${n}`,
+  Newest: new Date(2026, 11, 11, 9, n).toISOString(),
+  Subject: `Subject ${n}`,
+  Snippet: `Snippet ${n}`,
+  From: [`Writer ${n}`],
+  Messages: 1,
+  Unread: false,
+  Starred: false,
+  Attachments: false,
+  ...over,
+})
+
+test('asks for a Google client first, and keeps it', async ({ page, open, errors, outside }) => {
+  let state: State = { client: '', accounts: [] }
+  const backend = await open({
+    'accounts.State': () => state,
+    'accounts.SaveClient': (id: string) => {
+      state = { client: id, accounts: [] }
+    },
+  })
+
+  await expect(page.getByRole('heading', { name: 'Your Google client' })).toBeVisible()
+  const save = page.getByRole('button', { name: 'Save' })
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Client ID').fill(`  ${CLIENT} `)
+  await expect(save).toBeDisabled()
+  await page.getByLabel('Client secret').fill('test-secret')
+  await save.click()
+
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.SaveClient', CLIENT, 'test-secret'])
+  // The secret is gone from the page once it is saved.
+  await expect(page.getByLabel('Client secret')).toHaveCount(0)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('says why a client was refused', async ({ page, open }) => {
+  await open({
+    'accounts.SaveClient': () => {
+      throw new Error('the keychain is locked')
+    },
+  })
+  await page.getByLabel('Client ID').fill(CLIENT)
+  await page.getByLabel('Client secret').fill('test-secret')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('alert')).toContainText('the keychain is locked')
+})
+
+test('signs in, and shows the inbox at once', async ({ page, open, errors, outside }) => {
+  let state: State = { client: CLIENT, accounts: [] }
+  const backend = await open({
+    'accounts.State': () => state,
+    'accounts.SignIn': () => {
+      const a = account()
+      state = { client: CLIENT, accounts: [a] }
+      return a
+    },
+    'accounts.Inbox': () => [conversation(1, { Unread: true, Messages: 3, From: ['Ada', 'Grace', 'Edsger'] }), conversation(2)],
+  })
+
+  await page.getByRole('button', { name: 'Sign in with Google' }).click()
+
+  const list = page.getByRole('list', { name: 'Conversations' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.getByRole('listitem').first()).toContainText('Ada, Grace +1')
+  await expect(list.getByRole('listitem').first()).toContainText('Unread')
+  await expect(list.getByRole('listitem').first()).toContainText('Subject 1')
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('user@example.com')
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('1.4 s')
+  await expect(page.getByRole('progressbar', { name: 'Sync of user@example.com' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.SignIn', ''])
+  expect(backend.calls).toContainEqual(['accounts.Inbox', 'a0123456789', 100])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('follows a sync until it is done', async ({ page, open }) => {
+  let polls = 0
+  await open({
+    'accounts.State': () => {
+      polls++
+      const stage = polls < 3 ? account({ stage: 'headers', headers: 12000, headersKept: 450 * polls }) : account({ stage: 'done', headers: 12000, headersKept: 12000 })
+      return { client: CLIENT, accounts: [stage] }
+    },
+    'accounts.Inbox': () => [conversation(1)],
+  })
+  const nav = page.getByRole('navigation', { name: 'Accounts' })
+  await expect(nav).toContainText('Fetching headers')
+  await expect(nav).toContainText('Up to date', { timeout: 10_000 })
+  await expect(page.getByRole('progressbar')).toHaveCount(0)
+})
+
+test('stops waiting for the browser when asked', async ({ page, open, errors }) => {
+  await open({
+    'accounts.State': { client: CLIENT, accounts: [] },
+    // The browser never comes back.
+    'accounts.SignIn': () => new Promise(() => {}),
+  })
+  await page.getByRole('button', { name: 'Sign in with Google' }).click()
+  await expect(page.getByRole('status')).toContainText('Finish signing in in your browser')
+  await page.getByRole('button', { name: 'Stop waiting' }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('asks before removing an account, and asks an account to sign in again', async ({ page, open }) => {
+  let state: State = { client: CLIENT, accounts: [account({ stage: 'headers', problem: 'Google no longer accepts this sign-in.', needsSignIn: true })] }
+  const backend = await open({
+    'accounts.State': () => state,
+    'accounts.Inbox': () => [],
+    'accounts.Remove': () => {
+      state = { client: CLIENT, accounts: [] }
+    },
+  })
+  const nav = page.getByRole('navigation', { name: 'Accounts' })
+  await expect(nav).toContainText('Needs you to sign in again')
+  await expect(nav.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible()
+
+  await nav.getByRole('button', { name: 'Remove…' }).click()
+  await nav.getByRole('button', { name: 'Keep' }).click()
+  expect(backend.calls.filter(([name]) => name === 'accounts.Remove')).toEqual([])
+
+  await nav.getByRole('button', { name: 'Remove…' }).click()
+  await expect(nav).toContainText('deletes its mail from this computer')
+  await nav.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.Remove', 'a0123456789'])
+})

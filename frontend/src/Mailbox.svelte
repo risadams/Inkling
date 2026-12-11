@@ -1,0 +1,343 @@
+<script lang="ts">
+  // The accounts down the side, each with how its first sync is going, and the selected
+  // account's inbox beside them.
+  import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
+  import type { CancellablePromise } from '@wailsio/runtime'
+  import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
+
+  let { accounts, changed, editClient }: { accounts: Status[]; changed: () => void; editClient: () => void } = $props()
+
+  const inks = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+
+  let chosen = $state('')
+  const selected = $derived(accounts.find((a) => a.name === chosen) ?? accounts[0])
+
+  // Signing in waits on the browser. The call can be cancelled, which stops the wait.
+  let signing = $state<CancellablePromise<Status> | null>(null)
+  let signingFailed = $state('')
+
+  async function signIn(hint = '') {
+    signingFailed = ''
+    const call = Accounts.SignIn(hint)
+    signing = call
+    try {
+      const account = await call
+      chosen = account.name
+    } catch (error) {
+      if (signing === call) signingFailed = reason(error)
+    } finally {
+      if (signing === call) signing = null
+      changed()
+    }
+  }
+
+  function stopSigningIn() {
+    const call = signing
+    signing = null
+    void call?.cancel()
+  }
+
+  // Removing asks first: it signs the account out with Google and deletes its mail here.
+  let removing = $state('')
+  let removeFailed = $state('')
+  async function remove(name: string) {
+    removeFailed = ''
+    try {
+      await Accounts.Remove(name)
+    } catch (error) {
+      removeFailed = reason(error)
+    }
+    removing = ''
+    changed()
+  }
+
+  let inbox = $state<Conversation[]>([])
+  let inboxFailed = $state('')
+  let inboxOf = ''
+
+  async function loadInbox(name: string) {
+    try {
+      const list = (await Accounts.Inbox(name, 100)) ?? []
+      if (selected?.name === name) {
+        inbox = list
+        inboxFailed = ''
+        inboxOf = name
+      }
+    } catch (error) {
+      inboxFailed = reason(error)
+    }
+  }
+
+  // The inbox is read again when another account is chosen, when a sync moves on a stage, and
+  // every few seconds while one runs.
+  $effect(() => {
+    const name = selected?.name
+    void selected?.stage
+    if (!name) {
+      inbox = []
+      return
+    }
+    if (inboxOf !== name) inbox = []
+    void loadInbox(name)
+    if (!selected || !busy(selected)) return
+    const timer = setInterval(() => void loadInbox(name), 5000)
+    return () => clearInterval(timer)
+  })
+</script>
+
+<div class="panes">
+  <nav aria-label="Accounts">
+    <div class="meta heading">Accounts</div>
+    {#each accounts as account, i (account.name)}
+      <div class="account" class:current={account.name === selected?.name}>
+        <button class="pick" onclick={() => (chosen = account.name)} aria-current={account.name === selected?.name ? 'true' : undefined}>
+          <span class="email mono" style:color={inks[i % inks.length]}>{account.email}</span>
+          <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
+        </button>
+        {#if busy(account)}
+          <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
+            <span style:width="{syncDone(account) * 100}%"></span>
+          </div>
+        {/if}
+        <dl class="mono">
+          {#if account.inboxMs}<dt>Inbox in</dt><dd>{seconds(account.inboxMs)}</dd>{/if}
+          {#if busy(account) || quotaShare(account.quota) > 0}<dt>Quota</dt><dd>{quotaShare(account.quota)}% a minute</dd>{/if}
+          {#if account.headers}<dt>Headers</dt><dd>{count(account.headersKept)} / {count(account.headers)}</dd>{/if}
+          {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
+        </dl>
+        {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
+        <div class="actions">
+          {#if account.needsSignIn}
+            <button class="quiet" onclick={() => signIn(account.email)} disabled={signing !== null}>Sign in again</button>
+          {/if}
+          {#if removing === account.name}
+            <p class="small">Remove {account.email}? Inkling signs it out with Google and deletes its mail from this computer.</p>
+            <button class="quiet" onclick={() => remove(account.name)}>Remove</button>
+            <button class="quiet" onclick={() => (removing = '')}>Keep</button>
+          {:else}
+            <button class="link" onclick={() => (removing = account.name)}>Remove…</button>
+          {/if}
+        </div>
+      </div>
+    {/each}
+    {#if removeFailed}<p class="problem small" role="alert">{removeFailed}</p>{/if}
+
+    <div class="add">
+      {#if signing}
+        <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
+        <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
+      {:else}
+        <button class="primary" onclick={() => signIn()}>{accounts.length ? 'Add an account' : 'Sign in with Google'}</button>
+      {/if}
+      {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
+      <button class="link" onclick={editClient}>Change the Google client…</button>
+    </div>
+  </nav>
+
+  <section aria-labelledby="inbox-heading">
+    <header>
+      <h1 id="inbox-heading">Inbox</h1>
+      {#if selected}<span class="meta">{count(inbox.length)} shown · {selected.email}</span>{/if}
+    </header>
+    {#if !selected}
+      <p class="empty">Sign in to an account, and its inbox shows here as soon as the first screen of it arrives.</p>
+    {:else if inboxFailed}
+      <p class="problem empty" role="alert">{inboxFailed}</p>
+    {:else if inbox.length === 0}
+      <p class="empty">{busy(selected) ? 'Fetching the inbox…' : 'Nothing in the inbox.'}</p>
+    {:else}
+      <ul aria-label="Conversations">
+        {#each inbox as c (c.ThreadID)}
+          <li class:unread={c.Unread}>
+            <div class="line">
+              {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
+              <span class="who">{writers(c.From)}</span>
+              {#if c.Messages > 1}<span class="mono n">{c.Messages}</span>{/if}
+              <span class="mono date">{#if c.Attachments}<span title="Has an attachment">📎</span> {/if}{when(c.Newest)}</span>
+            </div>
+            <div class="subject">{c.Subject || '(no subject)'}</div>
+            <div class="snippet">{c.Snippet}</div>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+</div>
+
+<style>
+  .panes {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+  }
+  nav {
+    flex: none;
+    width: 280px;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    background: var(--paper-warm);
+    border-right: 1px solid var(--edge);
+  }
+  .heading {
+    padding: 14px 14px 6px;
+  }
+  .account {
+    padding: 8px 14px 10px;
+    border-top: 1px dashed var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .account.current {
+    background: color-mix(in srgb, var(--rose) 8%, transparent);
+  }
+  .pick {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+  .email {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .stage {
+    color: var(--ink-soft);
+  }
+  .bar {
+    height: 4px;
+    border-radius: 3px 6px 4px 5px;
+    background: var(--paper-deep);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    background: var(--rose);
+    transition: width 0.4s;
+  }
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 1px 10px;
+    color: var(--ink-mute);
+  }
+  dd {
+    margin: 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .add {
+    margin-top: auto;
+    padding: 14px;
+    border-top: 1px solid var(--edge);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-mute);
+    font-size: 13px;
+    font-style: italic;
+  }
+  .link:hover {
+    color: var(--rose);
+  }
+  .small {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  section {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  section header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 16px 16px 12px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .empty {
+    padding: 0 16px;
+    color: var(--ink-mute);
+  }
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    padding: 10px 16px;
+    border-top: 1px dashed var(--rule);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot,
+  .nodot {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .dot {
+    background: var(--rose);
+  }
+  .who,
+  .subject,
+  .snippet {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .unread .who,
+  .unread .subject {
+    font-weight: 600;
+  }
+  .n {
+    color: var(--ink-soft);
+  }
+  .date {
+    margin-left: auto;
+    flex: none;
+    color: var(--ink-mute);
+  }
+  .subject,
+  .snippet {
+    margin-top: 3px;
+    padding-left: 15px;
+  }
+  .snippet {
+    font-size: 13px;
+    color: var(--ink-mute);
+  }
+</style>

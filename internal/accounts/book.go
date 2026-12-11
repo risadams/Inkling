@@ -1,0 +1,103 @@
+package accounts
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// bookFile is the list of accounts, in the data folder. It holds no secret: those are in the
+// keychain. It does hold each account's address, which is why the folder is the user's alone.
+const bookFile = "accounts.json"
+
+// book is what Inkling remembers about its accounts between launches.
+type book struct {
+	// Client is the ID of the OAuth client new sign-ins use. Its secret is in the keychain.
+	Client   string    `json:"client,omitempty"`
+	Accounts []account `json:"accounts"`
+}
+
+// account is one signed-in account.
+type account struct {
+	// Name is Inkling's own name for the account: its keychain entries and its database are
+	// filed under it, so nothing about the account shows in a file name.
+	Name   string    `json:"name"`
+	Email  string    `json:"email"`
+	Client string    `json:"client"` // the client it signed in with
+	Added  time.Time `json:"added"`
+}
+
+func readBook(folder string) (book, error) {
+	data, err := os.ReadFile(filepath.Join(folder, bookFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return book{}, nil
+	}
+	if err != nil {
+		return book{}, err
+	}
+	var b book
+	if err := json.Unmarshal(data, &b); err != nil {
+		return book{}, err
+	}
+	return b, nil
+}
+
+// write saves the book whole or not at all: to a file beside it, then over it.
+func (b book) write(folder string) error {
+	data, err := json.MarshalIndent(b, "", "\t")
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(folder, bookFile+".*")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), filepath.Join(folder, bookFile))
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
+}
+
+// byEmail finds an account by its address, which Google compares without regard to case.
+func (b book) byEmail(email string) (account, bool) {
+	for _, a := range b.Accounts {
+		if strings.EqualFold(a.Email, email) {
+			return a, true
+		}
+	}
+	return account{}, false
+}
+
+func (b book) byName(name string) (account, bool) {
+	for _, a := range b.Accounts {
+		if a.Name == name {
+			return a, true
+		}
+	}
+	return account{}, false
+}
+
+// newName makes a name for an account: "a" and ten random hex digits.
+func newName() (string, error) {
+	b := make([]byte, 5)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return "a" + hex.EncodeToString(b), nil
+}

@@ -51,10 +51,11 @@ export function Inbox(name: string, limit: number): $CancellablePromise<store$0.
 }
 
 /**
- * List returns the newest conversations in one of an account's folders, by its ID.
+ * List returns a page of one of an account's folders, by its ID: the newest conversations,
+ * or those after where an earlier page ended (after, as its Next gave). At most 1,000.
  */
-export function List(name: string, folder: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
-    return $Call.ByID(32248411, name, folder, limit);
+export function List(name: string, folder: string, after: string, limit: number): $CancellablePromise<$models.Listing> {
+    return $Call.ByID(32248411, name, folder, after, limit);
 }
 
 /**

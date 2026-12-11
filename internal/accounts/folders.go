@@ -63,21 +63,40 @@ func (s *Service) Folders(ctx context.Context, name string) ([]Folder, error) {
 	return folders, nil
 }
 
-// List returns the newest conversations in one of an account's folders, by its ID.
-func (s *Service) List(ctx context.Context, name, folder string, limit int) ([]store.Conversation, error) {
+// Listing is a page of a folder's conversations, newest first.
+type Listing struct {
+	Conversations []store.Conversation `json:"conversations"`
+	// Next is where the next page begins, for List's after; "" when this page is the last.
+	Next string `json:"next"`
+}
+
+// List returns a page of one of an account's folders, by its ID: the newest conversations,
+// or those after where an earlier page ended (after, as its Next gave). At most 1,000.
+func (s *Service) List(ctx context.Context, name, folder, after string, limit int) (Listing, error) {
 	db, err := s.storeOf(name)
 	if err != nil {
-		return nil, err
+		return Listing{}, err
 	}
+	listing := Listing{Conversations: []store.Conversation{}}
 	if db == nil {
-		return []store.Conversation{}, nil
+		return listing, nil
 	}
-	limit = min(max(limit, 1), 200)
-	list, _, err := db.Conversations(ctx, folder, store.Page{}, limit)
-	if list == nil {
-		list = []store.Conversation{}
+	from, err := store.ParsePage(after)
+	if err != nil {
+		return Listing{}, err
 	}
-	return list, err
+	limit = min(max(limit, 1), 1000)
+	list, next, err := db.Conversations(ctx, folder, from, limit)
+	if err != nil {
+		return Listing{}, err
+	}
+	if list != nil {
+		listing.Conversations = list
+	}
+	if len(list) == limit {
+		listing.Next = next.String()
+	}
+	return listing, nil
 }
 
 // storeOf is an account's store: nil while it is being opened.

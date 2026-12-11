@@ -72,10 +72,11 @@ func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
 		// conversations unread in it; one listed is bold when any of its messages is unread,
 		// even one without the label (a reply to a sent message), as in Gmail.
 		for _, f := range folders {
-			list, err := s.List(t.Context(), a.Name, f.ID, 200)
+			listing, err := s.List(t.Context(), a.Name, f.ID, "", 200)
 			if err != nil {
 				t.Fatal(err)
 			}
+			list := listing.Conversations
 			unread := 0
 			for _, c := range list {
 				if c.Unread {
@@ -86,6 +87,35 @@ func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
 				t.Errorf("%s counts %d (%d unread) and lists %d (%d unread)", f.Name, f.Total, f.Unread, len(list), unread)
 			}
 		}
+		// The inbox page by page: each conversation once, newest first, then no more.
+		var seen []string
+		after := ""
+		for pages := 0; ; pages++ {
+			listing, err := s.List(t.Context(), a.Name, "INBOX", after, 7)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range listing.Conversations {
+				if slices.Contains(seen, c.ThreadID) {
+					t.Fatalf("%s comes twice", c.ThreadID)
+				}
+				seen = append(seen, c.ThreadID)
+			}
+			if listing.Next == "" {
+				break
+			}
+			if len(listing.Conversations) != 7 || pages > 100 {
+				t.Fatalf("page %d holds %d and goes on", pages, len(listing.Conversations))
+			}
+			after = listing.Next
+		}
+		if len(seen) != folders[0].Total {
+			t.Errorf("the pages hold %d conversations, and the inbox counts %d", len(seen), folders[0].Total)
+		}
+		if _, err := s.List(t.Context(), a.Name, "INBOX", "not a page", 7); err == nil {
+			t.Error("a page that ends nowhere was listed")
+		}
+
 		if _, err := s.Folders(t.Context(), "nobody"); err == nil {
 			t.Error("an account that isn't there has folders")
 		}

@@ -22,9 +22,11 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3) | MIT | Copyright (c) 2023 Nuno Cruces |
 | [github.com/ncruces/go-sqlite3-wasm/v6](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0 | Copyright (c) 2026 Nuno Cruces |
 | [github.com/ncruces/julianday](https://github.com/ncruces/julianday) | MIT | Copyright (c) 2022 Nuno Cruces |
+| [github.com/tdewolff/parse/v2](https://github.com/tdewolff/parse) | MIT | Copyright (c) 2015 Taco de Wolff |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
 | [github.com/zalando/go-keyring](https://github.com/zalando/go-keyring) | MIT | Copyright (c) 2016 Zalando SE |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | BSD-3-Clause | Copyright 2009 The Go Authors |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [lukechampine.com/adiantum](https://github.com/lukechampine/adiantum) | MIT | Copyright (c) 2019 Luke Champine |

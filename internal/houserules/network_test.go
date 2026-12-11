@@ -40,6 +40,13 @@ var networkTrees = map[string]string{
 	"github.com/wailsapp/wails/v3/pkg/updater": "Wails' updater makes requests of its own, and Inkling doesn't update itself",
 }
 
+// Packages inside those trees that can't reach the network: parsers, which import nothing
+// that could. Only these exact paths; what is under them is still judged by its tree.
+var parsersInTrees = []string{
+	"golang.org/x/net/html",      // the HTML parser, which internal/clean uses
+	"golang.org/x/net/html/atom", // the names of HTML's elements and attributes
+}
+
 // Packages that are harmless but for a name or two that open a connection.
 var backDoors = map[string][]string{
 	"net/textproto": {"Dial"}, // the rest is how the headers of mail are read and written
@@ -79,7 +86,7 @@ func reaches(filename string, source any) ([]string, error) {
 			complain(spec, "imports %s: %s", imported, why)
 		}
 		for tree, why := range networkTrees {
-			if imported == tree || strings.HasPrefix(imported, tree+"/") {
+			if (imported == tree || strings.HasPrefix(imported, tree+"/")) && !slices.Contains(parsersInTrees, imported) {
 				complain(spec, "imports %s: %s", imported, why)
 			}
 		}
@@ -220,14 +227,17 @@ func TestTheNetworkRuleFindsWhatItShould(t *testing.T) {
 		func open() { headers.Dial("tcp", "smtp.example:25") }`: 1,
 		`import . "net/textproto"
 		func open() { Dial("tcp", "smtp.example:25") }`: 1,
-		`import "net/http/httptest"`:                                         1,
-		`import "log/syslog"`:                                                1,
-		`import "github.com/coder/websocket"`:                                1,
-		`import "net/http/httputil"`:                                         1,
-		`import "net/http/cookiejar"`:                                        1,
-		`import "net/smtp"`:                                                  1,
-		`import "golang.org/x/net/http2"`:                                    1,
-		`import "golang.org/x/net/proxy"`:                                    1,
+		`import "net/http/httptest"`:             1,
+		`import "log/syslog"`:                    1,
+		`import "github.com/coder/websocket"`:    1,
+		`import "net/http/httputil"`:             1,
+		`import "net/http/cookiejar"`:            1,
+		`import "net/smtp"`:                      1,
+		`import "golang.org/x/net/http2"`:        1,
+		`import "golang.org/x/net/proxy"`:        1,
+		`import "golang.org/x/net/html/charset"`: 1,
+		`import "golang.org/x/net/html"
+		import "golang.org/x/net/html/atom"`: 0,
 		`import "github.com/wailsapp/wails/v3/pkg/updater"`:                  1,
 		`import "github.com/wailsapp/wails/v3/pkg/updater/providers/github"`: 1,
 	} {

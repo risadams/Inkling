@@ -8,8 +8,10 @@ require (
 	github.com/danieljoos/wincred v1.2.3
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/zalando/go-keyring v0.2.8
+	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.51.0
 )
 

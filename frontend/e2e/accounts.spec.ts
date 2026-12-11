@@ -219,8 +219,8 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
     'accounts.Open': () => {
       opened = true
       return [
-      { id: 'm1', from: { name: 'Writer 1', email: 'one@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, attachments: [], frame: frame(1), blocked: 0 },
-      { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3 },
+      { id: 'm1', from: { name: 'Writer 1', email: 'one@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: frame(1), blocked: 0 },
+      { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, starred: false, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3 },
     ]
     },
   })
@@ -266,7 +266,7 @@ test('a link clicked in a message opens only once the user agrees', async ({ pag
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.Inbox': () => [conversation(1)],
     'accounts.Open': () => [
-      { id: 'm1', from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+      { id: 'm1', from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
     ],
     'links.Open': () => ({}),
     'links.Forget': () => ({}),
@@ -298,6 +298,54 @@ test('a link clicked in a message opens only once the user agrees', async ({ pag
   // What Inkling doesn't open isn't offered.
   await click('javascript:alert(1)')
   await expect(ask).toHaveCount(0)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('archives, stars and deletes a conversation, and undoes it', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const where = new Map([
+    ['t1', true],
+    ['t2', true],
+  ])
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Inbox': () => [conversation(1), conversation(2)].filter((c) => where.get(c.ThreadID)),
+    'accounts.Open': (_name: unknown, thread: unknown) => [
+      { id: `m-${String(thread)}`, from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: `Subject of ${String(thread)}`, unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Act': (_name: unknown, thread: unknown, action: unknown) => {
+      if (action === 'archive' || action === 'trash') where.set(String(thread), false)
+      if (action === 'unarchive' || action === 'untrash') where.set(String(thread), true)
+      return {}
+    },
+  })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  const reading = page.getByRole('article')
+  const tools = reading.getByRole('toolbar', { name: 'Conversation' })
+
+  await list.getByRole('button', { name: /Subject 1/ }).click()
+  await tools.getByRole('button', { name: '☆ Star' }).click()
+  await expect(tools.getByRole('button', { name: '★ Starred' })).toHaveAttribute('aria-pressed', 'true')
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't1', 'star'])
+
+  await tools.getByRole('button', { name: 'Archive' }).click()
+  await expect(reading).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('Archived.')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't1', 'unarchive'])
+
+  await list.getByRole('button', { name: /Subject 2/ }).click()
+  await tools.getByRole('button', { name: 'Delete' }).click()
+  await expect(page.getByRole('status')).toContainText('Moved to the bin.')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'untrash'])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

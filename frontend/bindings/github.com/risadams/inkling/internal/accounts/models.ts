@@ -50,6 +50,7 @@ export interface Message {
     "received": string;
     "subject": string;
     "unread": boolean;
+    "starred": boolean;
     "attachments": store$0.Attachment[] | null;
 
     /**

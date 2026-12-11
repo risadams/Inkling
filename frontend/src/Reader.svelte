@@ -13,7 +13,30 @@
   import { LINK_EVENT } from './lib/messageFrame'
 
   // opened is called once the conversation is open: Go has marked it read.
-  let { account, threadID, close, opened }: { account: string; threadID: string; close: () => void; opened: () => void } = $props()
+  // acted is called once the user has archived, starred or binned the conversation.
+  let {
+    account,
+    threadID,
+    close,
+    opened,
+    acted,
+  }: { account: string; threadID: string; close: () => void; opened: () => void; acted: (action: string) => void } = $props()
+
+  let starred = $state(false)
+  let acting = $state(false)
+  async function act(action: string) {
+    acting = true
+    failed = ''
+    try {
+      await Accounts.Act(account, threadID, action)
+      if (action === 'star' || action === 'unstar') starred = action === 'star'
+      acted(action)
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      acting = false
+    }
+  }
 
   let messages = $state<Message[]>([])
   let failed = $state('')
@@ -34,6 +57,7 @@
         if (!current) return
         messages = list ?? []
         open = messages.at(-1)?.id ?? ''
+        starred = messages.some((m) => m.starred)
         loading = false
         opened()
       },
@@ -86,6 +110,13 @@
     <h2 id="reading-heading">{loading ? 'Opening…' : subject}</h2>
     <button class="link" onclick={close}>Close</button>
   </header>
+  {#if !loading && messages.length}
+    <div class="tools" role="toolbar" aria-label="Conversation">
+      <button disabled={acting} onclick={() => act('archive')}>Archive</button>
+      <button disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}>{starred ? '★ Starred' : '☆ Star'}</button>
+      <button disabled={acting} onclick={() => act('trash')}>Delete</button>
+    </div>
+  {/if}
   {#if failed}
     <p class="problem" role="alert">{failed}</p>
   {/if}
@@ -159,6 +190,11 @@
     margin: 0;
     font-size: 20px;
     font-weight: 500;
+  }
+  .tools {
+    display: flex;
+    gap: 8px;
+    padding: 0 16px 12px;
   }
   ol {
     flex: 1;

@@ -1,0 +1,48 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/accounts"
+	"github.com/risadams/inkling/internal/door"
+	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/signin"
+)
+
+// dataFolder is where Inkling keeps the list of accounts and their databases: the user's
+// configuration folder, under the app's identifier. Only the user may open it.
+func dataFolder() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	folder := filepath.Join(base, about.Identifier)
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return "", fmt.Errorf("the data folder can't be made: %w", err)
+	}
+	return folder, nil
+}
+
+// newAccounts makes the accounts service: sign-in through the user's browser and the door,
+// secrets in the keychain, databases in the data folder.
+func newAccounts(folder string, way *door.Door, open func(string) error) *accounts.Service {
+	return accounts.New(accounts.Options{
+		Folder: folder,
+		Keys:   keychain.System(),
+		HTTP:   way.Client(),
+		Listen: func() (signin.Answer, error) { return way.Loopback() },
+		Open:   open,
+	})
+}
+
+// startAccounts resumes every account's sync. A launch whose accounts can't be read still
+// opens, and says why on the page.
+func startAccounts(service *accounts.Service) {
+	if err := accounts.Start(context.Background(), service); err != nil {
+		fmt.Fprintln(os.Stderr, "inkling:", err)
+	}
+}

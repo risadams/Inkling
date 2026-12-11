@@ -76,8 +76,9 @@ export const test = base.extend<Fixtures>({
   ],
 
   open: async ({ page }, use) => {
-    await use(async (answers = { 'about.Version': '0.0.0-test' }) => {
-      const backend = await stubBackend(page, answers)
+    await use(async (answers = {}) => {
+      // A fresh install unless the test says otherwise: no Google client, no accounts.
+      const backend = await stubBackend(page, { 'about.Version': '0.0.0-test', 'accounts.State': { client: '', accounts: [] }, ...answers })
       await page.goto('/')
       await backend.handOver()
       return backend

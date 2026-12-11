@@ -1,18 +1,96 @@
 <script lang="ts">
   import { Service as About } from '../bindings/github.com/risadams/inkling/internal/about'
+  import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import type { State } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import ClientSetup from './ClientSetup.svelte'
+  import Mailbox from './Mailbox.svelte'
+  import Mark from './lib/Mark.svelte'
+  import { busy, reason } from './lib/accounts'
 
   // Asked once, when the page starts. It proves the page and the Go backend are joined up.
   const version = About.Version()
+
+  let known = $state<State | null>(null)
+  let failed = $state('')
+  let editing = $state(false)
+
+  async function refresh() {
+    try {
+      known = await Accounts.State()
+      failed = ''
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+  void refresh()
+
+  const accounts = $derived(known?.accounts ?? [])
+
+  // While any account syncs, the page asks how it's going every two seconds.
+  $effect(() => {
+    if (!accounts.some(busy)) return
+    const timer = setInterval(() => void refresh(), 2000)
+    return () => clearInterval(timer)
+  })
 </script>
 
-<main>
-  <h1>Inkling</h1>
-  <p>Mail and calendar aren't built yet. This window is the app's skeleton: the shell, the page and the Go backend, joined up.</p>
-  {#await version}
-    <p>Asking the backend for its version…</p>
-  {:then value}
-    <p>Version {value}</p>
-  {:catch}
-    <p role="alert">The backend didn't answer.</p>
-  {/await}
-</main>
+<div class="app">
+  <header>
+    <Mark />
+    <span class="name">Inkling</span>
+    <span class="meta version">
+      {#await version}
+        Asking the backend for its version…
+      {:then value}
+        Version {value}
+      {:catch}
+        <span role="alert">The backend didn't answer.</span>
+      {/await}
+    </span>
+  </header>
+
+  {#if failed}
+    <p class="problem trouble" role="alert">The accounts can't be read: {failed}</p>
+  {:else if known === null}
+    <p class="trouble meta">Opening…</p>
+  {:else if !known.client || editing}
+    <ClientSetup
+      current={known.client}
+      saved={() => {
+        editing = false
+        void refresh()
+      }}
+    />
+  {:else}
+    <Mailbox {accounts} changed={() => void refresh()} editClient={() => (editing = true)} />
+  {/if}
+</div>
+
+<style>
+  .app {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    flex: none;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 14px;
+    background: var(--paper-warm);
+    border-bottom: 1px solid var(--edge);
+  }
+  .name {
+    font-size: 19px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .version {
+    margin-left: auto;
+  }
+  .trouble {
+    padding: 2rem;
+  }
+</style>

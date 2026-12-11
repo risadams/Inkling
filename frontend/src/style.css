@@ -1,17 +1,125 @@
-/* Plain on purpose. The look of the shell is its own track (docs/PLAN.md, Frontend), and
-   screens stay plain until it lands. The font is the system's: every asset ships inside the
-   app, and nothing is fetched (ADR 0008). */
+/* Inkling's look, from the brand canvas: paper and ink, with rose for the main action and teal
+   and plum for the first two accounts. The canvas sets type in Fraunces, Caveat and JetBrains
+   Mono. None is bundled yet, and nothing is fetched (ADR 0008), so each falls back to the
+   system's own until they ship inside the app. */
 :root {
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
+  --paper: #faf6ef;
+  --paper-warm: #f4ecdd;
+  --paper-deep: #ede3cf;
+  --edge: #d8c9ad;
+  --ink: #1a1614;
+  --ink-soft: #3a322c;
+  --ink-mute: #6b625a;
+  --rose: #cb0162;
+  --rose-deep: #8f0044;
+  --teal: #1a5b6e;
+  --plum: #6b3a6e;
+  --ochre: #c48a1e;
+  --rule: rgba(26, 22, 20, 0.1);
+  --serif: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-family: var(--serif);
+  font-size: 14px;
+  line-height: 1.4;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #1a1614;
+    --paper-warm: #231e1b;
+    --paper-deep: #2d2724;
+    --edge: #3f3631;
+    --ink: #f4ecdd;
+    --ink-soft: #d9cdb8;
+    --ink-mute: #a59a8c;
+    --rose: #e24a8a;
+    --rose-deep: #f07aa9;
+    --teal: #5ba3b8;
+    --plum: #b07ab3;
+    --rule: rgba(244, 236, 221, 0.1);
+  }
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
   margin: 0;
 }
 
-main {
-  max-width: 40rem;
-  padding: 2rem;
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rose);
+  outline-offset: 2px;
+}
+
+/* Small capitals in mono: section names and counts. */
+.meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* The main action: rose ink. */
+.primary {
+  height: 36px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--rose);
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.primary:hover {
+  background: var(--rose-deep);
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Everything else: drawn in ink. */
+.quiet {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  box-shadow: inset 0 0 0 1.25px var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.quiet:hover {
+  background: var(--rule);
+}
+
+.problem {
+  color: var(--rose);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }

@@ -14,7 +14,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/accounts"
 	"github.com/risadams/inkling/internal/bridge"
+	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/shell"
 )
@@ -49,12 +51,22 @@ func main() {
 		}
 	})
 
+	// Inkling's one way out to the network (ADR 0008), and where it keeps its data.
+	way := door.New()
+	folder, err := dataFolder()
+	if err != nil {
+		log.Fatal(err)
+	}
+	// The browser is opened once the app exists: sign-in can't begin before the page asks.
+	accountService := newAccounts(folder, way, func(address string) error { return app.Browser.OpenURL(address) })
+
 	app = application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
 		Services: []application.Service{
 			application.NewService(&about.Service{}),
 			application.NewService(&notificationsLifecycle{notices}),
+			application.NewService(accountService),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
@@ -116,7 +128,10 @@ func main() {
 	addTestNotification(app, inkling, notices)
 	addTray(app, inkling)
 
-	if err := app.Run(); err != nil {
+	startAccounts(accountService)
+	err = app.Run()
+	accounts.Stop(accountService)
+	if err != nil {
 		log.Fatal(err)
 	}
 }

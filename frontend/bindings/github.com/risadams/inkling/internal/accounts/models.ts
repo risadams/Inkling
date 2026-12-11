@@ -4,6 +4,9 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as gmail$0 from "../gmail/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "../store/models.js";
 
 /**
  * Check is what Google lets an account's sign-in do beyond reading mail, tried for real
@@ -30,6 +33,35 @@ export interface Check {
      * Left names a label that was made and couldn't be deleted, for the user to delete.
      */
     "left"?: string;
+}
+
+/**
+ * Message is one message of an open conversation, as the page shows it.
+ */
+export interface Message {
+    "id": string;
+    "from": store$0.Address;
+    "to": store$0.Address[] | null;
+    "cc": store$0.Address[] | null;
+
+    /**
+     * RFC 3339
+     */
+    "received": string;
+    "subject": string;
+    "unread": boolean;
+    "attachments": store$0.Attachment[] | null;
+
+    /**
+     * Frame is the address its body is shown from (ADR 0006), or "" when it has no body:
+     * Gmail couldn't give one.
+     */
+    "frame": string;
+
+    /**
+     * Blocked is how many remote images were removed from it (ADR 0007).
+     */
+    "blocked": number;
 }
 
 /**

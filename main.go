@@ -58,7 +58,7 @@ func main() {
 		log.Fatal(err)
 	}
 	// The browser is opened once the app exists: sign-in can't begin before the page asks.
-	accountService := newAccounts(folder, way, func(address string) error { return app.Browser.OpenURL(address) })
+	accountService := newAccounts(folder, way, frames, func(address string) error { return app.Browser.OpenURL(address) })
 
 	app = application.New(application.Options{
 		Name:        about.Name,

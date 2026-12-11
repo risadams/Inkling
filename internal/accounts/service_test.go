@@ -148,6 +148,7 @@ type rig struct {
 	google *google
 	folder string
 	keys   *keychain.Memory
+	frames Framer
 }
 
 func newRig(t *testing.T) *rig {
@@ -170,7 +171,8 @@ func (r *rig) service(t *testing.T) *Service {
 			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
 			return nil
 		},
-		Now: func() time.Time { return accounttest.Now },
+		Now:    func() time.Time { return accounttest.Now },
+		Frames: r.frames,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

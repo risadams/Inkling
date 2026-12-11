@@ -8,6 +8,7 @@ export {
 
 export type {
     Check,
+    Message,
     Quota,
     State,
     Status

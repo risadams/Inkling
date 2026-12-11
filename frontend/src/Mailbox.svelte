@@ -183,7 +183,7 @@
               <li>
                 <button class="folder" class:open={f.id === folder} aria-current={f.id === folder ? 'true' : undefined} title={f.name} style:padding-left="{8 + depth(f) * 12}px" onclick={() => showFolder(f.id)}
                   ><span class="name">{f.system ? f.name : f.name.split('/').at(-1)}</span
-                  >{#if f.unread}<span class="mono unread-count"><span class="visually-hidden">{', unread: '}</span>{count(f.unread)}</span>{/if}</button
+                  >{#if f.unread}<span class="mono unread-count"><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
                 >
               </li>
             {/each}

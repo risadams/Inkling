@@ -122,6 +122,11 @@ CREATE TABLE inline (
 	`
 ALTER TABLE messages ADD COLUMN reply_to TEXT NOT NULL DEFAULT '[]';
 `,
+	// 5: a message's attachments are recorded with its body, as a header in metadata form
+	// doesn't list them. Bodies kept before this step are fetched again when opened.
+	`
+UPDATE bodies SET parts_known = 0;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

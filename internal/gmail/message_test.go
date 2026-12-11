@@ -75,7 +75,8 @@ func TestTheFirstTextAndHTMLAreTheBodyAndAttachedTextIsnt(t *testing.T) {
 		leaf("text/plain; charset=utf-8", "attachment; filename=notes.txt", []byte("an attached file")),
 		leaf("text/html", "attachment", []byte("<p>attached, with no name</p>")),
 	}}}
-	if got, want := m.body(), (store.Body{ID: "m", Text: "the text", HTML: "<p>the page</p>"}); !reflect.DeepEqual(got, want) {
+	files := []store.Attachment{{Type: "text/plain", Size: 16}, {Type: "text/html", Size: 29}}
+	if got, want := m.body(), (store.Body{ID: "m", Text: "the text", HTML: "<p>the page</p>", Attachments: files}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	// An attached file that comes first is still not the body.

@@ -51,9 +51,13 @@ type Body struct {
 	// Inline is the images attached to it that its HTML shows, by Content-ID. Bodies the
 	// store gives back leave it empty: Inline reads them.
 	Inline []Inline
-	// PartsKnown says, of a body the store gives back, whether Inline was recorded with it.
-	// Bodies kept before Inkling recorded them say false.
+	// PartsKnown says, of a body the store gives back, whether Inline and the message's
+	// attachments were recorded with it. Bodies kept before Inkling recorded them say false.
 	PartsKnown bool
+	// Attachments is the files the message brings, as the whole message shows them: a header
+	// in metadata form doesn't. Keeping a body with them sets the message's; nil leaves them.
+	// Bodies the store gives back leave it nil: the header has them.
+	Attachments []Attachment
 }
 
 // Inline is an image attached to a message and shown in its body.
@@ -137,6 +141,15 @@ func (s *Store) PutBodies(ctx context.Context, bodies []Body) error {
 			}
 			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML); err != nil {
 				return err
+			}
+			if b.Attachments != nil {
+				files, err := json.Marshal(b.Attachments)
+				if err != nil {
+					return err
+				}
+				if _, err := w.attachments.ExecContext(ctx, string(files), message); err != nil {
+					return err
+				}
 			}
 			for _, in := range b.Inline {
 				if _, err := w.inline.ExecContext(ctx, message, in.CID, in.Type, in.Attachment, in.Data); err != nil {
@@ -225,9 +238,9 @@ func (s *Store) inTx(ctx context.Context, do func(*sql.Tx) error) error {
 
 // writer holds the statements a batch of writes repeats.
 type writer struct {
-	thread, message, find, threadOf, clearLabels, label, body, inline *sql.Stmt
-	unindex, indexRow, reindex                                        *sql.Stmt
-	newest, unlist, list, empty, uncount, count                       *sql.Stmt
+	thread, message, find, attachments, threadOf, clearLabels, label, body, inline *sql.Stmt
+	unindex, indexRow, reindex                                                     *sql.Stmt
+	newest, unlist, list, empty, uncount, count                                    *sql.Stmt
 }
 
 func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
@@ -247,6 +260,7 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 				list_id = excluded.list_id, attachments = excluded.attachments, reply_to = excluded.reply_to
 			RETURNING message`},
 		{&w.find, `SELECT message FROM messages WHERE id = ?`},
+		{&w.attachments, `UPDATE messages SET attachments = ? WHERE message = ?`},
 		{&w.threadOf, `SELECT thread FROM messages WHERE id = ?`},
 		{&w.clearLabels, `DELETE FROM message_labels WHERE message = ?`},
 		{&w.label, `INSERT OR IGNORE INTO message_labels (label, message) VALUES (?, ?)`},
@@ -288,7 +302,7 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 }
 
 func (w *writer) close() {
-	for _, s := range []*sql.Stmt{w.thread, w.message, w.find, w.threadOf, w.clearLabels, w.label, w.body,
+	for _, s := range []*sql.Stmt{w.thread, w.message, w.find, w.attachments, w.threadOf, w.clearLabels, w.label, w.body,
 		w.unindex, w.indexRow, w.reindex, w.newest, w.unlist, w.list, w.empty, w.uncount, w.count} {
 		if s != nil {
 			_ = s.Close()

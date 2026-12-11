@@ -687,6 +687,16 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 				return status, header, body, true
 			}
 		}
+		if n, ok := g.byID[id]; ok && !g.isGone(id) {
+			m := g.account.Message(n)
+			for i := range m.Attachments {
+				if aid == fmt.Sprintf("%s-%d", id, i) {
+					data := FileOf(m, i)
+					status, header, body = success(map[string]any{"size": len(data), "data": base64.URLEncoding.EncodeToString(data)})
+					return status, header, body, true
+				}
+			}
+		}
 		status, header, body = refusal(http.StatusNotFound)
 		return status, header, body, true
 	case req.Method == http.MethodPost && path == "messages/send":
@@ -793,4 +803,12 @@ func (g *Gmail) ReplyTo(id, header string) {
 		g.replyTo = map[string]string{}
 	}
 	g.replyTo[id] = header
+}
+
+// FileOf gives what the stand-in says a message's attachment n holds: as many bytes as its
+// size, made from its name.
+func FileOf(m accounttest.Message, n int) []byte {
+	a := m.Attachments[n]
+	seed := []byte(m.ID + "/" + a.Name + "\n")
+	return bytes.Repeat(seed, a.Size/len(seed)+1)[:a.Size]
 }

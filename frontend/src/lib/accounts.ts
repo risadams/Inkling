@@ -93,3 +93,11 @@ export function reason(error: unknown): string {
 export function looksLikeClientID(id: string): boolean {
   return /^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(id.trim())
 }
+
+// fileSize says how big a file is, as people read it: 512 bytes, 12 KB, 3.4 MB.
+export function fileSize(bytes: number): string {
+  if (bytes < 1000) return `${bytes} ${bytes === 1 ? 'byte' : 'bytes'}`
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1000)} KB`
+  const mb = bytes / 1_000_000
+  return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
+}

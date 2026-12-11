@@ -277,3 +277,48 @@ func (p *Provider) DraftOf(ctx context.Context, messageID string) (string, error
 		page = answer.NextPageToken
 	}
 }
+
+// maxFile is the largest attachment Inkling saves: more than Gmail lets a message bring.
+const maxFile = 50 << 20
+
+// File gives the attachment at position n among a message's attachments, in the order its
+// header lists them, with its name as the message gives it. Gmail's IDs for attachments
+// change from one fetch to the next, so the message is fetched again (60 units), then the
+// file (5 units) unless the message holds it.
+func (p *Provider) File(ctx context.Context, messageID string, n int) (store.Attachment, []byte, error) {
+	var m message
+	if err := p.get(ctx, costFull, "/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"?format=full", &m); err != nil {
+		return store.Attachment{}, nil, err
+	}
+	var found *part
+	seen := 0
+	m.Payload.walk(func(q *part) {
+		if q.attachment() {
+			if seen == n {
+				found = q
+			}
+			seen++
+		}
+	})
+	if found == nil {
+		return store.Attachment{}, nil, fmt.Errorf("gmail: the message has %d attachments, not %d", seen, n+1)
+	}
+	a := store.Attachment{Name: decode(found.Filename), Type: found.MimeType, Size: found.Body.Size}
+	if found.Body.AttachmentID == "" {
+		data, err := unbase64(found.Body.Data)
+		return a, data, err
+	}
+	var answer struct {
+		Size int    `json:"size"`
+		Data string `json:"data"`
+	}
+	path := "/gmail/v1/users/me/messages/" + url.PathEscape(messageID) + "/attachments/" + url.PathEscape(found.Body.AttachmentID)
+	if err := p.get(ctx, costAttachment, path, &answer); err != nil {
+		return a, nil, err
+	}
+	if answer.Size > maxFile || len(answer.Data) > maxFile*4/3+4 {
+		return a, nil, fmt.Errorf("gmail: the attachment is %d bytes, more than Inkling saves", answer.Size)
+	}
+	data, err := unbase64(answer.Data)
+	return a, data, err
+}

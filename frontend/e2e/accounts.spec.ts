@@ -561,3 +561,40 @@ test('saves what is written as a draft, keeps it on Close, deletes it on Discard
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('saves an attachment where Go is told, and says where', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  let answer = 'C:\\Users\\someone\\Downloads\\plan.pdf'
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      {
+        id: 'm1', from: { name: 'Ann', email: 'ann@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(),
+        subject: 'Plans', unread: false, starred: false, draft: false, frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0,
+        attachments: [
+          { name: 'notes.txt', type: 'text/plain', size: 512 },
+          { name: 'plan.pdf', type: 'application/pdf', size: 3_400_000 },
+        ],
+      },
+    ],
+    'accounts.SaveAttachment': () => answer,
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const files = page.getByRole('list', { name: 'Attachments' })
+  await expect(files.getByRole('button')).toHaveText([/notes\.txt\s+512 bytes/, /plan\.pdf\s+3\.4 MB/])
+
+  await files.getByRole('button', { name: /plan\.pdf/ }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Saved to' })).toHaveText(`Saved to ${answer}`)
+  expect(backend.calls).toContainEqual(['accounts.SaveAttachment', 'a0123456789', 't1', 'm1', 1])
+
+  // The user decides not to save: nothing is said.
+  answer = ''
+  await files.getByRole('button', { name: /notes\.txt/ }).click()
+  await expect.poll(() => backend.calls.filter(([m]) => m === 'accounts.SaveAttachment').length).toBe(2)
+  await expect(page.getByRole('status').filter({ hasText: 'Saved to' })).toHaveCount(0)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

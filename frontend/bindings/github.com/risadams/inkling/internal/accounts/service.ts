@@ -125,6 +125,16 @@ export function Reply(name: string, threadID: string, messageID: string, all: bo
 }
 
 /**
+ * SaveAttachment saves a message's attachment n (in the order Open lists them) where the user
+ * chooses, which they are asked first. It gives where it was saved, or "" when the user
+ * decided not to. The file is fetched from Gmail (65 units) and written only once it has all
+ * arrived; nothing is opened.
+ */
+export function SaveAttachment(name: string, threadID: string, messageID: string, n: number): $CancellablePromise<string> {
+    return $Call.ByID(1045801051, name, threadID, messageID, n);
+}
+
+/**
  * SaveClient keeps the OAuth client the user made, for sign-ins from now on. The secret
  * goes to the keychain.
  */

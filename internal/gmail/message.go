@@ -104,9 +104,12 @@ func (m *message) header() store.Header {
 }
 
 func (m *message) body() store.Body {
-	b := store.Body{ID: m.ID}
+	b := store.Body{ID: m.ID, Attachments: []store.Attachment{}}
 	var text, page bool
 	m.Payload.walk(func(p *part) {
+		if p.attachment() {
+			b.Attachments = append(b.Attachments, store.Attachment{Name: decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
+		}
 		// An image with a Content-ID is one the HTML may show, by cid:, whether or not it is
 		// also listed as an attachment.
 		if cid := strings.Trim(strings.TrimSpace(p.header("Content-ID")), "<>"); cid != "" && strings.HasPrefix(strings.ToLower(p.MimeType), "image/") {

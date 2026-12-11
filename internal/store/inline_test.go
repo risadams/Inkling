@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/risadams/inkling/internal/keychain"
@@ -74,5 +75,64 @@ func TestABodyFromVersionTwoSaysItsPartsArentKnown(t *testing.T) {
 	}
 	if bodies[0].PartsKnown || bodies[0].HTML != "<p>old</p>" {
 		t.Errorf("an old body reads %+v", bodies[0])
+	}
+}
+
+// A body fetched whole brings its message's attachments, which a header in metadata form
+// doesn't list; one that doesn't say leaves them as they were.
+func TestAttachmentsComeWithTheBody(t *testing.T) {
+	ctx := context.Background()
+	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
+	if err := s.PutHeaders(ctx, []Header{{ID: "m", ThreadID: "t"}}); err != nil {
+		t.Fatal(err)
+	}
+	files := []Attachment{{Name: "plan.pdf", Type: "application/pdf", Size: 2000}}
+	if err := s.PutBodies(ctx, []Body{{ID: "m", Text: "see attached", Attachments: files}}); err != nil {
+		t.Fatal(err)
+	}
+	attached := func() []Attachment {
+		headers, _, err := s.Conversation(ctx, "t")
+		if err != nil || len(headers) != 1 {
+			t.Fatalf("%+v, %v", headers, err)
+		}
+		return headers[0].Attachments
+	}
+	if got := attached(); !slices.Equal(got, files) {
+		t.Errorf("attachments %+v", got)
+	}
+	if err := s.PutBodies(ctx, []Body{{ID: "m", Text: "again"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := attached(); !slices.Equal(got, files) {
+		t.Errorf("after a body that doesn't say: %+v", got)
+	}
+}
+
+// Bodies kept before attachments were recorded with them are fetched again when opened.
+func TestABodyFromVersionFourSaysItsPartsArentKnown(t *testing.T) {
+	ctx := context.Background()
+	folder, keys := t.TempDir(), keychain.NewMemory()
+	s := openFor(t, folder, "1", keys, Adiantum)
+	if err := s.PutHeaders(ctx, []Header{{ID: "m", ThreadID: "t"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutBodies(ctx, []Body{{ID: "m", HTML: "<p>kept</p>"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`PRAGMA user_version = 4`); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s = openFor(t, folder, "1", keys, Adiantum)
+	_, bodies, err := s.Conversation(ctx, "t")
+	if err != nil || len(bodies) != 1 || bodies[0] == nil || bodies[0].PartsKnown {
+		t.Errorf("%+v, %v", bodies, err)
+	}
+	// Once kept again, they are known.
+	if err := s.PutBodies(ctx, []Body{{ID: "m", HTML: "<p>kept</p>", Attachments: []Attachment{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, bodies, _ := s.Conversation(ctx, "t"); !bodies[0].PartsKnown {
+		t.Error("still not known")
 	}
 }

@@ -146,9 +146,10 @@
     changed()
     // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
     // or the bin, it has left the folder shown.
-    if (action === 'unread' || action === 'notspam' || action === 'untrash') reading = ''
+    // Only the conversation acted on is closed: the user may have gone on to another.
+    if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash')) reading = ''
     if (action !== 'archive' && action !== 'trash') return
-    reading = ''
+    if (reading === thread) reading = ''
     clearTimeout(doneTimer)
     done = {
       text: action === 'archive' ? 'Archived.' : 'Moved to the bin.',
@@ -451,7 +452,7 @@
     <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
-    }} acted={(action) => acted(selected.name, reading, action)} reply={(d) => (composing = d)} />
+    }} acted={(action, thread) => acted(selected.name, thread, action)} reply={(d) => (composing = d)} />
   {/if}
 </div>
 

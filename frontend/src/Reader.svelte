@@ -33,7 +33,7 @@
     labels?: Folder[]
     close: () => void
     opened: () => void
-    acted: (action: string) => void
+    acted: (action: string, thread: string) => void
     reply: (draft: Draft) => void
   } = $props()
 
@@ -91,7 +91,7 @@
     try {
       await Accounts.Label(account, threadID, id, on)
       labelled = on ? [...labelled, id] : labelled.filter((l) => l !== id)
-      acted('label')
+      acted('label', threadID)
     } catch (error) {
       failed = reason(error)
       box.checked = !on
@@ -116,6 +116,8 @@
         void act('trash')
         break
       case 's':
+        // Whether it is starred is known once it has loaded.
+        if (loading) return
         void act(starred ? 'unstar' : 'star')
         break
       case 'U':
@@ -142,12 +144,14 @@
   let starred = $state(false)
   let acting = $state(false)
   async function act(action: string) {
+    // The conversation acted on: another may be open by the time Gmail answers.
+    const thread = threadID
     acting = true
     failed = ''
     try {
-      await Accounts.Act(account, threadID, action)
+      await Accounts.Act(account, thread, action)
       if (action === 'star' || action === 'unstar') starred = action === 'star'
-      acted(action)
+      acted(action, thread)
     } catch (error) {
       failed = reason(error)
     } finally {

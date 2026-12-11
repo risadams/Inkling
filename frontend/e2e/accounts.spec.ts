@@ -798,6 +798,7 @@ test('works from the keyboard', async ({ page, open, errors, outside }) => {
   await page.keyboard.press('k')
   await expect(current).toContainText('Subject 1')
   await page.keyboard.press('j')
+  await expect(page.getByRole('article')).toContainText('Subject of t2')
 
   await page.keyboard.press('s')
   await expect(page.getByRole('article').getByRole('button', { name: '★ Starred' })).toBeVisible()
@@ -821,11 +822,13 @@ test('works from the keyboard', async ({ page, open, errors, outside }) => {
   await expect(compose.getByLabel('Message')).toHaveValue('jkes#')
   expect(backend.calls.filter((c) => c[0] === 'accounts.Act')).toHaveLength(3)
   await compose.getByRole('button', { name: 'Discard' }).click()
+  await expect(compose).toHaveCount(0)
 
   // c writes a new message; / goes to search; ? lists the shortcuts.
   await page.keyboard.press('c')
   await expect(page.getByRole('article', { name: 'New message' })).toBeVisible()
   await page.getByRole('article', { name: 'New message' }).getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('article', { name: 'New message' })).toHaveCount(0)
   await page.keyboard.press('/')
   await expect(page.getByRole('searchbox', { name: 'Search mail' })).toBeFocused()
   await page.getByRole('searchbox', { name: 'Search mail' }).blur()

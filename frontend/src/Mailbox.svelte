@@ -104,6 +104,8 @@
   function acted(account: string, thread: string, action: string) {
     void loadInbox(account)
     changed()
+    // Marked unread, it stays so: closed, as reading it would mark it read again.
+    if (action === 'unread') reading = ''
     if (action !== 'archive' && action !== 'trash') return
     reading = ''
     clearTimeout(doneTimer)

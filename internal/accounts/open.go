@@ -166,7 +166,7 @@ func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, thre
 }
 
 // Act does what the user asked to a conversation: "archive" or "unarchive", "star" or
-// "unstar", "trash" or "untrash". The page shows it done at once; Gmail is told after (10
+// "unstar", "trash" or "untrash", or "unread". The page shows it done at once; Gmail is told after (10
 // units, or 20 to take one out of the bin), and if it can't be, it is put back.
 func (s *Service) Act(ctx context.Context, name, threadID, action string) error {
 	s.mu.Lock()
@@ -192,6 +192,8 @@ func (s *Service) Act(ctx context.Context, name, threadID, action string) error 
 		return s.relabel(ctx, y, db, threadID, starred, nil, "the star is off again, as Gmail couldn't star the conversation", modify(starred, nil))
 	case "unstar":
 		return s.relabel(ctx, y, db, threadID, nil, starred, "the star is back, as Gmail couldn't take it off", modify(nil, starred))
+	case "unread":
+		return s.relabel(ctx, y, db, threadID, []string{"UNREAD"}, nil, "the conversation is read again, as Gmail couldn't mark it unread", modify([]string{"UNREAD"}, nil))
 	case "trash":
 		return s.relabel(ctx, y, db, threadID, []string{"TRASH"}, inbox, "the conversation is back in the inbox, as Gmail couldn't move it to the bin",
 			func(ctx context.Context, p *gmail.Provider) error { return p.TrashThread(ctx, threadID) })

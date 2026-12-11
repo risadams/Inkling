@@ -65,6 +65,31 @@ func TestActingOnAConversation(t *testing.T) {
 			}
 		}
 
+		// Read by opening it, then marked unread: here at once, and in Gmail.
+		unread := func() bool {
+			list, err := s.Inbox(t.Context(), a.Name, 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(list, func(c store.Conversation) bool { return c.ThreadID == thread })
+			return i >= 0 && list[i].Unread
+		}
+		if _, err := s.Open(t.Context(), a.Name, thread); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if unread() || gmailHas("UNREAD") {
+			t.Fatal("still unread once opened")
+		}
+		act("unread")
+		if !unread() {
+			t.Error("not unread here at once")
+		}
+		time.Sleep(time.Second)
+		if !gmailHas("UNREAD") {
+			t.Error("not unread in Gmail")
+		}
+
 		act("star")
 		if _, starred := here(); !starred {
 			t.Error("not starred here at once")

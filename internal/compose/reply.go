@@ -9,18 +9,20 @@ import (
 
 // Reply starts a reply to a message: to whoever wrote it, or, with all, to everyone it went
 // to as well, leaving out the user's own addresses (mine). A reply to a message the user sent
-// goes to whom it went to. The subject gains "Re: ", the original is quoted, and the reply
-// joins the conversation (In-Reply-To, References and the thread).
-//
-// The store keeps no Reply-To, so a reply goes to the From address.
+// goes to whom it went to, and one to a message that asks for replies elsewhere (Reply-To)
+// goes there. The subject gains "Re: ", the original is quoted, and the reply joins the
+// conversation (In-Reply-To, References and the thread).
 func Reply(original store.Header, text string, mine []string, all bool) Draft {
 	own := func(a store.Address) bool {
 		return slices.ContainsFunc(mine, func(m string) bool { return strings.EqualFold(m, a.Email) })
 	}
 	d := Draft{Subject: subject(original.Subject), ThreadID: original.ThreadID}
-	if own(original.From) {
+	switch {
+	case own(original.From):
 		d.To = slices.Clone(original.To)
-	} else {
+	case len(original.ReplyTo) > 0:
+		d.To = slices.Clone(original.ReplyTo)
+	default:
 		d.To = []store.Address{original.From}
 	}
 	if all {

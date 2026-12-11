@@ -32,6 +32,7 @@ type Header struct {
 	Received    time.Time
 	From        Address
 	To, Cc      []Address
+	ReplyTo     []Address // where the sender asks for replies to go; none when nil
 	Subject     string
 	Snippet     string
 	Size        int // Gmail's estimate of the whole message, in bytes
@@ -237,13 +238,13 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 	}{
 		{&w.thread, `INSERT INTO threads (id) VALUES (?) ON CONFLICT (id) DO UPDATE SET id = id RETURNING thread`},
 		{&w.message, `INSERT INTO messages (id, thread, received, from_name, from_email, recipients, subject, snippet, size,
-				message_id, in_reply_to, refs, list_id, attachments)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				message_id, in_reply_to, refs, list_id, attachments, reply_to)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET thread = excluded.thread, received = excluded.received,
 				from_name = excluded.from_name, from_email = excluded.from_email, recipients = excluded.recipients,
 				subject = excluded.subject, snippet = excluded.snippet, size = excluded.size,
 				message_id = excluded.message_id, in_reply_to = excluded.in_reply_to, refs = excluded.refs,
-				list_id = excluded.list_id, attachments = excluded.attachments
+				list_id = excluded.list_id, attachments = excluded.attachments, reply_to = excluded.reply_to
 			RETURNING message`},
 		{&w.find, `SELECT message FROM messages WHERE id = ?`},
 		{&w.threadOf, `SELECT thread FROM messages WHERE id = ?`},
@@ -327,9 +328,13 @@ func (w *writer) put(ctx context.Context, h Header, touched map[int64]bool) erro
 	if err != nil {
 		return err
 	}
+	replyTo, err := json.Marshal(nonNil(h.ReplyTo))
+	if err != nil {
+		return err
+	}
 	var message int64
 	err = w.message.QueryRowContext(ctx, h.ID, thread, h.Received.UnixMilli(), h.From.Name, h.From.Email, string(recipients),
-		h.Subject, h.Snippet, h.Size, h.MessageID, h.InReplyTo, string(refs), h.ListID, string(attachments)).Scan(&message)
+		h.Subject, h.Snippet, h.Size, h.MessageID, h.InReplyTo, string(refs), h.ListID, string(attachments), string(replyTo)).Scan(&message)
 	if err != nil {
 		return err
 	}

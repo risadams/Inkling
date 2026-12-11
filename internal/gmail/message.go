@@ -87,6 +87,7 @@ func (m *message) header() store.Header {
 		ListID:     strings.TrimSpace(m.Payload.header("List-Id")),
 		To:         addressList(m.Payload.header("To")),
 		Cc:         addressList(m.Payload.header("Cc")),
+		ReplyTo:    addressList(m.Payload.header("Reply-To")),
 	}
 	if from := addressList(m.Payload.header("From")); len(from) > 0 {
 		h.From = from[0]

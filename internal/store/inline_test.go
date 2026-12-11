@@ -63,7 +63,7 @@ func TestABodyFromVersionTwoSaysItsPartsArentKnown(t *testing.T) {
 	if err := s.PutBodies(ctx, []Body{{ID: "m", HTML: "<p>old</p>"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; PRAGMA user_version = 2`); err != nil {
+	if _, err := s.DB().Exec(`ALTER TABLE messages DROP COLUMN reply_to; DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; PRAGMA user_version = 2`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

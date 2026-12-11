@@ -55,7 +55,7 @@ const (
 )
 
 // The headers Inkling keeps of a message.
-var metadataHeaders = []string{"From", "To", "Cc", "Subject", "Message-ID", "In-Reply-To", "References", "List-Id"}
+var metadataHeaders = []string{"From", "To", "Cc", "Subject", "Message-ID", "In-Reply-To", "References", "List-Id", "Reply-To"}
 
 // Client sends a request. A client that internal/door made is one.
 type Client interface {

@@ -71,7 +71,8 @@ func main() {
 		},
 		func() ([]string, error) {
 			return app.Dialog.OpenFile().SetTitle("Attach files").CanChooseFiles(true).PromptForMultipleSelection()
-		})
+		},
+		notices)
 
 	app = application.New(application.Options{
 		Name:        about.Name,

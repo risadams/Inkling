@@ -159,6 +159,24 @@ jobs:
       # Inkling is built from makes a request of its own (ADR 0008). door_production.go does
       # it, and that file and its test are only compiled with the tag a release is built
       # with. -trimpath is how wails3 build compiles, so the two share most of what they compile.
+      # Each system's real keychain: the Credential Manager, the login keychain, and on Linux
+      # the Secret Service, which a runner only has once GNOME Keyring is started and unlocked.
+      # The test skips itself without INKLING_TEST_KEYCHAIN, so this checks that it ran.
+      - name: The system's keychain keeps secrets
+        shell: bash
+        env:
+          INKLING_TEST_KEYCHAIN: "1"
+        run: |
+          run='go test -count=1 -v -run TestTheSystemsKeychainKeepsSecrets ./internal/keychain/'
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            sudo apt-get install -y gnome-keyring
+            run="printf 'runner' | gnome-keyring-daemon --unlock --components=secrets > /dev/null && $run"
+            dbus-run-session -- sh -c "$run" | tee keychain.log
+          else
+            sh -c "$run" | tee keychain.log
+          fi
+          grep -q -- '--- PASS: TestTheSystemsKeychainKeepsSecrets' keychain.log
+          rm keychain.log
       - name: A release build shuts Go's own client
         run: go test -trimpath -tags production -run TestAReleaseBuildShutsGosOwnClient .
       # Lint findings are the same on every OS, so one run is enough.

@@ -53,7 +53,7 @@ First the maintainer, then a small circle, then open source under Apache-2.0. Un
 - **Sync.** A first pass fills the cache window, newest first. After that Inkling asks Gmail for its change history every 15 seconds and each calendar for its changes every 2 minutes, while it runs. Both intervals are settings.
 - **Quota.** One rate limiter owns each account's quota and always keeps part of it free, so opening a message never waits behind background sync.
 - **Actions don't wait.** Archive, label, star and send apply on screen at once, then queue until Google confirms.
-- **Store.** One encrypted SQLite file for each account, with a full-text index. Sign-in tokens, OAuth client secrets and the database key live in the OS keychain.
+- **Store.** One encrypted SQLite file for each account, with a full-text index. Sign-in tokens, OAuth client secrets and the database key live in the OS keychain. `internal/store` opens the files and `internal/keychain` reaches the keychain.
 - **Network.** One HTTP client with a list of allowed hosts. A test fails if anything else is contacted. `internal/door` is that client and holds the list, and a test in `internal/houserules` fails if any other package could reach the network.
 
 ### Frontend

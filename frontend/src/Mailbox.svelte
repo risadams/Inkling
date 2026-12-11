@@ -8,6 +8,7 @@
   import { untrack } from 'svelte'
   import Reader from './Reader.svelte'
   import Compose from './Compose.svelte'
+  import Calendar from './Calendar.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
@@ -104,6 +105,12 @@
       return
     }
     if (composing) return
+    if (calendarOpen) {
+      if (key !== '?') return
+      helping = true
+      e.preventDefault()
+      return
+    }
     const at = inbox.findIndex((c) => c.ThreadID === (reading || lastRead))
     switch (key) {
       case 'j':
@@ -248,7 +255,11 @@
     }
   }
 
+  // Whether the calendar is shown, in place of the list of mail.
+  let calendarOpen = $state(false)
+
   function showFolder(id: string) {
+    calendarOpen = false
     folder = id
     reading = ''
     clearSearch()
@@ -312,13 +323,19 @@
           <ul class="folders" aria-label="Folders">
             {#each folders as f (f.id)}
               <li>
-                <button class="folder" class:open={f.id === folder} aria-current={f.id === folder ? 'true' : undefined} title={f.name} style:padding-left="{8 + depth(f) * 12}px" onclick={() => showFolder(f.id)}
+                <button class="folder" class:open={!calendarOpen && f.id === folder} aria-current={!calendarOpen && f.id === folder ? 'true' : undefined} title={f.name} style:padding-left="{8 + depth(f) * 12}px" onclick={() => showFolder(f.id)}
                   ><span class="name">{f.system ? f.name : f.name.split('/').at(-1)}</span
                   >{#if f.unread}<span class="mono unread-count"><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
                 >
               </li>
             {/each}
           </ul>
+        {/if}
+        {#if account.name === selected?.name}
+          <button class="folder" class:open={calendarOpen} aria-current={calendarOpen ? 'true' : undefined} onclick={() => {
+              calendarOpen = true
+              reading = ''
+            }}><span class="name">Calendar</span></button>
         {/if}
         {#if busy(account)}
           <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
@@ -388,6 +405,9 @@
     </div>
   </nav>
 
+  {#if selected && calendarOpen}
+    {#key selected.name}<Calendar account={selected.name} />{/key}
+  {:else}
   <section aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
     <header>
       <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
@@ -444,11 +464,12 @@
       {/if}
     {/if}
   </section>
+  {/if}
   {#if selected && composing}
     {#key composing}
       <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
     {/key}
-  {:else if selected && reading}
+  {:else if selected && reading && !calendarOpen}
     <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()

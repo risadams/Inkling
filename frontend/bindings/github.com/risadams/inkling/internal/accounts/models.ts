@@ -3,10 +3,28 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as calendar$0 from "../calendar/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as gmail$0 from "../gmail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+
+/**
+ * Agenda is what an account's calendars hold between two times.
+ */
+export interface Agenda {
+    /**
+     * the main calendar first
+     */
+    "calendars": calendar$0.Calendar[] | null;
+
+    /**
+     * from the calendars the user shows, by when they start
+     */
+    "events": calendar$0.Event[] | null;
+}
 
 /**
  * Check is what Google lets an account's sign-in do beyond reading mail, tried for real

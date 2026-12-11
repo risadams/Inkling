@@ -842,3 +842,96 @@ test('works from the keyboard', async ({ page, open, errors, outside }) => {
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('shows the week of the calendar', async ({ page, open, errors, outside }) => {
+  // The week as the page works it out: from Monday, at midnight here.
+  const now = new Date()
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
+  const at = (day: number, hour: number, minute = 0) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day, hour, minute).toISOString()
+  const date = (day: number) => {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  const me = { name: '', email: 'user@example.com', self: true }
+  const event = (id: string, calendarId: string, summary: string, start: string, end: string, more: object = {}) => ({
+    id, calendarId, summary, start, end, allDay: start.length === 10, location: '', notes: '', status: 'confirmed', repeats: false, meeting: '', organiser: me, guests: [], response: '', ...more,
+  })
+  let refuse = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Folders': () => [{ id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 }],
+    'accounts.Agenda': (_name: unknown, from: unknown) => {
+      if (refuse) throw new Error('Google said no')
+      if (from !== monday.toISOString()) return { calendars: [], events: [] }
+      return {
+        calendars: [
+          { id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' },
+          { id: 'holidays@group.v.calendar.example', name: 'Holidays', colour: '#9a9cff', primary: false, access: 'reader', shown: true, timeZone: 'Europe/London' },
+          { id: 'old@group.calendar.example', name: 'Not shown', colour: '#ac725e', primary: false, access: 'owner', shown: false, timeZone: 'Europe/London' },
+        ],
+        events: [
+          event('h1', 'holidays@group.v.calendar.example', 'Founders Day', date(2), date(3)),
+          event('s1', 'user@example.com', 'Stand-up', at(2, 9), at(2, 9, 15), {
+            repeats: true, location: 'Room 4', meeting: 'https://meet.example/abc',
+            notes: '<b>Bring</b> notes<br>and coffee<script>window.ran = 1</script>',
+            guests: [{ ...me, response: 'accepted', optional: false }, { name: 'Sam Field', email: 'sam@example.com', self: false, response: 'accepted', optional: false }],
+            organiser: { name: 'Sam Field', email: 'sam@example.com', self: false }, response: 'accepted',
+          }),
+          event('r1', 'user@example.com', 'Review', at(3, 14), at(3, 15), { response: 'declined' }),
+          event('n1', 'user@example.com', 'Planning', at(4, 10), at(4, 11), { response: 'needsAction' }),
+        ],
+      }
+    },
+  })
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  const calendar = page.getByRole('region', { name: /\d{4}/ })
+  await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(7)
+  const agendas = () => backend.calls.filter((c) => c[0] === 'accounts.Agenda')
+  expect(agendas()[0]).toEqual(['accounts.Agenda', 'a0123456789', monday.toISOString(), new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString()])
+
+  // The days, each with what happens on it; the calendars the user doesn't show aren't listed.
+  const day = (n: number) => calendar.getByRole('listitem', { name: new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n)), exact: true })
+  await expect(day(0)).toContainText('Nothing')
+  await expect(day(2).locator('summary')).toHaveText([/All day\s*Founders Day/, /Stand-up/])
+  await expect(day(3)).toContainText('Review')
+  await expect(day(3).locator('.declined')).toHaveCount(1)
+  await expect(day(4)).toContainText('Not answered')
+  await expect(calendar.getByRole('list', { name: 'Calendars' }).getByRole('checkbox')).toHaveCount(2)
+
+  // An event's details: its notes as text, nothing of their HTML run or made.
+  await day(2).getByText('Stand-up').click()
+  const details = day(2).locator('details[open]')
+  await expect(details).toContainText('Room 4')
+  await expect(details).toContainText('https://meet.example/abc')
+  await expect(details).toContainText('Sam Field')
+  await expect(details).toContainText('You, Sam Field')
+  await expect(details.locator('.notes')).toHaveText(/Bring notes\nand coffee/)
+  await expect(details.locator('b, script')).toHaveCount(0)
+  expect(await page.evaluate(() => (window as unknown as { ran?: number }).ran)).toBeUndefined()
+
+  // A calendar hidden here.
+  await calendar.getByRole('checkbox', { name: 'Holidays' }).uncheck()
+  await expect(day(2)).not.toContainText('Founders Day')
+  await calendar.getByRole('checkbox', { name: 'Holidays' }).check()
+  await expect(day(2)).toContainText('Founders Day')
+
+  // Other weeks, and back.
+  await calendar.getByRole('button', { name: 'Next week' }).click()
+  await expect.poll(() => agendas().length).toBe(2)
+  expect(agendas()[1][2]).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString())
+  await expect(calendar.getByText('Stand-up')).toHaveCount(0)
+  await calendar.getByRole('button', { name: 'Today' }).click()
+  await expect(calendar.getByText('Stand-up')).toBeVisible()
+
+  // Google refusing.
+  refuse = true
+  await calendar.getByRole('button', { name: 'Previous week' }).click()
+  await expect(calendar.getByRole('alert')).toContainText('Google said no')
+
+  // Back to the mail.
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /Inbox/ }).click()
+  await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(1)
+  expect(outside).toEqual([])
+  expect(errors.filter((e) => !e.includes('Google said no'))).toEqual([])
+})

@@ -1,0 +1,307 @@
+// Package calendar reads an account's calendars through the Google Calendar API.
+//
+// Google expands repeating events itself (singleEvents), so each time a repeating event
+// happens comes back as an event of its own, and nothing here needs to know repeat rules.
+package calendar
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// API is where the Calendar API is.
+const API = "https://www.googleapis.com/calendar/v3"
+
+// The most of anything one answer holds, and the most Inkling reads of one.
+const (
+	pageSize  = 2500
+	maxAnswer = 16 << 20
+	maxPages  = 20 // 50,000 events in one calendar's window is more than any real one has
+)
+
+// How long to wait when Google says to slow down, and how often to ask again.
+const (
+	firstBackoff = time.Second
+	tries        = 4
+)
+
+// Client sends a request. A client that internal/door made is one.
+type Client interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+// Provider is one account's calendars.
+type Provider struct {
+	client Client
+}
+
+// New makes the provider for one account. The client must be one that internal/door made,
+// signed in as the account.
+func New(client Client) *Provider {
+	return &Provider{client: client}
+}
+
+// Calendar is one of the account's calendars.
+type Calendar struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`     // the user's own name for it, if they gave one, else its owner's
+	Colour   string `json:"colour"`   // as #rrggbb
+	Primary  bool   `json:"primary"`  // the account's main calendar
+	Access   string `json:"access"`   // owner, writer, reader or freeBusyReader
+	Shown    bool   `json:"shown"`    // whether the user shows it in Google Calendar
+	TimeZone string `json:"timeZone"` // by its name in the time zone database
+}
+
+// Person is someone an event names.
+type Person struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+	Self  bool   `json:"self"` // the account itself
+}
+
+// Guest is someone invited to an event, and what they answered.
+type Guest struct {
+	Person
+	Response string `json:"response"` // accepted, declined, tentative or needsAction
+	Optional bool   `json:"optional"`
+}
+
+// Event is one time something happens in a calendar.
+type Event struct {
+	ID         string `json:"id"`
+	CalendarID string `json:"calendarId"`
+	Summary    string `json:"summary"`
+	Location   string `json:"location"`
+	Notes      string `json:"notes"` // Google's description: plain text, or simple HTML
+	// Start and End are RFC 3339 times, or for an event of whole days dates (2006-01-02), End
+	// then being the day after the last.
+	Start     string  `json:"start"`
+	End       string  `json:"end"`
+	AllDay    bool    `json:"allDay"`
+	Status    string  `json:"status"`    // confirmed or tentative
+	Repeats   bool    `json:"repeats"`   // one time of a repeating event
+	Meeting   string  `json:"meeting"`   // the link to its video call, if it has one
+	Organiser Person  `json:"organiser"` // whose event it is
+	Guests    []Guest `json:"guests"`    // everyone invited, the account among them; none when nobody is
+	Response  string  `json:"response"`  // what the account answered, if it is invited
+}
+
+// Error is what Google answered when it refused a request.
+type Error struct {
+	Status  int
+	Reason  string // Google's reason, such as "notFound" or "rateLimitExceeded"
+	Message string
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("calendar: %d %s: %s", e.Status, e.Reason, e.Message)
+}
+
+// Calendars lists the account's calendars, its main calendar first.
+func (p *Provider) Calendars(ctx context.Context) ([]Calendar, error) {
+	var all []Calendar
+	page := ""
+	for range maxPages {
+		q := url.Values{"maxResults": {"250"}}
+		if page != "" {
+			q.Set("pageToken", page)
+		}
+		var answer struct {
+			Items []struct {
+				ID              string `json:"id"`
+				Summary         string `json:"summary"`
+				SummaryOverride string `json:"summaryOverride"`
+				BackgroundColor string `json:"backgroundColor"`
+				Primary         bool   `json:"primary"`
+				AccessRole      string `json:"accessRole"`
+				Selected        bool   `json:"selected"`
+				Hidden          bool   `json:"hidden"`
+				TimeZone        string `json:"timeZone"`
+			} `json:"items"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := p.get(ctx, "/users/me/calendarList?"+q.Encode(), &answer); err != nil {
+			return nil, err
+		}
+		for _, c := range answer.Items {
+			if c.Hidden {
+				continue
+			}
+			all = append(all, Calendar{
+				ID: c.ID, Name: cmp.Or(c.SummaryOverride, c.Summary), Colour: c.BackgroundColor, Primary: c.Primary,
+				Access: c.AccessRole, Shown: c.Selected, TimeZone: c.TimeZone,
+			})
+		}
+		if page = answer.NextPageToken; page == "" {
+			break
+		}
+	}
+	slices.SortStableFunc(all, func(a, b Calendar) int {
+		switch {
+		case a.Primary == b.Primary:
+			return 0
+		case a.Primary:
+			return -1
+		}
+		return 1
+	})
+	return all, nil
+}
+
+// event is an event as the API gives it.
+type event struct {
+	ID          string `json:"id"`
+	Status      string `json:"status"`
+	Summary     string `json:"summary"`
+	Description string `json:"description"`
+	Location    string `json:"location"`
+	Start       when   `json:"start"`
+	End         when   `json:"end"`
+	Recurring   string `json:"recurringEventId"`
+	HangoutLink string `json:"hangoutLink"`
+	Organizer   person `json:"organizer"`
+	Attendees   []struct {
+		person
+		ResponseStatus string `json:"responseStatus"`
+		Optional       bool   `json:"optional"`
+	} `json:"attendees"`
+}
+
+type when struct {
+	Date     string `json:"date"`
+	DateTime string `json:"dateTime"`
+}
+
+type person struct {
+	Email       string `json:"email"`
+	DisplayName string `json:"displayName"`
+	Self        bool   `json:"self"`
+}
+
+// Events lists what happens in a calendar between from and to: every event that ends after
+// from and starts before to, by when they start.
+func (p *Provider) Events(ctx context.Context, calendarID string, from, to time.Time) ([]Event, error) {
+	var all []Event
+	page := ""
+	for range maxPages {
+		q := url.Values{
+			"singleEvents": {"true"},
+			"orderBy":      {"startTime"},
+			"timeMin":      {from.UTC().Format(time.RFC3339)},
+			"timeMax":      {to.UTC().Format(time.RFC3339)},
+			"maxResults":   {strconv.Itoa(pageSize)},
+		}
+		if page != "" {
+			q.Set("pageToken", page)
+		}
+		var answer struct {
+			Items         []event `json:"items"`
+			NextPageToken string  `json:"nextPageToken"`
+		}
+		if err := p.get(ctx, "/calendars/"+url.PathEscape(calendarID)+"/events?"+q.Encode(), &answer); err != nil {
+			return nil, err
+		}
+		for _, e := range answer.Items {
+			if e.Status == "cancelled" {
+				continue
+			}
+			all = append(all, e.read(calendarID))
+		}
+		if page = answer.NextPageToken; page == "" {
+			break
+		}
+	}
+	return all, nil
+}
+
+func (e event) read(calendarID string) Event {
+	out := Event{
+		ID: e.ID, CalendarID: calendarID, Summary: e.Summary, Location: e.Location, Notes: e.Description,
+		Status: e.Status, Repeats: e.Recurring != "", Meeting: e.HangoutLink,
+		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
+	}
+	if e.Start.DateTime == "" {
+		out.AllDay, out.Start, out.End = true, e.Start.Date, e.End.Date
+	} else {
+		out.Start, out.End = e.Start.DateTime, e.End.DateTime
+	}
+	for _, a := range e.Attendees {
+		g := Guest{Person{Name: a.DisplayName, Email: a.Email, Self: a.Self}, a.ResponseStatus, a.Optional}
+		out.Guests = append(out.Guests, g)
+		if a.Self {
+			out.Response = a.ResponseStatus
+		}
+	}
+	return out
+}
+
+// get asks for path, and reads the answer into into. When Google says to slow down, it waits
+// and asks again, a few times.
+func (p *Provider) get(ctx context.Context, path string, into any) error {
+	backoff := firstBackoff
+	for try := 1; ; try++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, API+path, nil)
+		if err != nil {
+			return err
+		}
+		r, err := p.client.Do(req)
+		if err != nil {
+			return err
+		}
+		err = func() error {
+			defer func() { _ = r.Body.Close() }()
+			if r.StatusCode/100 == 2 {
+				return json.NewDecoder(io.LimitReader(r.Body, maxAnswer)).Decode(into)
+			}
+			return refusal(r.StatusCode, r.Body)
+		}()
+		if !slowDown(err) || try == tries {
+			return err
+		}
+		select {
+		case <-time.After(backoff):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		backoff *= 2
+	}
+}
+
+// slowDown says whether err is Google saying to make fewer requests.
+func slowDown(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	return e.Status == http.StatusTooManyRequests ||
+		e.Status == http.StatusForbidden && (e.Reason == "rateLimitExceeded" || e.Reason == "userRateLimitExceeded")
+}
+
+// refusal reads Google's account of why it refused a request.
+func refusal(status int, body io.Reader) error {
+	var answer struct {
+		Error struct {
+			Message string `json:"message"`
+			Errors  []struct {
+				Reason string `json:"reason"`
+			} `json:"errors"`
+			Status string `json:"status"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(io.LimitReader(body, 1<<20)).Decode(&answer)
+	e := &Error{Status: status, Message: strings.TrimSpace(answer.Error.Message), Reason: answer.Error.Status}
+	if len(answer.Error.Errors) > 0 {
+		e.Reason = answer.Error.Errors[0].Reason
+	}
+	return e
+}

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
+	"github.com/risadams/inkling/internal/calendartest"
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/gmailtest"
@@ -39,6 +40,7 @@ var oauth = credentials.Client{ID: "1234-test.apps.googleusercontent.com", Secre
 type google struct {
 	mu       sync.Mutex
 	gmail    *gmailtest.Gmail
+	calendar *calendartest.Calendar
 	email    string
 	grant    []string // what the user grants; everything asked for when nil
 	issued   int
@@ -51,8 +53,9 @@ type google struct {
 }
 
 func newGoogle() *google {
+	account := accounttest.New(1, accounttest.Small)
 	return &google{
-		gmail: gmailtest.New(accounttest.New(1, accounttest.Small)),
+		gmail: gmailtest.New(account), calendar: calendartest.New(account),
 		email: "user@example.com", access: map[string]bool{}, refresh: map[string]bool{},
 	}
 }
@@ -62,7 +65,7 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 	latency := g.latency
 	g.mu.Unlock()
 	time.Sleep(latency)
-	if req.URL.Host == "gmail.googleapis.com" {
+	if req.URL.Host == gmailtest.Host || req.URL.Host == calendartest.Host {
 		g.mu.Lock()
 		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 		g.tokens = append(g.tokens, token)
@@ -73,6 +76,9 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 		g.mu.Unlock()
 		if !ok {
 			return answer(http.StatusUnauthorized, map[string]any{"error": map[string]any{"code": 401, "message": "Invalid Credentials"}}), nil
+		}
+		if req.URL.Host == calendartest.Host {
+			return g.calendar.Do(req)
 		}
 		return g.gmail.Do(req)
 	}

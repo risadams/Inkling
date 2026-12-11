@@ -1,0 +1,285 @@
+// Package calendartest is a stand-in for the Google Calendar API, for tests. It serves a
+// generated account's calendars (internal/accounttest) the way Google serves a real one's: the
+// same addresses and the same JSON, with repeating events expanded into each time they happen,
+// as Google does when asked for single events.
+//
+// It answers inside the program, so no test opens a connection: only
+// internal/door does that (ADR 0008).
+package calendartest
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	_ "time/tzdata" // the calendars' time zones, wherever the tests run
+
+	"github.com/risadams/inkling/internal/accounttest"
+)
+
+// Host is the only host it answers for.
+const Host = "www.googleapis.com"
+
+const base = "/calendar/v3"
+
+// Calendar is one account's Calendar API.
+type Calendar struct {
+	account *accounttest.Account
+
+	mu       sync.Mutex
+	requests []string
+	refuse   []int           // the statuses to answer the next requests with
+	unshown  map[string]bool // calendars the user doesn't show, by ID
+}
+
+// New serves account's calendars.
+func New(account *accounttest.Account) *Calendar {
+	return &Calendar{account: account}
+}
+
+// Unshow makes a calendar one the user doesn't show in Google Calendar.
+func (c *Calendar) Unshow(id string) {
+	c.mu.Lock()
+	if c.unshown == nil {
+		c.unshown = map[string]bool{}
+	}
+	c.unshown[id] = true
+	c.mu.Unlock()
+}
+
+// Requests lists the paths asked for, with their queries, in order.
+func (c *Calendar) Requests() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.requests)
+}
+
+// Refuse makes the next requests fail, one with each status given, in order.
+func (c *Calendar) Refuse(statuses ...int) {
+	c.mu.Lock()
+	c.refuse = append(c.refuse, statuses...)
+	c.mu.Unlock()
+}
+
+// Do answers a request as Google would.
+func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
+	if req.URL.Host != Host || !strings.HasPrefix(req.URL.Path, base+"/") {
+		return nil, fmt.Errorf("calendartest: no such address %s", req.URL)
+	}
+	c.mu.Lock()
+	c.requests = append(c.requests, strings.TrimPrefix(req.URL.EscapedPath(), base)+"?"+req.URL.RawQuery)
+	var refused int
+	if len(c.refuse) > 0 {
+		refused, c.refuse = c.refuse[0], c.refuse[1:]
+	}
+	c.mu.Unlock()
+	if refused != 0 {
+		reason := "backendError"
+		if refused == http.StatusForbidden || refused == http.StatusTooManyRequests {
+			reason = "rateLimitExceeded"
+		}
+		return problem(refused, reason, "refused, as the test asked"), nil
+	}
+	if req.Method != http.MethodGet {
+		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading is served"), nil
+	}
+	parts := strings.Split(strings.TrimPrefix(req.URL.EscapedPath(), base+"/"), "/")
+	q := req.URL.Query()
+	switch {
+	case len(parts) == 3 && parts[0] == "users" && parts[1] == "me" && parts[2] == "calendarList":
+		return c.calendarList(q), nil
+	case len(parts) == 3 && parts[0] == "calendars" && parts[2] == "events":
+		id, err := url.PathUnescape(parts[1])
+		if err != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad calendar ID"), nil
+		}
+		return c.events(id, q), nil
+	}
+	return problem(http.StatusNotFound, "notFound", "Not Found"), nil
+}
+
+// palette is Google's colours for calendars, by their number.
+var palette = [...]string{"", "#ac725e", "#d06b64", "#f83a22", "#fa573c", "#ff7537", "#ffad46", "#42d692", "#16a765",
+	"#7bd148", "#b3dc6c", "#fbe983", "#fad165", "#92e1c0", "#9fe1e7", "#9fc6e7", "#4986e7", "#9a9cff", "#b99aff",
+	"#c2c2c2", "#cabdbf", "#cca6ac", "#f691b2", "#cd74e6", "#a47ae2"}
+
+func (c *Calendar) calendarList(q url.Values) *http.Response {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	from, size := page(q, 250)
+	cals := c.account.Calendars
+	var items []map[string]any
+	for i := from; i < len(cals) && i < from+size; i++ {
+		cal := cals[i]
+		colour := ""
+		if n, err := strconv.Atoi(cal.Colour); err == nil && n > 0 && n < len(palette) {
+			colour = palette[n]
+		}
+		item := map[string]any{
+			"kind": "calendar#calendarListEntry", "id": cal.ID, "summary": cal.Name, "timeZone": cal.TimeZone,
+			"colorId": cal.Colour, "backgroundColor": colour, "foregroundColor": "#000000",
+			"accessRole": cal.Access, "selected": !c.unshown[cal.ID],
+		}
+		if cal.Primary {
+			item["primary"] = true
+		}
+		items = append(items, item)
+	}
+	out := map[string]any{"kind": "calendar#calendarList", "items": items}
+	if from+size < len(cals) {
+		out["nextPageToken"] = strconv.Itoa(from + size)
+	}
+	return answer(out)
+}
+
+func (c *Calendar) events(id string, q url.Values) *http.Response {
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == id })
+	if i < 0 {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	cal := c.account.Calendars[i]
+	if q.Get("singleEvents") != "true" {
+		return problem(http.StatusBadRequest, "badRequest", "calendartest serves only single events")
+	}
+	if q.Get("orderBy") != "startTime" {
+		return problem(http.StatusBadRequest, "badRequest", "calendartest orders only by startTime")
+	}
+	after, err1 := time.Parse(time.RFC3339, q.Get("timeMin"))
+	before, err2 := time.Parse(time.RFC3339, q.Get("timeMax"))
+	if err1 != nil || err2 != nil || !after.Before(before) {
+		return problem(http.StatusBadRequest, "badRequest", "timeMin and timeMax are needed, the one before the other")
+	}
+	loc, err := time.LoadLocation(cal.TimeZone)
+	if err != nil {
+		return problem(http.StatusInternalServerError, "backendError", "no such time zone: "+cal.TimeZone)
+	}
+	var all []instance
+	for _, e := range cal.Events {
+		if e.Status == "cancelled" {
+			continue
+		}
+		for _, s := range Starts(e, loc, before) {
+			in := c.instance(e, s, loc)
+			if in.end.After(after) && in.start.Before(before) {
+				all = append(all, in)
+			}
+		}
+	}
+	slices.SortStableFunc(all, func(a, b instance) int {
+		if c := a.start.Compare(b.start); c != 0 {
+			return c
+		}
+		return strings.Compare(a.json["id"].(string), b.json["id"].(string))
+	})
+	from, size := page(q, 2500)
+	items := []map[string]any{}
+	for i := from; i < len(all) && i < from+size; i++ {
+		items = append(items, all[i].json)
+	}
+	out := map[string]any{"kind": "calendar#events", "summary": cal.Name, "timeZone": cal.TimeZone, "items": items}
+	if from+size < len(all) {
+		out["nextPageToken"] = strconv.Itoa(from + size)
+	}
+	return answer(out)
+}
+
+// instance is one time an event happens, as Google gives it.
+type instance struct {
+	start, end time.Time
+	json       map[string]any
+}
+
+func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Location) instance {
+	repeats := len(e.Recurrence) > 0
+	j := map[string]any{
+		"kind": "calendar#event", "id": e.ID, "status": e.Status, "summary": e.Summary,
+		"organizer": c.person(e.Organiser),
+	}
+	if e.Description != "" {
+		j["description"] = e.Description
+	}
+	if e.Location != "" {
+		j["location"] = e.Location
+	}
+	if e.Meeting != "" {
+		j["hangoutLink"] = e.Meeting
+	}
+	var in instance
+	if e.AllDay {
+		days := int(e.End.Sub(e.Start).Hours()/24 + 0.5)
+		end := start.AddDate(0, 0, days)
+		j["start"] = map[string]any{"date": start.Format(time.DateOnly)}
+		j["end"] = map[string]any{"date": end.Format(time.DateOnly)}
+		y1, m1, d1 := start.Date()
+		y2, m2, d2 := end.Date()
+		in.start, in.end = time.Date(y1, m1, d1, 0, 0, 0, 0, loc), time.Date(y2, m2, d2, 0, 0, 0, 0, loc)
+		if repeats {
+			j["id"] = e.ID + "_" + start.Format("20060102")
+		}
+	} else {
+		end := start.Add(e.End.Sub(e.Start))
+		j["start"] = map[string]any{"dateTime": start.In(loc).Format(time.RFC3339), "timeZone": loc.String()}
+		j["end"] = map[string]any{"dateTime": end.In(loc).Format(time.RFC3339), "timeZone": loc.String()}
+		in.start, in.end = start, end
+		if repeats {
+			j["id"] = e.ID + "_" + start.UTC().Format("20060102T150405Z")
+		}
+	}
+	if repeats {
+		j["recurringEventId"] = e.ID
+	}
+	if len(e.Attendees) > 0 {
+		var guests []map[string]any
+		for _, a := range e.Attendees {
+			g := c.person(a.Address)
+			g["responseStatus"] = a.Response
+			if a.Optional {
+				g["optional"] = true
+			}
+			guests = append(guests, g)
+		}
+		j["attendees"] = guests
+	}
+	in.json = j
+	return in
+}
+
+func (c *Calendar) person(a accounttest.Address) map[string]any {
+	p := map[string]any{"email": a.Email}
+	if a.Name != "" {
+		p["displayName"] = a.Name
+	}
+	if strings.EqualFold(a.Email, c.account.Email) {
+		p["self"] = true
+	}
+	return p
+}
+
+// page reads where a page starts, and how much it holds, at most most.
+func page(q url.Values, most int) (from, size int) {
+	from, _ = strconv.Atoi(q.Get("pageToken"))
+	size, err := strconv.Atoi(q.Get("maxResults"))
+	if err != nil || size <= 0 || size > most {
+		size = most
+	}
+	return max(from, 0), size
+}
+
+func answer(v any) *http.Response {
+	body, _ := json.Marshal(v)
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}
+}
+
+func problem(status int, reason, message string) *http.Response {
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{
+		"code": status, "message": message, "errors": []map[string]any{{"reason": reason, "message": message}},
+	}})
+	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}
+}

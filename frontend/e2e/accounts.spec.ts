@@ -863,6 +863,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
     'accounts.Folders': () => [{ id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 }],
+    'accounts.Join': () => ({}),
     'accounts.Agenda': (_name: unknown, from: unknown) => {
       if (refuse) throw new Error('Google said no')
       if (from !== monday.toISOString()) return { calendars: [], events: [], read: '', problem: '' }
@@ -913,6 +914,8 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   const details = day(2).locator('details[open]')
   await expect(details).toContainText('Room 4')
   await expect(details).toContainText('https://meet.example/abc')
+  await details.getByRole('button', { name: 'Join video call' }).click()
+  await expect.poll(() => backend.calls.filter((c) => c[0] === 'accounts.Join')).toEqual([['accounts.Join', 'a0123456789', 'user@example.com', 's1']])
   await expect(details).toContainText('Sam Field')
   await expect(details).toContainText('You, Sam Field')
   await expect(details.locator('.notes')).toHaveText(/Bring notes\nand coffee/)

@@ -152,6 +152,8 @@ func (l *loopback) Wait(ctx context.Context) (url.Values, error) {
 
 type rig struct {
 	google *google
+	mu     sync.Mutex
+	opened []string // what was opened in the browser, other than to sign in
 	folder string
 	keys   *keychain.Memory
 	frames Framer
@@ -176,6 +178,12 @@ func (r *rig) service(t *testing.T) *Service {
 			page, err := url.Parse(address)
 			if err != nil {
 				return err
+			}
+			if page.Query().Get("state") == "" { // not signing in
+				r.mu.Lock()
+				r.opened = append(r.opened, address)
+				r.mu.Unlock()
+				return nil
 			}
 			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
 			return nil

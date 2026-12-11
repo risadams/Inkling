@@ -128,3 +128,16 @@ func (s *Store) CalendarsBetween(ctx context.Context, from, to time.Time, loc *t
 	calendar.Sort(k.Events, k.Calendars, loc)
 	return k, !from.Before(k.From) && !to.After(k.To), nil
 }
+
+// Event reads one kept event, by its calendar and ID. ok is false when it isn't kept.
+func (s *Store) Event(ctx context.Context, calendarID, id string) (e calendar.Event, ok bool, err error) {
+	var data string
+	err = s.db.QueryRowContext(ctx, `SELECT data FROM events WHERE calendar = ? AND id = ?`, calendarID, id).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return calendar.Event{}, false, nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(data), &e)
+	}
+	return e, err == nil, err
+}

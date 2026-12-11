@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"sync"
 	"time"
 
 	"github.com/risadams/inkling/internal/calendar"
+	"github.com/risadams/inkling/internal/links"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -148,4 +150,31 @@ func (s *Service) keepCalendars(ctx context.Context, db *store.Store, p *calenda
 		return err
 	}
 	return db.KeepCalendars(ctx, store.Calendars{Calendars: cals, Events: events, From: from, To: to, Read: now})
+}
+
+// Join opens an event's video call in the user's browser. The page names the event, not the
+// address: only the call Google gave a kept event is opened, and only over https.
+func (s *Service) Join(ctx context.Context, name, calendarID, eventID string) error {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return fmt.Errorf("there is no account %q", name)
+	}
+	db := y.database()
+	if db == nil {
+		return fmt.Errorf("the account %q isn't open yet", name)
+	}
+	e, ok, err := db.Event(ctx, calendarID, eventID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("that event isn't kept on this computer, so its call can't be opened from here")
+	}
+	u, err := url.Parse(e.Meeting)
+	if err != nil || u.Scheme != "https" || !links.Followable(e.Meeting) {
+		return errors.New("the event has no call that can be opened")
+	}
+	return s.o.Open(e.Meeting)
 }

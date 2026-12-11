@@ -99,6 +99,14 @@ export function Inbox(name: string, limit: number): $CancellablePromise<store$0.
 }
 
 /**
+ * Join opens an event's video call in the user's browser. The page names the event, not the
+ * address: only the call Google gave a kept event is opened, and only over https.
+ */
+export function Join(name: string, calendarID: string, eventID: string): $CancellablePromise<void> {
+    return $Call.ByID(1741762931, name, calendarID, eventID);
+}
+
+/**
  * Label puts one of the user's own labels on a conversation, or takes it off: at once here,
  * then in Gmail (10 units), and back if Gmail refuses.
  */

@@ -1,0 +1,71 @@
+package store
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/risadams/inkling/internal/calendar"
+	"github.com/risadams/inkling/internal/keychain"
+)
+
+func TestKeepingTheCalendars(t *testing.T) {
+	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
+	ctx := t.Context()
+	here := time.FixedZone("here", -8*3600) // well west of UTC, so whole days are read here
+	if _, held, err := s.CalendarsBetween(ctx, time.Now(), time.Now().Add(time.Hour), here); err != nil || held {
+		t.Fatalf("an empty store holds a window (%v)", err)
+	}
+	day := func(d int, h int) time.Time { return time.Date(2027, 1, d, h, 0, 0, 0, here) }
+	at := func(t time.Time) string { return t.Format(time.RFC3339) }
+	cals := []calendar.Calendar{{ID: "main", Name: "Mine", Primary: true, Shown: true}, {ID: "team", Name: "Team", Shown: true}}
+	k := Calendars{
+		Calendars: cals,
+		Events: []calendar.Event{
+			{ID: "late", CalendarID: "main", Summary: "Late", Start: at(day(5, 22)), End: at(day(6, 1))},
+			{ID: "holiday", CalendarID: "team", Summary: "Holiday", AllDay: true, Start: "2027-01-05", End: "2027-01-06"},
+			{ID: "both", CalendarID: "team", Summary: "Same time, team", Start: at(day(5, 9)), End: at(day(5, 10))},
+			{ID: "both", CalendarID: "main", Summary: "Same time, mine", Start: at(day(5, 9)), End: at(day(5, 10))},
+			{ID: "before", CalendarID: "main", Summary: "Before", Start: at(day(4, 9)), End: at(day(4, 10))},
+			{ID: "next", CalendarID: "main", Summary: "Next day", AllDay: true, Start: "2027-01-06", End: "2027-01-07"},
+		},
+		From: day(1, 0), To: day(31, 0), Read: time.Date(2027, 1, 5, 12, 0, 0, 0, time.UTC),
+	}
+	if err := s.KeepCalendars(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	got, held, err := s.CalendarsBetween(ctx, day(5, 0), day(6, 0), here)
+	if err != nil || !held {
+		t.Fatalf("held %v, %v", held, err)
+	}
+	var names []string
+	for _, e := range got.Events {
+		names = append(names, e.Summary)
+	}
+	// The 5th here: the holiday at midnight, the two at nine in the order of their calendars,
+	// and the one going on past midnight. Not the 4th's, nor the next day's, though the next
+	// day's starts before the 5th ends in UTC.
+	if want := "Holiday|Same time, mine|Same time, team|Late"; strings.Join(names, "|") != want {
+		t.Errorf("events %s, want %s", strings.Join(names, "|"), want)
+	}
+	if len(got.Calendars) != 2 || got.Calendars[0].ID != "main" || !got.Read.Equal(k.Read) || !got.From.Equal(k.From) || !got.To.Equal(k.To) {
+		t.Errorf("kept %+v", got)
+	}
+	// An evening of the holiday, here, is after it ends in UTC: it is still on.
+	if got, _, _ := s.CalendarsBetween(ctx, day(5, 20), day(5, 21), here); len(got.Events) != 1 || got.Events[0].ID != "holiday" {
+		t.Errorf("the holiday's evening: %+v", got.Events)
+	}
+	if _, held, _ := s.CalendarsBetween(ctx, day(30, 0), day(31, 1), here); held {
+		t.Error("a window past what is held is held")
+	}
+
+	// Kept again, it is all replaced: a calendar gone, and its events with it.
+	k.Calendars, k.Events = cals[:1], k.Events[:1]
+	if err := s.KeepCalendars(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = s.CalendarsBetween(ctx, day(1, 0), day(31, 0), here)
+	if len(got.Calendars) != 1 || len(got.Events) != 1 || got.Events[0].ID != "late" {
+		t.Errorf("kept again: %+v", got)
+	}
+}

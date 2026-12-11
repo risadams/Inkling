@@ -18,7 +18,10 @@ type authorized struct {
 	grant credentials.Grant
 	now   func() time.Time
 
-	mu    sync.Mutex
+	// turn is held by whoever reads or renews the token: a channel of one, not a mutex, as it
+	// is held across a request to Google, and someone waiting for it may give up.
+	once  sync.Once
+	turn  chan struct{}
 	token signin.Token
 }
 
@@ -27,8 +30,13 @@ const early = time.Minute
 
 // access returns a token that works, renewing it if it is about to run out or stale says so.
 func (a *authorized) access(ctx context.Context, stale string) (string, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	a.once.Do(func() { a.turn = make(chan struct{}, 1) })
+	select {
+	case a.turn <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-a.turn }()
 	if a.token.Access != "" && a.token.Access != stale && a.now().Add(early).Before(a.token.Expiry) {
 		return a.token.Access, nil
 	}

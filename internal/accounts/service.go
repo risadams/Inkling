@@ -41,6 +41,8 @@ type Options struct {
 	Now func() time.Time
 	// Retry is how long a sync that failed waits before it tries again. 30 seconds when zero.
 	Retry time.Duration
+	// CalendarEvery is how often an account's calendars are read again. 10 minutes when zero.
+	CalendarEvery time.Duration
 	// Frames shows message bodies (internal/frame). Required for Open.
 	Frames Framer
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
@@ -76,6 +78,9 @@ type Service struct {
 func New(o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if o.CalendarEvery == 0 {
+		o.CalendarEvery = 10 * time.Minute
 	}
 	if o.Retry == 0 {
 		o.Retry = 30 * time.Second
@@ -338,7 +343,7 @@ func (s *Service) startSync(a account, token signin.Token, signedIn time.Time) *
 		return nil
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), kick: make(chan struct{}, 1), stage: "starting", signedIn: signedIn}
+	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), kick: make(chan struct{}, 1), calendarKick: make(chan struct{}, 1), stage: "starting", signedIn: signedIn}
 	y.onInbox = func(after time.Duration) { s.recordInbox(a.Name, after) }
 	s.syncs[a.Name] = y
 	go s.run(ctx, a, token, y)
@@ -387,7 +392,16 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	y.opened(db)
 	limiter := quota.Gmail()
 	provider := gmail.New(client, limiter)
-	y.connected(limiter, provider, calendar.New(client))
+	calendars := calendar.New(client)
+	y.connected(limiter, provider, calendars)
+	// The calendars are kept alongside, from the start: they are small, and quick to read.
+	calendarCtx, stopCalendars := context.WithCancel(ctx)
+	var following sync.WaitGroup
+	following.Go(func() { s.followCalendars(calendarCtx, y, db, calendars) })
+	defer func() {
+		stopCalendars()
+		following.Wait()
+	}()
 	first := mailsync.First{
 		Provider: provider,
 		Store:    db,
@@ -459,9 +473,11 @@ func (s *Service) Refresh(name string) error {
 	if y == nil {
 		return fmt.Errorf("there is no account %q", name)
 	}
-	select {
-	case y.kick <- struct{}{}:
-	default: // one is asked for already
+	for _, kick := range []chan struct{}{y.kick, y.calendarKick} {
+		select {
+		case kick <- struct{}{}:
+		default: // one is asked for already
+		}
 	}
 	return nil
 }
@@ -475,6 +491,9 @@ type syncing struct {
 	signedIn time.Time // when this launch signed the account in; zero if it didn't
 	onInbox  func(after time.Duration)
 	kick     chan struct{} // the user asked for the account's changes
+
+	calendarKick    chan struct{} // the user asked for the calendars to be read again
+	calendarProblem string        // why the calendars couldn't be read last time, if they couldn't
 
 	mu          sync.Mutex
 	db          *store.Store

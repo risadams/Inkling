@@ -5,8 +5,12 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Address } from '../bindings/github.com/risadams/inkling/internal/store/models'
+  import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
+  import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
   import { reason, when } from './lib/accounts'
+  import { describe, type Link } from './lib/links'
+  import { LINK_EVENT } from './lib/messageFrame'
 
   let { account, threadID, close }: { account: string; threadID: string; close: () => void } = $props()
 
@@ -39,6 +43,30 @@
     }
   })
 
+  // A link clicked in a message: Go holds it, and opens it only once the user agrees here.
+  let link = $state<Link | null>(null)
+  let linkFailed = $state('')
+  $effect(() =>
+    Events.On(LINK_EVENT, (event: { data: unknown }) => {
+      linkFailed = ''
+      link = typeof event.data === 'string' ? describe(event.data) : null
+    }),
+  )
+  async function follow() {
+    if (!link) return
+    const address = link.address
+    link = null
+    try {
+      await Links.Open(address)
+    } catch (error) {
+      linkFailed = reason(error)
+    }
+  }
+  function stay() {
+    link = null
+    void Links.Forget()
+  }
+
   function person(a: Address): string {
     return a.name || a.email
   }
@@ -56,6 +84,24 @@
   {#if failed}
     <p class="problem" role="alert">{failed}</p>
   {/if}
+  {#if link}
+    <div class="ask" role="alertdialog" aria-labelledby="link-where" aria-describedby="link-address">
+      <p id="link-where">
+        {#if link.kind === 'mail'}
+          Write to <strong>{link.where}</strong>?
+        {:else}
+          Open <strong>{link.where}</strong> in your browser?{#if !link.secure}
+            <span class="warn">The connection isn't encrypted.</span>{/if}
+        {/if}
+      </p>
+      <p id="link-address" class="mono address">{link.address}</p>
+      <div class="buttons">
+        <button class="primary" onclick={follow}>{link.kind === 'mail' ? 'Write' : 'Open'}</button>
+        <button onclick={stay}>Cancel</button>
+      </div>
+    </div>
+  {/if}
+  {#if linkFailed}<p class="problem" role="alert">{linkFailed}</p>{/if}
   <ol aria-label="Messages">
     {#each messages as m (m.id)}
       <li class:open={open === m.id}>
@@ -155,6 +201,28 @@
     flex: 1;
     min-height: 0;
     background: #fff;
+  }
+  .ask {
+    margin: 0 16px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--edge);
+    border-left: 3px solid var(--ochre);
+    background: var(--paper-warm);
+  }
+  .ask p {
+    margin: 0 0 6px;
+  }
+  .address {
+    font-size: 12px;
+    color: var(--ink-soft);
+    word-break: break-all;
+  }
+  .warn {
+    color: var(--rose);
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
   }
   .empty,
   .problem {

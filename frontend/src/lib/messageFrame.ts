@@ -19,3 +19,6 @@ export const MESSAGE_FRAME = {
 export function isMessageAddress(address: string): boolean {
   return /^\/inkling\/frame\/[0-9a-f]{32}$/.test(address)
 }
+
+/** The event Go sends when a link in a message is clicked, with the link's address. */
+export const LINK_EVENT = 'inkling:link'

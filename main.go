@@ -18,6 +18,7 @@ import (
 	"github.com/risadams/inkling/internal/bridge"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/frame"
+	"github.com/risadams/inkling/internal/links"
 	"github.com/risadams/inkling/internal/shell"
 )
 
@@ -44,12 +45,17 @@ func main() {
 
 	// Messages are shown in frames that Go serves (ADR 0006). A click on a link in one reaches
 	// Go, never the page's own address bar, and the page is told which address was asked for.
+	// Go keeps the address and the page asks the user before it is opened (internal/links).
 	var app *application.App
-	frames := frame.New(func(address string) {
-		if app != nil {
-			app.Event.Emit(frame.LinkEvent, address)
-		}
-	})
+	clicked := links.New(
+		func(address string) error { return app.Browser.OpenURL(address) },
+		func(address string) {
+			if app != nil {
+				app.Event.Emit(frame.LinkEvent, address)
+			}
+		},
+	)
+	frames := frame.New(func(address string) { links.Clicked(clicked, address) })
 
 	// Inkling's one way out to the network (ADR 0008), and where it keeps its data.
 	way := door.New()
@@ -67,6 +73,7 @@ func main() {
 			application.NewService(&about.Service{}),
 			application.NewService(&notificationsLifecycle{notices}),
 			application.NewService(accountService),
+			application.NewService(clicked),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

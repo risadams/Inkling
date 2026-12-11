@@ -243,3 +243,47 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('a link clicked in a message opens only once the user agrees', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Inbox': () => [conversation(1)],
+    'accounts.Open': () => [
+      { id: 'm1', from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'links.Open': () => ({}),
+    'links.Forget': () => ({}),
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const reading = page.getByRole('article')
+  await expect(reading.locator('iframe')).toHaveCount(1)
+  // As Go does when a link in the frame is clicked (internal/links).
+  const click = (address: string) =>
+    page.evaluate((data) => (window as unknown as { _wails: { dispatchWailsEvent(e: object): void } })._wails.dispatchWailsEvent({ name: 'inkling:link', data }), address)
+
+  // A host written to pass for another shows as the browser will reach it.
+  await click('https://ex\u0430mple.com/sign-in')
+  const ask = reading.getByRole('alertdialog')
+  await expect(ask).toContainText('Open xn--exmple-4nf.com in your browser?')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(backend.calls.filter(([m]) => m === 'links.Open')).toEqual([])
+  expect(backend.calls).toContainEqual(['links.Forget'])
+
+  await click('http://example.com/plain')
+  await expect(ask).toContainText("The connection isn't encrypted.")
+  await click('mailto:someone@example.com')
+  await expect(ask).toContainText('Write to someone@example.com?')
+  await ask.getByRole('button', { name: 'Write' }).click()
+  await expect(ask).toHaveCount(0)
+  expect(backend.calls).toContainEqual(['links.Open', 'mailto:someone@example.com'])
+
+  // What Inkling doesn't open isn't offered.
+  await click('javascript:alert(1)')
+  await expect(ask).toHaveCount(0)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

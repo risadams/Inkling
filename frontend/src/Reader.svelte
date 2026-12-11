@@ -9,6 +9,7 @@
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
+  import { shortcut } from './lib/keys'
   import { fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
@@ -99,6 +100,45 @@
     }
   }
 
+  // The conversation's shortcuts, as Gmail has them. Replies are to its newest message.
+  function onKey(e: KeyboardEvent) {
+    const key = shortcut(e)
+    // Not while a dialog is open over everything, such as the shortcuts' own.
+    if (!key || acting || link || document.querySelector('[aria-modal="true"]')) return
+    const newest = messages.at(-1)?.id
+    switch (key) {
+      case 'e':
+        if (folder === 'SPAM' || folder === 'TRASH') return
+        void act('archive')
+        break
+      case '#':
+        if (folder === 'TRASH') return
+        void act('trash')
+        break
+      case 's':
+        void act(starred ? 'unstar' : 'star')
+        break
+      case 'U':
+        void act('unread')
+        break
+      case 'r':
+      case 'a':
+        if (!newest) return
+        void startReply(newest, key === 'a')
+        break
+      case 'f':
+        if (!newest) return
+        void startForward(newest)
+        break
+      case 'u':
+        close()
+        break
+      default:
+        return
+    }
+    e.preventDefault()
+  }
+
   let starred = $state(false)
   let acting = $state(false)
   async function act(action: string) {
@@ -183,6 +223,7 @@
   const subject = $derived(messages[0]?.subject || '(no subject)')
 </script>
 
+<svelte:window onkeydown={onKey} />
 <article aria-labelledby="reading-heading">
   <header>
     <h2 id="reading-heading">{loading ? 'Opening…' : subject}</h2>

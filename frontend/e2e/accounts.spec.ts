@@ -770,3 +770,72 @@ test('puts labels on a conversation and takes them off', async ({ page, open, er
   expect(outside).toEqual([])
   expect(errors.filter((e) => !e.includes('Gmail said no'))).toEqual([])
 })
+
+test('works from the keyboard', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1), conversation(2), conversation(3)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.Open': (_name: unknown, thread: unknown) => [
+      { id: `m-${String(thread)}`, from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: `Subject of ${String(thread)}`, unread: false, starred: false, draft: false, labels: [], attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Act': () => ({}),
+    'accounts.Reply': () => ({ from: { name: 'User', email: 'user@example.com' }, to: [{ name: '', email: 'x@example.com' }], cc: [], bcc: [], subject: 'Re: s', text: '', inReplyTo: '', references: [], threadId: 't2', draftId: '', files: [] }),
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.DiscardDraft': () => ({}),
+  })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  const current = list.locator('[aria-current="true"]')
+
+  await page.keyboard.press('j')
+  await expect(current).toContainText('Subject 1')
+  await page.keyboard.press('j')
+  await expect(current).toContainText('Subject 2')
+  await page.keyboard.press('k')
+  await expect(current).toContainText('Subject 1')
+  await page.keyboard.press('j')
+
+  await page.keyboard.press('s')
+  await expect(page.getByRole('article').getByRole('button', { name: '★ Starred' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'star'])
+  await page.keyboard.press('Shift+U')
+  await expect.poll(() => backend.calls.some((c) => c[0] === 'accounts.Act' && c[2] === 't2' && c[3] === 'unread')).toBe(true)
+
+  await page.keyboard.press('j')
+  await expect(current).toContainText('Subject 3')
+  await page.keyboard.press('e')
+  await expect.poll(() => backend.calls.some((c) => c[0] === 'accounts.Act' && c[2] === 't3' && c[3] === 'archive')).toBe(true)
+
+  // r replies to the newest message; typing in the reply isn't taken for shortcuts.
+  await list.getByRole('button', { name: /Subject 2/ }).click()
+  await expect(page.getByRole('article')).toContainText('Subject of t2')
+  await page.keyboard.press('r')
+  const compose = page.getByRole('article', { name: 'Reply' })
+  await expect(compose).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.Reply', 'a0123456789', 't2', 'm-t2', false])
+  await compose.getByLabel('Message').pressSequentially('jkes#')
+  await expect(compose.getByLabel('Message')).toHaveValue('jkes#')
+  expect(backend.calls.filter((c) => c[0] === 'accounts.Act')).toHaveLength(3)
+  await compose.getByRole('button', { name: 'Discard' }).click()
+
+  // c writes a new message; / goes to search; ? lists the shortcuts.
+  await page.keyboard.press('c')
+  await expect(page.getByRole('article', { name: 'New message' })).toBeVisible()
+  await page.getByRole('article', { name: 'New message' }).getByRole('button', { name: 'Discard' }).click()
+  await page.keyboard.press('/')
+  await expect(page.getByRole('searchbox', { name: 'Search mail' })).toBeFocused()
+  await page.getByRole('searchbox', { name: 'Search mail' }).blur()
+  await page.keyboard.press('?')
+  const help = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+  await expect(help).toContainText('Reply all')
+  await page.keyboard.press('e')
+  await page.keyboard.press('Escape')
+  await expect(help).toHaveCount(0)
+  expect(backend.calls.filter((c) => c[0] === 'accounts.Act')).toHaveLength(3)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

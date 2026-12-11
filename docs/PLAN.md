@@ -54,7 +54,7 @@ First the maintainer, then a small circle, then open source under Apache-2.0. Un
 - **Quota.** One rate limiter owns each account's quota and always keeps part of it free, so opening a message never waits behind background sync.
 - **Actions don't wait.** Archive, label, star and send apply on screen at once, then queue until Google confirms.
 - **Store.** One encrypted SQLite file for each account, with a full-text index. Sign-in tokens, OAuth client secrets and the database key live in the OS keychain.
-- **Network.** One HTTP client with a list of allowed hosts. A test fails if anything else is contacted.
+- **Network.** One HTTP client with a list of allowed hosts. A test fails if anything else is contacted. `internal/door` is that client and holds the list, and a test in `internal/houserules` fails if any other package could reach the network.
 
 ### Frontend
 

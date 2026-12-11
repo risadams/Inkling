@@ -155,6 +155,12 @@ jobs:
         # runners have no gcc.
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then go test ./...; else go test -race ./...; fi
+      # A release build shuts the client that every Go program is given, so that nothing
+      # Inkling is built from makes a request of its own (ADR 0008). door_production.go does
+      # it, and that file and its test are only compiled with the tag a release is built
+      # with. -trimpath is how wails3 build compiles, so the two share most of what they compile.
+      - name: A release build shuts Go's own client
+        run: go test -trimpath -tags production -run TestAReleaseBuildShutsGosOwnClient .
       # Lint findings are the same on every OS, so one run is enough.
       - if: runner.os == 'Linux'
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0

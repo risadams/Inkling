@@ -30,7 +30,7 @@ The next step is 0.1.0: five small proofs of the riskiest parts, which are the a
 
 ## How it's put together
 
-A Go backend does the work and makes every network request. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in ten short decision records under [docs/adr/](docs/adr/). The two surveys behind the feature lists are in [docs/research/](docs/research/).
+A Go backend does the work and makes every network request, through one package that lets a request out only to a short list of hosts. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in ten short decision records under [docs/adr/](docs/adr/). The two surveys behind the feature lists are in [docs/research/](docs/research/).
 
 ## Building from source
 
@@ -87,7 +87,7 @@ The Go tests never read a real mailbox. `internal/accounttest` makes up the Goog
 
 CI runs all of this on Windows, macOS and Linux for every pull request. The app itself has only been run on Windows so far.
 
-Two more things are checked. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the licence of everything the app is built from: a Go test fails if a module in `go.mod` is missing from it, and `npm run build` stops if the page would carry a package it doesn't name. And a workflow of its own looks for known vulnerabilities in the Go modules, in Go itself and in the npm packages. It runs when the code or its dependencies change and again every morning, because an advisory can come out on any day. [`.github/workflows/vulnerabilities.yml`](.github/workflows/vulnerabilities.yml) has the commands, if you want to run them yourself.
+Three more things are checked. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the licence of everything the app is built from: a Go test fails if a module in `go.mod` is missing from it, and `npm run build` stops if the page would carry a package it doesn't name. And a workflow of its own looks for known vulnerabilities in the Go modules, in Go itself and in the npm packages. It runs when the code or its dependencies change and again every morning, because an advisory can come out on any day. [`.github/workflows/vulnerabilities.yml`](.github/workflows/vulnerabilities.yml) has the commands, if you want to run them yourself. And only `internal/door` may open a connection. It holds the list of hosts Inkling talks to: Google's for signing in, mail and calendars, and GitHub's for the update check. A Go test reads Inkling's source and fails if any other package could reach the network, and a release build shuts the client that Go programs share, which is the one a library uses when it makes a request of its own.
 
 ## Contributing
 

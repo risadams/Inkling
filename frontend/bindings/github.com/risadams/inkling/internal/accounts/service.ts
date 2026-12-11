@@ -26,7 +26,7 @@ import * as $models from "./models.js";
 
 /**
  * Act does what the user asked to a conversation: "archive" or "unarchive", "star" or
- * "unstar", "trash" or "untrash". The page shows it done at once; Gmail is told after (10
+ * "unstar", "trash" or "untrash", or "unread". The page shows it done at once; Gmail is told after (10
  * units, or 20 to take one out of the bin), and if it can't be, it is put back.
  */
 export function Act(name: string, threadID: string, action: string): $CancellablePromise<void> {

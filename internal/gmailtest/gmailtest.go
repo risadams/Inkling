@@ -44,6 +44,7 @@ const (
 
 	CostProfile     = 1
 	CostHistory     = 2
+	CostModify      = 10 // threads.modify
 	CostSendAs      = 1
 	CostLabelCreate = 5
 	CostLabelDelete = 5
@@ -589,6 +590,33 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		l := accounttest.Label{ID: fmt.Sprintf("Label_made_%d", g.madeSoFar), Name: asked.Name}
 		g.made = append(g.made, l)
 		status, header, body = success(map[string]string{"id": l.ID, "name": l.Name, "type": "user"})
+		return status, header, body, true
+	case req.Method == http.MethodPost && strings.HasPrefix(path, "threads/") && strings.HasSuffix(path, "/modify"):
+		g.spend(CostModify)
+		if refused := g.refused(); refused != 0 {
+			status, header, body = refusal(refused)
+			return status, header, body, true
+		}
+		var asked struct {
+			AddLabelIDs    []string `json:"addLabelIds"`
+			RemoveLabelIDs []string `json:"removeLabelIds"`
+		}
+		if req.Body == nil || json.NewDecoder(req.Body).Decode(&asked) != nil {
+			status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Invalid request")
+			return status, header, body, true
+		}
+		id := strings.TrimSuffix(strings.TrimPrefix(path, "threads/"), "/modify")
+		ns, ok := g.threads[id]
+		if !ok {
+			status, header, body = refusal(http.StatusNotFound)
+			return status, header, body, true
+		}
+		for _, n := range ns {
+			if m := g.account.Message(n); !g.isGone(m.ID) {
+				g.Relabel(m.ID, asked.AddLabelIDs, asked.RemoveLabelIDs)
+			}
+		}
+		status, header, body = success(map[string]any{"id": id})
 		return status, header, body, true
 	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
 		g.spend(CostLabelDelete)

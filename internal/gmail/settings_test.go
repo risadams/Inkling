@@ -7,6 +7,7 @@ import (
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/gmailtest"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 )
 
@@ -76,5 +77,44 @@ func TestAPermissionTheTokenLacksIsReported(t *testing.T) {
 	}
 	if _, err := p.CreateLabel(t.Context(), "x"); !errors.As(err, &e) || e.Reason != "insufficientPermissions" {
 		t.Errorf("a label: %v", err)
+	}
+}
+
+func TestMarkingAConversationRead(t *testing.T) {
+	account := accounttest.New(1, accounttest.Small)
+	fake := gmailtest.New(account)
+	p := New(fake, quota.Gmail())
+	var m accounttest.Message
+	for n := 0; ; n++ {
+		if m = account.Message(n); m.Has("UNREAD") && !m.Has("SPAM") && !m.Has("TRASH") {
+			break
+		}
+	}
+	start, err := p.Position(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := fake.Units()
+	if err := p.ModifyThread(t.Context(), m.ThreadID, nil, []string{"UNREAD"}); err != nil {
+		t.Fatal(err)
+	}
+	if spent := fake.Units() - before; spent != gmailtest.CostModify {
+		t.Errorf("it cost %d units", spent)
+	}
+	changes, err := p.Changes(t.Context(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range changes.Each {
+		if c.Ref.ID == m.ID && c.Kind == mail.Labeled && slices.Equal(c.Remove, []string{"UNREAD"}) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Gmail's history doesn't show it read: %+v", changes.Each)
+	}
+	if err := p.ModifyThread(t.Context(), "no-such-thread", nil, []string{"UNREAD"}); err == nil {
+		t.Error("a conversation that isn't there was marked read")
 	}
 }

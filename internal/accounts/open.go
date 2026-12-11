@@ -89,7 +89,51 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 	for _, address := range before {
 		s.o.Frames.Close(address)
 	}
+	if err := s.markRead(ctx, y, db, threadID, messages); err != nil {
+		return nil, err
+	}
 	return messages, nil
+}
+
+// markRead marks an opened conversation read, as Gmail does: in the store at once, so the
+// inbox shows it read, and then in Gmail, without keeping the user waiting. If Gmail can't be
+// told, the store is put back and the account says why. Messages keep Unread as they were, so
+// the page can tell which are new.
+func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, threadID string, messages []Message) error {
+	var unread []store.Relabel
+	for _, m := range messages {
+		if m.Unread {
+			unread = append(unread, store.Relabel{ID: m.ID, Remove: []string{"UNREAD"}})
+		}
+	}
+	if len(unread) == 0 {
+		return nil
+	}
+	y.mu.Lock()
+	provider := y.gmail
+	y.mu.Unlock()
+	if provider == nil {
+		return nil // not connected yet: it stays unread
+	}
+	if err := db.Relabel(ctx, unread); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	life := s.ctx
+	s.mu.Unlock()
+	go func() {
+		err := provider.ModifyThread(quota.WithPriority(life, quota.Foreground), threadID, nil, []string{"UNREAD"})
+		if err == nil || life.Err() != nil {
+			return
+		}
+		back := make([]store.Relabel, len(unread))
+		for i, r := range unread {
+			back[i] = store.Relabel{ID: r.ID, Add: r.Remove}
+		}
+		_ = db.Relabel(life, back)
+		y.failed(fmt.Errorf("the conversation is unread again, as Gmail couldn't be told it was read: %w", err), true)
+	}()
+	return nil
 }
 
 // fetchConversation asks Gmail for a whole conversation and keeps it, then reads it back.

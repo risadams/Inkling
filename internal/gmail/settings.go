@@ -84,3 +84,29 @@ func (p *Provider) DeleteLabel(ctx context.Context, id string) error {
 		return http.NewRequestWithContext(ctx, http.MethodDelete, API+"/gmail/v1/users/me/labels/"+url.PathEscape(id), nil)
 	}, func(*http.Response) error { return nil })
 }
+
+// costModify is what threads.modify costs, in quota units.
+const costModify = 10
+
+// ModifyThread adds labels to every message of a conversation and takes others off
+// (users.threads.modify): taking UNREAD off marks it read.
+func (p *Provider) ModifyThread(ctx context.Context, threadID string, add, remove []string) error {
+	body, err := json.Marshal(map[string][]string{"addLabelIds": nonEmpty(add), "removeLabelIds": nonEmpty(remove)})
+	if err != nil {
+		return err
+	}
+	return p.send(ctx, costModify, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/threads/"+url.PathEscape(threadID)+"/modify", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(*http.Response) error { return nil })
+}
+
+func nonEmpty(list []string) []string {
+	if list == nil {
+		return []string{}
+	}
+	return list
+}

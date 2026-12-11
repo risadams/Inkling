@@ -2,7 +2,7 @@
   // The accounts down the side, each with how its first sync is going, and the selected
   // account's inbox beside them.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Check, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import Reader from './Reader.svelte'
@@ -111,34 +111,52 @@
     changed()
   }
 
+  // The folder shown, by its label's ID, and the account's folders with their counts.
+  let folder = $state('INBOX')
+  let folders = $state<Folder[]>([])
+  const folderName = $derived(folders.find((f) => f.id === folder)?.name ?? 'Inbox')
+
   let inbox = $state<Conversation[]>([])
   let inboxFailed = $state('')
   let inboxOf = ''
 
   async function loadInbox(name: string) {
+    const shown = folder
     try {
-      const list = (await Accounts.Inbox(name, 100)) ?? []
-      if (selected?.name === name) {
-        inbox = list
+      const [list, all] = await Promise.all([Accounts.List(name, shown, 100), Accounts.Folders(name)])
+      if (selected?.name === name && folder === shown) {
+        inbox = list ?? []
+        folders = all ?? []
         inboxFailed = ''
-        inboxOf = name
+        inboxOf = `${name}\n${shown}`
       }
     } catch (error) {
       inboxFailed = reason(error)
     }
   }
 
+  function showFolder(id: string) {
+    folder = id
+    reading = ''
+  }
+
+  /** A nested label shows its last part, set in by how deep it is. */
+  function depth(f: Folder): number {
+    return f.system ? 0 : f.name.split('/').length - 1
+  }
+
   // The inbox is read again when another account is chosen, when a sync moves on a stage, and
   // every few seconds while one runs.
   $effect(() => {
     const name = selected?.name
+    const shown = folder
     void selected?.stage
     void selected?.changed
     if (!name) {
       inbox = []
       return
     }
-    if (inboxOf !== name) inbox = []
+    if (inboxOf !== `${name}\n${shown}`) inbox = []
     void loadInbox(name)
     if (!selected || !busy(selected)) return
     const timer = setInterval(() => void loadInbox(name), 5000)
@@ -154,10 +172,23 @@
         <button class="pick" onclick={() => {
             chosen = account.name
             reading = ''
+            folder = 'INBOX'
           }} aria-current={account.name === selected?.name ? 'true' : undefined}>
           <span class="email mono" style:color={inks[i % inks.length]}>{account.email}</span>
           <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
         </button>
+        {#if account.name === selected?.name && folders.length > 0}
+          <ul class="folders" aria-label="Folders">
+            {#each folders as f (f.id)}
+              <li>
+                <button class="folder" class:open={f.id === folder} aria-current={f.id === folder ? 'true' : undefined} title={f.name} style:padding-left="{8 + depth(f) * 12}px" onclick={() => showFolder(f.id)}
+                  ><span class="name">{f.system ? f.name : f.name.split('/').at(-1)}</span
+                  >{#if f.unread}<span class="mono unread-count"><span class="visually-hidden">{', unread: '}</span>{count(f.unread)}</span>{/if}</button
+                >
+              </li>
+            {/each}
+          </ul>
+        {/if}
         {#if busy(account)}
           <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
             <span style:width="{syncDone(account) * 100}%"></span>
@@ -228,7 +259,7 @@
 
   <section aria-labelledby="inbox-heading" class:narrow={reading !== ''}>
     <header>
-      <h1 id="inbox-heading">Inbox</h1>
+      <h1 id="inbox-heading">{folderName}</h1>
       {#if selected}<span class="meta">{count(inbox.length)} shown · {selected.email}</span>{/if}
     </header>
     {#if done}
@@ -239,7 +270,7 @@
     {:else if inboxFailed}
       <p class="problem empty" role="alert">{inboxFailed}</p>
     {:else if inbox.length === 0}
-      <p class="empty">{busy(selected) ? 'Fetching the inbox…' : 'Nothing in the inbox.'}</p>
+      <p class="empty">{busy(selected) ? `Fetching ${folderName}…` : `Nothing in ${folderName}.`}</p>
     {:else}
       <ul aria-label="Conversations">
         {#each inbox as c (c.ThreadID)}
@@ -389,6 +420,43 @@
     font-size: 24px;
     font-weight: 500;
     letter-spacing: -0.01em;
+  }
+  .folders {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .folders li {
+    border: 0;
+  }
+  .folder {
+    display: flex;
+    width: 100%;
+    gap: 8px;
+    padding: 3px 8px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--ink-soft);
+    text-align: left;
+  }
+  .folder:hover {
+    background: var(--paper-deep);
+  }
+  .folder.open {
+    background: var(--paper-deep);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .folder .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .unread-count {
+    margin-left: auto;
+    color: var(--rose);
   }
   .done {
     margin: 0 16px 10px;

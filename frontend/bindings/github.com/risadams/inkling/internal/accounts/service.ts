@@ -36,10 +36,25 @@ export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
 }
 
 /**
+ * Folders lists an account's folders: Gmail's own first, then the user's labels by name,
+ * each with what the store keeps of it.
+ */
+export function Folders(name: string): $CancellablePromise<$models.Folder[] | null> {
+    return $Call.ByID(828221420, name);
+}
+
+/**
  * Inbox returns the newest conversations in an account's inbox, at most limit of them.
  */
 export function Inbox(name: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
     return $Call.ByID(1564310249, name, limit);
+}
+
+/**
+ * List returns the newest conversations in one of an account's folders, by its ID.
+ */
+export function List(name: string, folder: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
+    return $Call.ByID(32248411, name, folder, limit);
 }
 
 /**

@@ -8,6 +8,7 @@ export {
 
 export type {
     Check,
+    Folder,
     Message,
     Quota,
     State,

@@ -78,7 +78,7 @@ test('signs in, and shows the inbox at once', async ({ page, open, errors, outsi
       state = { client: CLIENT, accounts: [a] }
       return a
     },
-    'accounts.Inbox': () => [conversation(1, { Unread: true, Messages: 3, From: ['Ada', 'Grace', 'Edsger'] }), conversation(2)],
+    'accounts.List': () => [conversation(1, { Unread: true, Messages: 3, From: ['Ada', 'Grace', 'Edsger'] }), conversation(2)],
   })
 
   await page.getByRole('button', { name: 'Sign in with Google' }).click()
@@ -92,7 +92,7 @@ test('signs in, and shows the inbox at once', async ({ page, open, errors, outsi
   await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('1.4 s')
   await expect(page.getByRole('progressbar', { name: 'Sync of user@example.com' })).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.SignIn', ''])
-  expect(backend.calls).toContainEqual(['accounts.Inbox', 'a0123456789', 100])
+  expect(backend.calls).toContainEqual(['accounts.List', 'a0123456789', 'INBOX', 100])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
@@ -108,7 +108,7 @@ test('follows a sync until it is done', async ({ page, open }) => {
           : account({ stage: 'done', headers: 12000, headersKept: 12000, quota: { background: 0, foreground: 0, limit: 6000, average: 89 } })
       return { client: CLIENT, accounts: [stage] }
     },
-    'accounts.Inbox': () => [conversation(1)],
+    'accounts.List': () => [conversation(1)],
   })
   const nav = page.getByRole('navigation', { name: 'Accounts' })
   await expect(nav).toContainText('Fetching headers')
@@ -136,7 +136,7 @@ test('asks before removing an account, and asks an account to sign in again', as
   let state: State = { client: CLIENT, accounts: [account({ stage: 'headers', problem: 'Google no longer accepts this sign-in.', needsSignIn: true })] }
   const backend = await open({
     'accounts.State': () => state,
-    'accounts.Inbox': () => [],
+    'accounts.List': () => [],
     'accounts.Remove': () => {
       state = { client: CLIENT, accounts: [] }
     },
@@ -160,7 +160,7 @@ test('checks what Google lets an account do', async ({ page, open, errors }) => 
   let allowed = true
   const backend = await open({
     'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' })] },
-    'accounts.Inbox': () => [],
+    'accounts.List': () => [],
     'accounts.CheckAccess': () =>
       allowed
         ? { identities: [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }, { email: 'team@example.com', name: 'Team', default: false, primary: false, verified: true }], sendAs: '', label: '' }
@@ -185,7 +185,7 @@ test('shows new mail as Go fetches it, and checks at once when asked', async ({ 
   let inbox = [conversation(1)]
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', checked: new Date().toISOString(), changed })] }),
-    'accounts.Inbox': () => inbox,
+    'accounts.List': () => inbox,
     'accounts.Refresh': () => {
       inbox = [conversation(2, { Subject: 'Just arrived', Unread: true }), conversation(1)]
       changed = new Date().toISOString()
@@ -215,7 +215,7 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     // Go marks a conversation read as it opens it.
-    'accounts.Inbox': () => [conversation(1, { Messages: 2, Unread: !opened })],
+    'accounts.List': () => [conversation(1, { Messages: 2, Unread: !opened })],
     'accounts.Open': () => {
       opened = true
       return [
@@ -264,7 +264,7 @@ test('a link clicked in a message opens only once the user agrees', async ({ pag
   )
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
-    'accounts.Inbox': () => [conversation(1)],
+    'accounts.List': () => [conversation(1)],
     'accounts.Open': () => [
       { id: 'm1', from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
     ],
@@ -312,7 +312,7 @@ test('archives, stars and deletes a conversation, and undoes it', async ({ page,
   ])
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
-    'accounts.Inbox': () => [conversation(1), conversation(2)].filter((c) => where.get(c.ThreadID)),
+    'accounts.List': () => [conversation(1), conversation(2)].filter((c) => where.get(c.ThreadID)),
     'accounts.Open': (_name: unknown, thread: unknown) => [
       { id: `m-${String(thread)}`, from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: `Subject of ${String(thread)}`, unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
     ],
@@ -346,6 +346,35 @@ test('archives, stars and deletes a conversation, and undoes it', async ({ page,
   await page.getByRole('status').getByRole('button', { name: 'Undo' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(2)
   expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'untrash'])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test("lists the account's folders, and each one's conversations", async ({ page, open, errors, outside }) => {
+  const folders = [
+    { id: 'INBOX', name: 'Inbox', system: true, unread: 2, total: 5 },
+    { id: 'STARRED', name: 'Starred', system: true, unread: 0, total: 1 },
+    { id: 'SENT', name: 'Sent', system: true, unread: 0, total: 3 },
+    { id: 'Label_1', name: 'Projects', system: false, unread: 0, total: 0 },
+    { id: 'Label_2', name: 'Projects/Harbour', system: false, unread: 1, total: 1 },
+  ]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Folders': () => folders,
+    'accounts.List': (_name: unknown, folder: unknown) =>
+      folder === 'Label_2' ? [conversation(7, { Subject: 'Harbour plans', Unread: true })] : folder === 'Label_1' ? [] : [conversation(1)],
+  })
+  const nav = page.getByRole('list', { name: 'Folders' })
+  await expect(nav.getByRole('button')).toHaveText(['Inbox, unread: 2', 'Starred', 'Sent', 'Projects', 'Harbour, unread: 1'])
+  await expect(nav.getByRole('button', { name: /^Inbox/ })).toHaveAttribute('aria-current', 'true')
+
+  await nav.getByRole('button', { name: /^Harbour/ }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects/Harbour')
+  await expect(page.getByRole('list', { name: 'Conversations' })).toContainText('Harbour plans')
+  expect(backend.calls).toContainEqual(['accounts.List', 'a0123456789', 'Label_2', 100])
+
+  await nav.getByRole('button', { name: 'Projects', exact: true }).click()
+  await expect(page.getByText('Nothing in Projects.')).toBeVisible()
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

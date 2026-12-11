@@ -66,6 +66,18 @@ export interface Folder {
 }
 
 /**
+ * Listing is a page of a folder's conversations, newest first.
+ */
+export interface Listing {
+    "conversations": store$0.Conversation[] | null;
+
+    /**
+     * Next is where the next page begins, for List's after; "" when this page is the last.
+     */
+    "next": string;
+}
+
+/**
  * Message is one message of an open conversation, as the page shows it.
  */
 export interface Message {

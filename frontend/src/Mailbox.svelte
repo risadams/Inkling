@@ -5,6 +5,7 @@
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
+  import { untrack } from 'svelte'
   import Reader from './Reader.svelte'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
 
@@ -117,21 +118,44 @@
   const folderName = $derived(folders.find((f) => f.id === folder)?.name ?? 'Inbox')
 
   let inbox = $state<Conversation[]>([])
+  // Where the next page of the folder begins; "" when all of it is shown.
+  let next = $state('')
+  let more = $state(false)
   let inboxFailed = $state('')
   let inboxOf = ''
 
   async function loadInbox(name: string) {
     const shown = folder
     try {
-      const [list, all] = await Promise.all([Accounts.List(name, shown, 100), Accounts.Folders(name)])
+      // Read again, as many as are shown, so a page the user asked for stays. Untracked: the
+      // list read in an effect mustn't make the effect depend on what it reads.
+      const [listing, all] = await Promise.all([Accounts.List(name, shown, '', Math.max(100, untrack(() => inbox.length))), Accounts.Folders(name)])
       if (selected?.name === name && folder === shown) {
-        inbox = list ?? []
+        inbox = listing.conversations ?? []
+        next = listing.next
         folders = all ?? []
         inboxFailed = ''
         inboxOf = `${name}\n${shown}`
       }
     } catch (error) {
       inboxFailed = reason(error)
+    }
+  }
+
+  async function showMore(name: string) {
+    const shown = folder
+    more = true
+    try {
+      const listing = await Accounts.List(name, shown, next, 100)
+      if (selected?.name === name && folder === shown) {
+        const have = new Set(inbox.map((c) => c.ThreadID))
+        inbox = [...inbox, ...(listing.conversations ?? []).filter((c) => !have.has(c.ThreadID))]
+        next = listing.next
+      }
+    } catch (error) {
+      inboxFailed = reason(error)
+    } finally {
+      more = false
     }
   }
 
@@ -156,7 +180,10 @@
       inbox = []
       return
     }
-    if (inboxOf !== `${name}\n${shown}`) inbox = []
+    if (inboxOf !== `${name}\n${shown}`) {
+      inbox = []
+      next = ''
+    }
     void loadInbox(name)
     if (!selected || !busy(selected)) return
     const timer = setInterval(() => void loadInbox(name), 5000)
@@ -288,6 +315,9 @@
           </li>
         {/each}
       </ul>
+      {#if next}
+        <button class="quiet more" disabled={more} onclick={() => selected && showMore(selected.name)}>{more ? 'Loading…' : 'Show more'}</button>
+      {/if}
     {/if}
   </section>
   {#if selected && reading}
@@ -457,6 +487,9 @@
   .unread-count {
     margin-left: auto;
     color: var(--rose);
+  }
+  .more {
+    margin: 12px 16px 16px;
   }
   .done {
     margin: 0 16px 10px;

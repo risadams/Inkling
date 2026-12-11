@@ -275,7 +275,8 @@ func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
 
 // Inbox returns the newest conversations in an account's inbox, at most limit of them.
 func (s *Service) Inbox(ctx context.Context, name string, limit int) ([]store.Conversation, error) {
-	return s.List(ctx, name, "INBOX", limit)
+	listing, err := s.List(ctx, name, "INBOX", "", min(limit, 200))
+	return listing.Conversations, err
 }
 
 // Remove takes an account out of Inkling: its sync stops, its access is revoked with Google,

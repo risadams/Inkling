@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -34,6 +36,28 @@ type Count struct {
 type Page struct {
 	newest, thread int64
 	started        bool
+}
+
+// String writes where a page ends, for the page to ask for the next: "" for the beginning.
+func (p Page) String() string {
+	if !p.started {
+		return ""
+	}
+	return strconv.FormatInt(p.newest, 10) + "." + strconv.FormatInt(p.thread, 10)
+}
+
+// ParsePage reads where a page ends, as String wrote it.
+func ParsePage(s string) (Page, error) {
+	if s == "" {
+		return Page{}, nil
+	}
+	newest, thread, ok := strings.Cut(s, ".")
+	n, err1 := strconv.ParseInt(newest, 10, 64)
+	t, err2 := strconv.ParseInt(thread, 10, 64)
+	if !ok || err1 != nil || err2 != nil {
+		return Page{}, fmt.Errorf("store: %q isn't where a page ends", s)
+	}
+	return Page{newest: n, thread: t, started: true}, nil
 }
 
 // Conversations returns a page of the conversations under a label, newest first, and where

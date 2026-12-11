@@ -20,8 +20,10 @@ import (
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/credentials"
+	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 )
 
@@ -410,5 +412,48 @@ func TestRemovingAnAccount(t *testing.T) {
 		if err := s.Remove(t.Context(), a.Name); err == nil {
 			t.Error("removed twice")
 		}
+	})
+}
+
+func TestCheckingWhatGoogleAllows(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A label left by an earlier check, that couldn't be deleted, doesn't stop this one.
+		if _, err := gmail.New(r.google.gmail, quota.Gmail()).CreateLabel(t.Context(), "Inkling check"); err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.CheckAccess(t.Context(), a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if made := r.google.gmail.Made(); len(made) != 1 {
+			t.Errorf("made %v", made)
+		}
+		if c.SendAs != "" || c.Label != "" || c.Left != "" || len(c.Identities) == 0 || c.Identities[0].Email == "" {
+			t.Errorf("got %+v", c)
+		}
+
+		// A sign-in without the permission, as Google would answer it.
+		r.google.gmail.Forbid("settings/sendAs", "labels")
+		c, err = s.CheckAccess(t.Context(), a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(c.SendAs, "insufficientPermissions") || !strings.Contains(c.Label, "insufficientPermissions") || len(c.Identities) != 0 {
+			t.Errorf("got %+v", c)
+		}
+		if _, err := s.CheckAccess(t.Context(), "a0000000000"); err == nil {
+			t.Error("checked an account that isn't there")
+		}
+		settle(t, s)
 	})
 }

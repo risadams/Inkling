@@ -1,0 +1,86 @@
+package gmail
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+
+	"github.com/risadams/inkling/internal/store"
+)
+
+// What these requests cost, in quota units, from the same page as the others.
+const (
+	costSendAs      = 1 // settings.sendAs.list
+	costLabelCreate = 5 // labels.create
+	costLabelDelete = 5 // labels.delete
+)
+
+// Identity is an address the account can send as: its own, and any it has added in Gmail's
+// settings.
+type Identity struct {
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Default  bool   `json:"default"`  // the one a new message is from
+	Primary  bool   `json:"primary"`  // the address the account signs in with
+	Verified bool   `json:"verified"` // Gmail has checked the account may use it
+}
+
+// SendAs lists the addresses the account can send as (ADR 0002). Google's reference says
+// gmail.modify covers this; #17 confirms it on real accounts.
+func (p *Provider) SendAs(ctx context.Context) ([]Identity, error) {
+	var answer struct {
+		SendAs []struct {
+			SendAsEmail        string `json:"sendAsEmail"`
+			DisplayName        string `json:"displayName"`
+			IsDefault          bool   `json:"isDefault"`
+			IsPrimary          bool   `json:"isPrimary"`
+			VerificationStatus string `json:"verificationStatus"`
+		} `json:"sendAs"`
+	}
+	if err := p.get(ctx, costSendAs, "/gmail/v1/users/me/settings/sendAs", &answer); err != nil {
+		return nil, err
+	}
+	identities := make([]Identity, 0, len(answer.SendAs))
+	for _, s := range answer.SendAs {
+		identities = append(identities, Identity{
+			Email: s.SendAsEmail, Name: s.DisplayName, Default: s.IsDefault, Primary: s.IsPrimary,
+			// Gmail gives no status for the primary address, which needs none.
+			Verified: s.IsPrimary || s.VerificationStatus == "accepted",
+		})
+	}
+	return identities, nil
+}
+
+// CreateLabel makes a label, shown in the label list and on messages, as Gmail's own
+// interface makes one.
+func (p *Provider) CreateLabel(ctx context.Context, name string) (store.Label, error) {
+	body, err := json.Marshal(map[string]string{"name": name, "labelListVisibility": "labelShow", "messageListVisibility": "show"})
+	if err != nil {
+		return store.Label{}, err
+	}
+	var made struct{ ID, Name, Type string }
+	err = p.send(ctx, costLabelCreate, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/labels", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(r *http.Response) error {
+		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&made)
+	})
+	if err != nil {
+		return store.Label{}, err
+	}
+	return store.Label{ID: made.ID, Name: made.Name, System: made.Type == "system"}, nil
+}
+
+// DeleteLabel deletes a label the account made. The messages that carried it keep everything
+// else.
+func (p *Provider) DeleteLabel(ctx context.Context, id string) error {
+	return p.send(ctx, costLabelDelete, func() (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodDelete, API+"/gmail/v1/users/me/labels/"+url.PathEscape(id), nil)
+	}, func(*http.Response) error { return nil })
+}

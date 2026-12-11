@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    Check,
     Quota,
     State,
     Status

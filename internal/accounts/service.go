@@ -350,9 +350,10 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	}
 	y.opened(db)
 	limiter := quota.Gmail()
-	y.limiter(limiter)
+	provider := gmail.New(client, limiter)
+	y.connected(limiter, provider)
 	first := mailsync.First{
-		Provider: gmail.New(client, limiter),
+		Provider: provider,
 		Store:    db,
 		Now:      s.o.Now,
 		Progress: y.progress,
@@ -385,6 +386,7 @@ type syncing struct {
 	mu          sync.Mutex
 	db          *store.Store
 	quota       *quota.Limiter
+	gmail       *gmail.Provider
 	stage       string
 	at          mailsync.Progress
 	problem     string
@@ -427,7 +429,11 @@ func (y *syncing) failed(err error, final bool) {
 
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
-func (y *syncing) limiter(l *quota.Limiter) { y.mu.Lock(); y.quota = l; y.mu.Unlock() }
+func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider) {
+	y.mu.Lock()
+	y.quota, y.gmail = l, p
+	y.mu.Unlock()
+}
 
 func (y *syncing) database() *store.Store { y.mu.Lock(); defer y.mu.Unlock(); return y.db }
 

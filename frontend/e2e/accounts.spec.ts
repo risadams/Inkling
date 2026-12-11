@@ -150,3 +150,27 @@ test('asks before removing an account, and asks an account to sign in again', as
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.Remove', 'a0123456789'])
 })
+
+test('checks what Google lets an account do', async ({ page, open, errors }) => {
+  let allowed = true
+  const backend = await open({
+    'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' })] },
+    'accounts.Inbox': () => [],
+    'accounts.CheckAccess': () =>
+      allowed
+        ? { identities: [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }, { email: 'team@example.com', name: 'Team', default: false, primary: false, verified: true }], sendAs: '', label: '' }
+        : { identities: [], sendAs: 'gmail: 403 insufficientPermissions', label: 'gmail: 403 insufficientPermissions', left: '' },
+  })
+  const nav = page.getByRole('navigation', { name: 'Accounts' })
+  await nav.getByRole('button', { name: 'Check access' }).click()
+  const result = nav.getByRole('status', { name: 'What Google allows user@example.com' })
+  await expect(result).toContainText('Sends as 2 addresses: user@example.com, team@example.com')
+  await expect(result).toContainText('Made a label and deleted it again.')
+  expect(backend.calls).toContainEqual(['accounts.CheckAccess', 'a0123456789'])
+
+  allowed = false
+  await nav.getByRole('button', { name: 'Check access' }).click()
+  await expect(result).toContainText("Can't read the addresses it sends as: gmail: 403 insufficientPermissions")
+  await expect(result).toContainText("Can't make and delete a label")
+  expect(errors).toEqual([])
+})

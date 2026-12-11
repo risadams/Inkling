@@ -41,6 +41,10 @@ const (
 	CostMetadata = 20
 	CostFull     = 60
 	CostThread   = 120
+
+	CostSendAs      = 1
+	CostLabelCreate = 5
+	CostLabelDelete = 5
 )
 
 // Gmail is one account's API.
@@ -49,11 +53,14 @@ type Gmail struct {
 	byID    map[string]int   // a message's place, the newest being 0
 	threads map[string][]int // a conversation's messages, oldest first
 
-	mu       sync.Mutex
-	units    int
-	requests []string
-	refuse   []int // the statuses to answer the next fetches with, instead of the message
-	gone     map[string]bool
+	mu        sync.Mutex
+	units     int
+	requests  []string
+	refuse    []int // the statuses to answer the next fetches with, instead of the message
+	gone      map[string]bool
+	made      []accounttest.Label // labels made through the API, in the order they were made
+	madeSoFar int
+	forbid    map[string]bool // paths answered as a permission the token lacks
 }
 
 // New serves an account.
@@ -127,7 +134,15 @@ func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	g.mu.Lock()
 	g.requests = append(g.requests, req.Method+" "+req.URL.RequestURI())
+	forbidden := g.forbid[strings.TrimPrefix(req.URL.Path, "/gmail/v1/users/me/")]
 	g.mu.Unlock()
+	if forbidden {
+		status, header, body := failure(http.StatusForbidden, "insufficientPermissions", "Request had insufficient authentication scopes.")
+		return respond(req, status, header, body), nil
+	}
+	if status, header, body, ok := g.settings(req); ok {
+		return respond(req, status, header, body), nil
+	}
 	status, header, body := g.answer(req.Method, req.URL)
 	return respond(req, status, header, body), nil
 }
@@ -221,7 +236,10 @@ func success(v any) (int, http.Header, []byte) {
 
 func (g *Gmail) labels() (int, http.Header, []byte) {
 	var labels []map[string]string
-	for _, l := range g.account.Labels {
+	g.mu.Lock()
+	all := append(slices.Clone(g.account.Labels), g.made...)
+	g.mu.Unlock()
+	for _, l := range all {
 		kind := "user"
 		if l.System {
 			kind = "system"
@@ -494,4 +512,77 @@ func (g *Gmail) batch(req *http.Request) (*http.Response, error) {
 	g.requests = append(g.requests, "POST /batch/gmail/v1 ["+strings.Join(paths, ", ")+"]")
 	g.mu.Unlock()
 	return respond(req, http.StatusOK, http.Header{"Content-Type": {"multipart/mixed; boundary=" + answers.Boundary()}}, out.Bytes()), nil
+}
+
+// Forbid answers requests to these paths, under /gmail/v1/users/me/, as Gmail answers a token
+// that lacks the permission for them: "settings/sendAs", "labels".
+func (g *Gmail) Forbid(paths ...string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.forbid == nil {
+		g.forbid = map[string]bool{}
+	}
+	for _, p := range paths {
+		g.forbid[p] = true
+	}
+}
+
+// Made lists the labels made through the API that are still there.
+func (g *Gmail) Made() []accounttest.Label {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.made)
+}
+
+// settings answers what changes the account or reads its settings: the send-as addresses,
+// making a label and deleting one. ok is false for anything else.
+func (g *Gmail) settings(req *http.Request) (status int, header http.Header, body []byte, ok bool) {
+	path := strings.TrimPrefix(req.URL.Path, "/gmail/v1/users/me/")
+	switch {
+	case req.Method == http.MethodGet && path == "settings/sendAs":
+		g.spend(CostSendAs)
+		var list []map[string]any
+		for i, id := range g.account.Identities {
+			entry := map[string]any{"sendAsEmail": id.Email, "displayName": id.Name, "isDefault": i == 0, "isPrimary": i == 0}
+			if i > 0 {
+				entry["verificationStatus"] = "accepted"
+			}
+			list = append(list, entry)
+		}
+		status, header, body = success(map[string]any{"sendAs": list})
+		return status, header, body, true
+	case req.Method == http.MethodPost && path == "labels":
+		g.spend(CostLabelCreate)
+		var asked struct{ Name string }
+		if req.Body == nil || json.NewDecoder(req.Body).Decode(&asked) != nil || asked.Name == "" {
+			status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Invalid label name")
+			return status, header, body, true
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, l := range append(slices.Clone(g.account.Labels), g.made...) {
+			if strings.EqualFold(l.Name, asked.Name) {
+				status, header, body = failure(http.StatusConflict, "alreadyExists", "Label name exists or conflicts")
+				return status, header, body, true
+			}
+		}
+		g.madeSoFar++
+		l := accounttest.Label{ID: fmt.Sprintf("Label_made_%d", g.madeSoFar), Name: asked.Name}
+		g.made = append(g.made, l)
+		status, header, body = success(map[string]string{"id": l.ID, "name": l.Name, "type": "user"})
+		return status, header, body, true
+	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
+		g.spend(CostLabelDelete)
+		id := strings.TrimPrefix(path, "labels/")
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		i := slices.IndexFunc(g.made, func(l accounttest.Label) bool { return l.ID == id })
+		if i < 0 {
+			status, header, body = failure(http.StatusNotFound, "notFound", "Not Found")
+			return status, header, body, true
+		}
+		g.made = slices.Delete(g.made, i, i+1)
+		return http.StatusNoContent, nil, nil, true
+	}
+	return 0, nil, nil, false
 }

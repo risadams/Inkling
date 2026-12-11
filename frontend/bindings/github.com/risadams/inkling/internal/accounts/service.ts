@@ -34,6 +34,16 @@ export function Inbox(name: string, limit: number): $CancellablePromise<store$0.
 }
 
 /**
+ * Open returns a conversation's messages, oldest first, each with its body cleaned and
+ * served in a frame of its own. Bodies not kept (older than the sync window) are fetched
+ * from Gmail first, as the user's own work, and kept. The frames of the conversation opened
+ * before it are closed.
+ */
+export function Open(name: string, threadID: string): $CancellablePromise<$models.Message[] | null> {
+    return $Call.ByID(1313612031, name, threadID);
+}
+
+/**
  * Refresh asks for an account's changes at once, as the user's own work, instead of at the
  * next check. It doesn't wait for them.
  */

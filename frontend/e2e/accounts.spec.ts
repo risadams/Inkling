@@ -201,3 +201,45 @@ test('shows new mail as Go fetches it, and checks at once when asked', async ({ 
   expect(backend.calls).toContainEqual(['accounts.Refresh', 'a0123456789'])
   expect(errors).toEqual([])
 })
+
+test('opens a conversation, each message in a frame of its own', async ({ page, open, errors, outside }) => {
+  const frame = (n: number) => `/inkling/frame/${String(n).padStart(32, '0')}`
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" },
+      body: `<!doctype html><p id="text">Body of ${new URL(route.request().url()).pathname.slice(-1)}</p>`,
+    }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Inbox': () => [conversation(1, { Messages: 2 })],
+    'accounts.Open': () => [
+      { id: 'm1', from: { name: 'Writer 1', email: 'one@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, attachments: [], frame: frame(1), blocked: 0 },
+      { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3 },
+    ],
+  })
+
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const reading = page.getByRole('article')
+  await expect(reading.getByRole('heading', { name: 'Subject 1' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.Open', 'a0123456789', 't1'])
+
+  // The newest is open: its body, its attachment, and the images held back.
+  const newest = reading.locator('iframe')
+  await expect(newest).toHaveCount(1)
+  await expect(newest).toHaveAttribute('sandbox', '')
+  await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 2')
+  await expect(reading).toContainText('notes.txt')
+  await expect(reading.getByRole('note')).toHaveText('3 remote images were blocked.')
+
+  // The older one opens in its place.
+  await reading.getByRole('button', { name: /Writer 1/ }).click()
+  await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 1')
+  await expect(reading.getByRole('note')).toHaveCount(0)
+
+  await reading.getByRole('button', { name: 'Close' }).click()
+  await expect(reading).toHaveCount(0)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

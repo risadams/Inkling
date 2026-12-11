@@ -43,6 +43,7 @@ The npm packages whose code is in the page that the app shows. Vite builds the p
 | Package | Licence | Copyright |
 | --- | --- | --- |
 | [@wailsio/runtime](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
+| [clsx](https://github.com/lukeed/clsx) | MIT | Copyright (c) Luke Edwards (lukeed.com) |
 | [svelte](https://github.com/sveltejs/svelte) | MIT | Copyright (c) 2016-2026 Svelte Contributors |
 | [vite](https://github.com/vitejs/vite) | MIT | Copyright (c) 2019-present, VoidZero Inc. and Vite contributors |
 

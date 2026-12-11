@@ -5,6 +5,7 @@
   import type { Check, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
+  import Reader from './Reader.svelte'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
 
   let { accounts, changed, editClient }: { accounts: Status[]; changed: () => void; editClient: () => void } = $props()
@@ -77,6 +78,9 @@
     setTimeout(changed, 1500)
   }
 
+  // The conversation being read, by its thread ID; "" for none.
+  let reading = $state('')
+
   let inbox = $state<Conversation[]>([])
   let inboxFailed = $state('')
   let inboxOf = ''
@@ -117,7 +121,10 @@
     <div class="meta heading">Accounts</div>
     {#each accounts as account, i (account.name)}
       <div class="account" class:current={account.name === selected?.name}>
-        <button class="pick" onclick={() => (chosen = account.name)} aria-current={account.name === selected?.name ? 'true' : undefined}>
+        <button class="pick" onclick={() => {
+            chosen = account.name
+            reading = ''
+          }} aria-current={account.name === selected?.name ? 'true' : undefined}>
           <span class="email mono" style:color={inks[i % inks.length]}>{account.email}</span>
           <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
         </button>
@@ -189,7 +196,7 @@
     </div>
   </nav>
 
-  <section aria-labelledby="inbox-heading">
+  <section aria-labelledby="inbox-heading" class:narrow={reading !== ''}>
     <header>
       <h1 id="inbox-heading">Inbox</h1>
       {#if selected}<span class="meta">{count(inbox.length)} shown · {selected.email}</span>{/if}
@@ -203,7 +210,8 @@
     {:else}
       <ul aria-label="Conversations">
         {#each inbox as c (c.ThreadID)}
-          <li class:unread={c.Unread}>
+          <li class:unread={c.Unread} class:current={reading === c.ThreadID}>
+            <button class="open" aria-current={reading === c.ThreadID ? 'true' : undefined} onclick={() => (reading = c.ThreadID)}>
             <div class="line">
               {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
               <span class="who">{writers(c.From)}</span>
@@ -212,11 +220,15 @@
             </div>
             <div class="subject">{c.Subject || '(no subject)'}</div>
             <div class="snippet">{c.Snippet}</div>
+            </button>
           </li>
         {/each}
       </ul>
     {/if}
   </section>
+  {#if selected && reading}
+    <Reader account={selected.name} threadID={reading} close={() => (reading = '')} />
+  {/if}
 </div>
 
 <style>
@@ -327,6 +339,9 @@
     flex-direction: column;
     overflow-y: auto;
   }
+  section.narrow {
+    flex: 0 0 380px;
+  }
   section header {
     display: flex;
     align-items: baseline;
@@ -349,8 +364,20 @@
     list-style: none;
   }
   li {
-    padding: 10px 16px;
     border-top: 1px dashed var(--rule);
+  }
+  li.current {
+    background: color-mix(in srgb, var(--rose) 8%, transparent);
+  }
+  .open {
+    display: block;
+    width: 100%;
+    padding: 10px 16px;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
   }
   .line {
     display: flex;

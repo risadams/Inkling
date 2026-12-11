@@ -40,6 +40,8 @@ type Options struct {
 	Now func() time.Time
 	// Retry is how long a sync that failed waits before it tries again. 30 seconds when zero.
 	Retry time.Duration
+	// Frames shows message bodies (internal/frame). Required for Open.
+	Frames Framer
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
 	// two quota units each time, against 6,000 a minute.
 	Every time.Duration
@@ -56,6 +58,7 @@ type Service struct {
 	ctx     context.Context // the app's life: syncs end with it
 	cancel  context.CancelFunc
 	started bool
+	shown   []string // the frames of the conversation open now
 }
 
 // New makes a Service. Nothing starts until Start.

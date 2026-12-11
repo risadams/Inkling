@@ -168,6 +168,14 @@ export function Reply(name: string, threadID: string, messageID: string, all: bo
 }
 
 /**
+ * Respond answers the invitation to an event: accepted, tentative or declined. Google tells the
+ * organiser; then the kept event shows the answer at once, and the calendars are read again.
+ */
+export function Respond(name: string, calendarID: string, eventID: string, response: string): $CancellablePromise<void> {
+    return $Call.ByID(1242736, name, calendarID, eventID, response);
+}
+
+/**
  * SaveAttachment saves a message's attachment n (in the order Open lists them) where the user
  * chooses, which they are asked first. It gives where it was saved, or "" when the user
  * decided not to. The file is fetched from Gmail (65 units) and written only once it has all

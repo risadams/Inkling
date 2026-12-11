@@ -141,3 +141,34 @@ func (s *Store) Event(ctx context.Context, calendarID, id string) (e calendar.Ev
 	}
 	return e, err == nil, err
 }
+
+// SetResponse keeps what the account answered the invitation to a kept event, as Google has
+// taken it. An event that isn't kept is passed over.
+func (s *Store) SetResponse(ctx context.Context, calendarID, id, response string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var data string
+		err := tx.QueryRowContext(ctx, `SELECT data FROM events WHERE calendar = ? AND id = ?`, calendarID, id).Scan(&data)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var e calendar.Event
+		if err := json.Unmarshal([]byte(data), &e); err != nil {
+			return err
+		}
+		e.Response = response
+		for i := range e.Guests {
+			if e.Guests[i].Self {
+				e.Guests[i].Response = response
+			}
+		}
+		changed, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE events SET data = ? WHERE calendar = ? AND id = ?`, string(changed), calendarID, id)
+		return err
+	})
+}

@@ -5,6 +5,7 @@
 package calendar
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -248,11 +249,26 @@ func (e event) read(calendarID string) Event {
 // get asks for path, and reads the answer into into. When Google says to slow down, it waits
 // and asks again, a few times.
 func (p *Provider) get(ctx context.Context, path string, into any) error {
+	return p.send(ctx, http.MethodGet, path, nil, into)
+}
+
+// send makes a request with body, as JSON if there is one, and reads the answer into into.
+func (p *Provider) send(ctx context.Context, method, path string, body any, into any) error {
+	var data []byte
+	if body != nil {
+		var err error
+		if data, err = json.Marshal(body); err != nil {
+			return err
+		}
+	}
 	backoff := firstBackoff
 	for try := 1; ; try++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, API+path, nil)
+		req, err := http.NewRequestWithContext(ctx, method, API+path, bytes.NewReader(data))
 		if err != nil {
 			return err
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
 		}
 		r, err := p.client.Do(req)
 		if err != nil {
@@ -334,4 +350,32 @@ func Sort(events []Event, cals []Calendar, loc *time.Location) {
 		}
 		return order[a.CalendarID] - order[b.CalendarID]
 	})
+}
+
+// ErrNotInvited says the account isn't among an event's guests, so has no answer to give.
+var ErrNotInvited = errors.New("calendar: the account isn't invited to that event")
+
+// Respond answers the invitation to an event: accepted, tentative or declined. Google tells the
+// organiser. Only the account's own answer is changed: the event is read again first, and every
+// guest sent back as Google gave them, as Google takes the list sent as the whole list.
+func (p *Provider) Respond(ctx context.Context, calendarID, eventID, response string) error {
+	switch response {
+	case "accepted", "tentative", "declined":
+	default:
+		return fmt.Errorf("calendar: no such answer: %q", response)
+	}
+	path := "/calendars/" + url.PathEscape(calendarID) + "/events/" + url.PathEscape(eventID)
+	var e struct {
+		Attendees []map[string]any `json:"attendees"`
+	}
+	if err := p.get(ctx, path, &e); err != nil {
+		return err
+	}
+	me := slices.IndexFunc(e.Attendees, func(a map[string]any) bool { return a["self"] == true })
+	if me < 0 {
+		return ErrNotInvited
+	}
+	e.Attendees[me]["responseStatus"] = response
+	var answered event
+	return p.send(ctx, http.MethodPatch, path+"?sendUpdates=all", map[string]any{"attendees": e.Attendees}, &answered)
 }

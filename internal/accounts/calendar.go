@@ -178,3 +178,36 @@ func (s *Service) Join(ctx context.Context, name, calendarID, eventID string) er
 	}
 	return s.o.Open(e.Meeting)
 }
+
+// Respond answers the invitation to an event: accepted, tentative or declined. Google tells the
+// organiser; then the kept event shows the answer at once, and the calendars are read again.
+func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, response string) error {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return fmt.Errorf("there is no account %q", name)
+	}
+	y.mu.Lock()
+	p := y.calendar
+	y.mu.Unlock()
+	if p == nil {
+		return errors.New("the account isn't connected yet")
+	}
+	if err := p.Respond(ctx, calendarID, eventID, response); err != nil {
+		if errors.Is(err, calendar.ErrNotInvited) {
+			return errors.New("you aren't invited to that event, so there's nothing to answer")
+		}
+		return err
+	}
+	if db := y.database(); db != nil {
+		if err := db.SetResponse(ctx, calendarID, eventID, response); err != nil {
+			return err
+		}
+	}
+	select {
+	case y.calendarKick <- struct{}{}:
+	default:
+	}
+	return nil
+}

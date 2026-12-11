@@ -4,7 +4,30 @@
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
   import { reason } from './accounts'
 
-  let { event, account }: { event: Event; account: string } = $props()
+  let { event, account, answered = () => {} }: { event: Event; account: string; answered?: () => void } = $props()
+
+  // The account's answer to the invitation, if it is invited to someone else's event.
+  const ANSWERS: [string, string][] = [
+    ['accepted', 'Yes'],
+    ['tentative', 'Maybe'],
+    ['declined', 'No'],
+  ]
+  let answering = $state('')
+  // As the event says, until the user answers here.
+  let mine = $derived(event.response)
+  async function respond(response: string) {
+    answering = response
+    failed = ''
+    try {
+      await Accounts.Respond(account, event.calendarId, event.id, response)
+      mine = response
+      answered()
+    } catch (error) {
+      failed = `Couldn't answer: ${reason(error)}`
+    } finally {
+      answering = ''
+    }
+  }
 
   // Go opens the call it kept for the event, never an address the page gives it.
   let joining = $state(false)
@@ -15,7 +38,7 @@
     try {
       await Accounts.Join(account, event.calendarId, event.id)
     } catch (error) {
-      failed = reason(error)
+      failed = `Couldn't open the call: ${reason(error)}`
     } finally {
       joining = false
     }
@@ -31,6 +54,15 @@
   const who = $derived(event.organiser.self ? 'You' : event.organiser.name || event.organiser.email)
 </script>
 
+{#if event.response && !event.organiser.self}
+  <div class="going" role="group" aria-label="Going?">
+    <span>Going?</span>
+    {#each ANSWERS as [value, label] (value)}
+      <button class="quiet" aria-pressed={mine === value} disabled={answering !== ''} onclick={() => respond(value)}>{answering === value ? '…' : label}</button>
+    {/each}
+    {#if event.repeats}<span class="meta small">This time only</span>{/if}
+  </div>
+{/if}
 <dl>
   {#if event.location}<dt>Where</dt><dd>{event.location}</dd>{/if}
   {#if event.meeting}
@@ -44,10 +76,21 @@
     <dd>{event.guests.map((g) => (g.self ? 'You' : g.name || g.email)).join(', ')}</dd>
   {/if}
 </dl>
-{#if failed}<p class="problem" role="alert">Couldn't open the call: {failed}</p>{/if}
+{#if failed}<p class="problem" role="alert">{failed}</p>{/if}
 {#if event.notes}<p class="notes">{notesText(event.notes)}</p>{/if}
 
 <style>
+  .going {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 4px 14px;
+    font-size: 13px;
+  }
+  .going [aria-pressed='true'] {
+    background: var(--paper-deep);
+    font-weight: 600;
+  }
   dl {
     display: grid;
     grid-template-columns: auto 1fr;

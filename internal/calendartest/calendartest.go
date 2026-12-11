@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -35,8 +36,9 @@ type Calendar struct {
 
 	mu       sync.Mutex
 	requests []string
-	refuse   []int           // the statuses to answer the next requests with
-	unshown  map[string]bool // calendars the user doesn't show, by ID
+	refuse   []int             // the statuses to answer the next requests with
+	unshown  map[string]bool   // calendars the user doesn't show, by ID
+	answers  map[string]string // what the account answered invitations, by the event's ID
 }
 
 // New serves account's calendars.
@@ -87,11 +89,24 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 		}
 		return problem(refused, reason, "refused, as the test asked"), nil
 	}
-	if req.Method != http.MethodGet {
-		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading is served"), nil
-	}
 	parts := strings.Split(strings.TrimPrefix(req.URL.EscapedPath(), base+"/"), "/")
 	q := req.URL.Query()
+	if len(parts) == 4 && parts[0] == "calendars" && parts[2] == "events" {
+		id, err1 := url.PathUnescape(parts[1])
+		event, err2 := url.PathUnescape(parts[3])
+		if err1 != nil || err2 != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad ID"), nil
+		}
+		switch req.Method {
+		case http.MethodGet:
+			return c.event(id, event), nil
+		case http.MethodPatch:
+			return c.patch(id, event, req), nil
+		}
+	}
+	if req.Method != http.MethodGet {
+		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading, and answering invitations, are served"), nil
+	}
 	switch {
 	case len(parts) == 3 && parts[0] == "users" && parts[1] == "me" && parts[2] == "calendarList":
 		return c.calendarList(q), nil
@@ -240,6 +255,9 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 		for _, a := range e.Attendees {
 			g := c.person(a.Address)
 			g["responseStatus"] = a.Response
+			if answer, ok := c.answered(j["id"].(string)); ok && g["self"] == true {
+				g["responseStatus"] = answer
+			}
 			if a.Optional {
 				g["optional"] = true
 			}
@@ -282,4 +300,116 @@ func problem(status int, reason, message string) *http.Response {
 		"code": status, "message": message, "errors": []map[string]any{{"reason": reason, "message": message}},
 	}})
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}
+}
+
+// answered is what the account answered the invitation to an event, by its ID, if it has.
+func (c *Calendar) answered(id string) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, ok := c.answers[id]
+	return a, ok
+}
+
+// Answers lists what the account answered invitations, by the event's ID.
+func (c *Calendar) Answers() map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.answers)
+}
+
+// find is an event of a calendar, by its ID: one that doesn't repeat, or one time of one that
+// does, its ID ending in when it starts.
+func (c *Calendar) find(calendarID, id string) (instance, bool) {
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
+	if i < 0 {
+		return instance{}, false
+	}
+	cal := c.account.Calendars[i]
+	loc, err := time.LoadLocation(cal.TimeZone)
+	if err != nil {
+		return instance{}, false
+	}
+	for _, e := range cal.Events {
+		if e.Status == "cancelled" || !strings.HasPrefix(id, e.ID) {
+			continue
+		}
+		if len(e.Recurrence) == 0 {
+			if id == e.ID {
+				return c.instance(e, e.Start, loc), true
+			}
+			continue
+		}
+		layout := "20060102T150405Z"
+		if e.AllDay {
+			layout = "20060102"
+		}
+		at, err := time.Parse(layout, strings.TrimPrefix(id, e.ID+"_"))
+		if err != nil {
+			continue
+		}
+		for _, s := range Starts(e, loc, at.Add(time.Second)) {
+			if s.Equal(at) {
+				return c.instance(e, s, loc), true
+			}
+		}
+	}
+	return instance{}, false
+}
+
+func (c *Calendar) event(calendarID, id string) *http.Response {
+	in, ok := c.find(calendarID, id)
+	if !ok {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	return answer(in.json)
+}
+
+// patch takes a change to an event's guests: only the account's own answer may change, and
+// every guest must still be there, as Google takes the list given as the whole list.
+func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Response {
+	in, ok := c.find(calendarID, id)
+	if !ok {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	var body struct {
+		Attendees []map[string]any `json:"attendees"`
+	}
+	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
+		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
+	}
+	had, _ := in.json["attendees"].([]map[string]any)
+	if len(had) == 0 {
+		return problem(http.StatusBadRequest, "badRequest", "the event has no guests to answer as")
+	}
+	if len(body.Attendees) != len(had) {
+		return problem(http.StatusBadRequest, "badRequest", fmt.Sprintf("%d guests given, of %d: the others would be dropped", len(body.Attendees), len(had)))
+	}
+	answer := ""
+	for i, g := range body.Attendees {
+		was := had[i]
+		if g["email"] != was["email"] {
+			return problem(http.StatusBadRequest, "badRequest", "the guests given aren't the event's")
+		}
+		if g["responseStatus"] == was["responseStatus"] {
+			continue
+		}
+		if was["self"] != true {
+			return problem(http.StatusForbidden, "forbidden", "only the account's own answer can be changed")
+		}
+		answer, _ = g["responseStatus"].(string)
+	}
+	switch answer {
+	case "accepted", "declined", "tentative":
+	case "":
+		return c.event(calendarID, id) // nothing changed
+	default:
+		return problem(http.StatusBadRequest, "badRequest", "no such answer: "+answer)
+	}
+	c.mu.Lock()
+	if c.answers == nil {
+		c.answers = map[string]string{}
+	}
+	c.answers[id] = answer
+	c.mu.Unlock()
+	return c.event(calendarID, id)
 }

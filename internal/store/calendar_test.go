@@ -67,6 +67,26 @@ func TestKeepingTheCalendars(t *testing.T) {
 		t.Errorf("an event of another calendar: %v (%v)", ok, err)
 	}
 
+	// An answer kept: the event's, and the account's among its guests; no other event changed.
+	k.Events[2].Guests = []calendar.Guest{{Person: calendar.Person{Email: "a@example.com"}, Response: "accepted"}, {Person: calendar.Person{Email: "me@example.com", Self: true}, Response: "needsAction"}}
+	k.Events[2].Response = "needsAction"
+	if err := s.KeepCalendars(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetResponse(ctx, "team", "both", "declined"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetResponse(ctx, "team", "nothing", "declined"); err != nil {
+		t.Errorf("an event not kept: %v", err)
+	}
+	e, _, _ := s.Event(ctx, "team", "both")
+	if e.Response != "declined" || e.Guests[1].Response != "declined" || e.Guests[0].Response != "accepted" {
+		t.Errorf("answered: %+v", e)
+	}
+	if mine, _, _ := s.Event(ctx, "main", "both"); mine.Response != "" {
+		t.Errorf("the same ID in another calendar was answered too: %+v", mine)
+	}
+
 	// Kept again, it is all replaced: a calendar gone, and its events with it.
 	k.Calendars, k.Events = cals[:1], k.Events[:1]
 	if err := s.KeepCalendars(ctx, k); err != nil {

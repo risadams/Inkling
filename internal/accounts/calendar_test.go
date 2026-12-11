@@ -3,6 +3,7 @@ package accounts
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -251,6 +252,78 @@ func TestJoiningACall(t *testing.T) {
 		}
 		if len(r.opened) != 1 {
 			t.Errorf("opened %v", r.opened)
+		}
+	})
+}
+
+func TestAnsweringFromTheCalendar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+
+		from := accounttest.Now.AddDate(0, 0, -30)
+		window := [2]string{from.Format(time.RFC3339), from.AddDate(0, 0, 100).Format(time.RFC3339)}
+		agenda, err := s.Agenda(t.Context(), a.Name, window[0], window[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var invited, alone calendar.Event
+		for _, e := range agenda.Events {
+			if e.Response == "needsAction" && invited.ID == "" {
+				invited = e
+			}
+			if len(e.Guests) == 0 && alone.ID == "" {
+				alone = e
+			}
+		}
+		if invited.ID == "" || alone.ID == "" {
+			t.Fatal("no unanswered invitation, or no event of the account's own")
+		}
+		reads := len(r.google.calendar.Requests())
+		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "accepted"); err != nil {
+			t.Fatal(err)
+		}
+		// Shown at once, before the calendars are read again.
+		agenda, _ = s.Agenda(t.Context(), a.Name, window[0], window[1])
+		i := slices.IndexFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == invited.ID && e.CalendarID == invited.CalendarID })
+		if i < 0 || agenda.Events[i].Response != "accepted" {
+			t.Errorf("after answering, the event shows %+v", agenda.Events[i])
+		}
+		if r.google.calendar.Answers()[invited.ID] != "accepted" {
+			t.Errorf("Google holds %v", r.google.calendar.Answers())
+		}
+		// And then read again, Google's answer kept.
+		synctest.Wait()
+		if lists := slices.ContainsFunc(r.google.calendar.Requests()[reads:], func(req string) bool { return strings.HasPrefix(req, "/users/me/calendarList") }); !lists {
+			t.Error("the calendars weren't read again after answering")
+		}
+		agenda, _ = s.Agenda(t.Context(), a.Name, window[0], window[1])
+		i = slices.IndexFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == invited.ID && e.CalendarID == invited.CalendarID })
+		if agenda.Events[i].Response != "accepted" {
+			t.Errorf("read again, the event shows %+v", agenda.Events[i])
+		}
+
+		if err := s.Respond(t.Context(), a.Name, alone.CalendarID, alone.ID, "accepted"); err == nil || !strings.Contains(err.Error(), "aren't invited") {
+			t.Errorf("an event nobody is invited to: %v", err)
+		}
+		// Google refusing: nothing kept changes.
+		r.google.calendar.Refuse(http.StatusInternalServerError)
+		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "declined"); err == nil {
+			t.Error("Google refused, and the answer was taken")
+		}
+		agenda, _ = s.Agenda(t.Context(), a.Name, window[0], window[1])
+		if agenda.Events[i].Response != "accepted" {
+			t.Errorf("after Google refused: %+v", agenda.Events[i])
 		}
 	})
 }

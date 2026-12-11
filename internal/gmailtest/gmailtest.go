@@ -45,6 +45,7 @@ const (
 	CostProfile     = 1
 	CostHistory     = 2
 	CostModify      = 10 // threads.modify
+	CostAttachment  = 5  // messages.attachments.get
 	CostSendAs      = 1
 	CostLabelCreate = 5
 	CostLabelDelete = 5
@@ -57,6 +58,8 @@ type Gmail struct {
 	threads map[string][]int // a conversation's messages, oldest first
 
 	mu        sync.Mutex
+	pictures  map[string]pictured // messages given pictures by a test
+	fetched   []string            // the attachments asked for, in order
 	units     int
 	requests  []string
 	refuse    []int // the statuses to answer the next fetches with, instead of the message
@@ -417,7 +420,25 @@ func (g *Gmail) parts(n int, m accounttest.Message, payload map[string]any) {
 	body := g.account.Body(n)
 	text := leaf("text/plain; charset=UTF-8", "", body.Text)
 	content := text
-	if body.HTML != "" {
+	g.mu.Lock()
+	pics, pictured := g.pictures[m.ID]
+	g.mu.Unlock()
+	if pictured {
+		related := []any{leaf("text/html; charset=UTF-8", "", pics.html)}
+		for i, pic := range pics.images {
+			part := leaf(pic.Type, "", string(pic.Data))
+			part["headers"] = append(part["headers"].([]map[string]string), map[string]string{"name": "Content-ID", "value": "<" + pic.CID + ">"})
+			if !pic.Small {
+				part["body"] = map[string]any{"size": len(pic.Data), "attachmentId": fmt.Sprintf("pic-%s-%d", m.ID, i)}
+			}
+			related = append(related, part)
+		}
+		content = map[string]any{"mimeType": "multipart/alternative", "filename": "", "body": map[string]any{"size": 0},
+			"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/alternative; boundary=alt"}},
+			"parts": []any{text, map[string]any{"mimeType": "multipart/related", "filename": "", "body": map[string]any{"size": 0},
+				"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/related; boundary=rel"}},
+				"parts":   related}}}
+	} else if body.HTML != "" {
 		content = map[string]any{"mimeType": "multipart/alternative", "filename": "", "body": map[string]any{"size": 0},
 			"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/alternative; boundary=alt"}},
 			"parts":   []any{text, leaf("text/html; charset=UTF-8", "", body.HTML)}}
@@ -637,6 +658,21 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		}
 		status, header, body = success(map[string]any{"id": id})
 		return status, header, body, true
+	case req.Method == http.MethodGet && strings.HasPrefix(path, "messages/") && strings.Contains(path, "/attachments/"):
+		g.spend(CostAttachment)
+		id, aid, _ := strings.Cut(strings.TrimPrefix(path, "messages/"), "/attachments/")
+		g.mu.Lock()
+		pics := g.pictures[id]
+		g.fetched = append(g.fetched, aid)
+		g.mu.Unlock()
+		for i, pic := range pics.images {
+			if !pic.Small && aid == fmt.Sprintf("pic-%s-%d", id, i) {
+				status, header, body = success(map[string]any{"size": len(pic.Data), "data": base64.URLEncoding.EncodeToString(pic.Data)})
+				return status, header, body, true
+			}
+		}
+		status, header, body = refusal(http.StatusNotFound)
+		return status, header, body, true
 	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
 		g.spend(CostLabelDelete)
 		id := strings.TrimPrefix(path, "labels/")
@@ -651,4 +687,36 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		return http.StatusNoContent, nil, nil, true
 	}
 	return 0, nil, nil, false
+}
+
+// Picture is an image a test attaches to a message and shows in its HTML.
+type Picture struct {
+	CID  string
+	Type string
+	Data []byte
+	// Small pictures come inside the message, as Gmail sends small parts; others are
+	// fetched by their attachment ID.
+	Small bool
+}
+
+type pictured struct {
+	html   string
+	images []Picture
+}
+
+// Pictures gives a message HTML of a test's own that shows pictures attached to it, by cid:.
+func (g *Gmail) Pictures(id, html string, images ...Picture) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.pictures == nil {
+		g.pictures = map[string]pictured{}
+	}
+	g.pictures[id] = pictured{html: html, images: images}
+}
+
+// Fetched lists the attachments asked for, in order.
+func (g *Gmail) Fetched() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.fetched)
 }

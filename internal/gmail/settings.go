@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -126,4 +127,27 @@ func (p *Provider) threadPost(ctx context.Context, threadID, verb string) error 
 	return p.send(ctx, costModify, func() (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/threads/"+url.PathEscape(threadID)+"/"+verb, nil)
 	}, func(*http.Response) error { return nil })
+}
+
+// costAttachment is what messages.attachments.get costs, in quota units.
+const costAttachment = 5
+
+// maxImage is the largest image attached to a message that Inkling fetches to show.
+const maxImage = 10 << 20
+
+// Attachment fetches the bytes of something attached to a message (users.messages.
+// attachments.get).
+func (p *Provider) Attachment(ctx context.Context, messageID, attachmentID string) ([]byte, error) {
+	var answer struct {
+		Size int    `json:"size"`
+		Data string `json:"data"`
+	}
+	path := "/gmail/v1/users/me/messages/" + url.PathEscape(messageID) + "/attachments/" + url.PathEscape(attachmentID)
+	if err := p.get(ctx, costAttachment, path, &answer); err != nil {
+		return nil, err
+	}
+	if answer.Size > maxImage || len(answer.Data) > maxImage*4/3+4 {
+		return nil, fmt.Errorf("gmail: the attachment is %d bytes, more than Inkling shows", answer.Size)
+	}
+	return unbase64(answer.Data)
 }

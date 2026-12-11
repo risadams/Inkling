@@ -102,6 +102,21 @@ CREATE TABLE synced (
 	position TEXT NOT NULL
 ) STRICT;
 `,
+	// 3: images attached to a message and shown in its body (cid: addresses). A body records
+	// them as it is kept; their bytes are fetched when the message is first opened, and kept.
+	// A body kept before this step doesn't say what it has (parts_known is 0).
+	`
+ALTER TABLE bodies ADD COLUMN parts_known INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE inline (
+	message    INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+	cid        TEXT NOT NULL,
+	type       TEXT NOT NULL,
+	attachment TEXT NOT NULL,
+	data       BLOB,
+	PRIMARY KEY (message, cid)
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

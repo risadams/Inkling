@@ -106,6 +106,18 @@ func (m *message) body() store.Body {
 	b := store.Body{ID: m.ID}
 	var text, page bool
 	m.Payload.walk(func(p *part) {
+		// An image with a Content-ID is one the HTML may show, by cid:, whether or not it is
+		// also listed as an attachment.
+		if cid := strings.Trim(strings.TrimSpace(p.header("Content-ID")), "<>"); cid != "" && strings.HasPrefix(strings.ToLower(p.MimeType), "image/") {
+			in := store.Inline{CID: cid, Type: strings.ToLower(p.MimeType), Attachment: p.Body.AttachmentID}
+			if p.Body.Data != "" {
+				in.Data, _ = unbase64(p.Body.Data)
+			}
+			if in.Attachment != "" || in.Data != nil {
+				b.Inline = append(b.Inline, in)
+			}
+			return
+		}
 		if p.attachment() || p.Body.Data == "" {
 			return
 		}

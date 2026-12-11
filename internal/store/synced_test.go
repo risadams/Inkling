@@ -42,7 +42,8 @@ func TestADatabaseFromVersionOneTakesOnTheSyncPosition(t *testing.T) {
 	if err := s.PutHeaders(context.Background(), []Header{{ID: "1", ThreadID: "1", Subject: "kept"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`DROP TABLE synced; PRAGMA user_version = 1`); err != nil {
+	// Undo steps 3 and 2.
+	if _, err := s.DB().Exec(`DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; DROP TABLE synced; PRAGMA user_version = 1`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

@@ -80,7 +80,8 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			Attachments: nonNil(h.Attachments),
 		}
 		if b := bodies[i]; b != nil {
-			result := cleaned(b)
+			b, images := s.inlineImages(ctx, y, db, b)
+			result := cleaned(b, images)
 			m.Frame, m.Blocked = s.o.Frames.Show(result.HTML), len(result.Blocked)
 			shown = append(shown, m.Frame)
 		}
@@ -226,8 +227,62 @@ func (s *Service) fetchConversation(ctx context.Context, y *syncing, db *store.S
 
 // cleaned is a body made safe to show. Images attached to the message aren't fetched yet, so
 // they show as missing; remote ones are blocked and counted (ADR 0007).
-func cleaned(b *store.Body) clean.Result {
-	return clean.HTML(bodyHTML(b), clean.Options{})
+func cleaned(b *store.Body, images map[string]clean.Image) clean.Result {
+	return clean.HTML(bodyHTML(b), clean.Options{Attached: func(cid string) (clean.Image, bool) {
+		img, ok := images[strings.ToLower(cid)]
+		return img, ok
+	}})
+}
+
+// maxInline is the most images attached to one message that opening it fetches.
+const maxInline = 30
+
+// inlineImages finds the images attached to a message that its HTML shows by cid:, fetching
+// from Gmail, as the user's own work, those not kept yet (5 units each), and keeping them.
+// A body kept before Inkling recorded its images is fetched again first, once. What can't be
+// fetched shows as missing: the message still opens.
+func (s *Service) inlineImages(ctx context.Context, y *syncing, db *store.Store, b *store.Body) (*store.Body, map[string]clean.Image) {
+	if !strings.Contains(strings.ToLower(b.HTML), "cid:") {
+		return b, nil
+	}
+	y.mu.Lock()
+	provider := y.gmail
+	y.mu.Unlock()
+	user := quota.WithPriority(ctx, quota.Foreground)
+	if !b.PartsKnown && provider != nil {
+		if again, err := provider.Bodies(user, []string{b.ID}); err == nil && len(again) == 1 {
+			if err := db.PutBodies(ctx, again); err == nil {
+				refetched := again[0]
+				refetched.Inline, refetched.PartsKnown = nil, true
+				b = &refetched
+			}
+		}
+	}
+	list, err := db.InlineOf(ctx, b.ID)
+	if err != nil {
+		return b, nil
+	}
+	html := strings.ToLower(b.HTML)
+	images := map[string]clean.Image{}
+	fetched := 0
+	for _, in := range list {
+		if !strings.Contains(html, "cid:"+strings.ToLower(in.CID)) {
+			continue
+		}
+		if in.Data == nil && in.Attachment != "" && provider != nil && fetched < maxInline {
+			fetched++
+			data, err := provider.Attachment(user, b.ID, in.Attachment)
+			if err != nil {
+				continue
+			}
+			in.Data = data
+			_ = db.KeepInline(ctx, b.ID, in.CID, data)
+		}
+		if in.Data != nil {
+			images[strings.ToLower(in.CID)] = clean.Image{Type: in.Type, Data: in.Data}
+		}
+	}
+	return b, images
 }
 
 // bodyHTML is a body as HTML: its HTML part, or its text part, escaped, kept as it is laid

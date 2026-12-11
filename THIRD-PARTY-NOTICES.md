@@ -14,14 +14,24 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | --- | --- | --- |
 | [git.sr.ht/~jackmordaunt/go-toast/v2](https://git.sr.ht/~jackmordaunt/go-toast) | MIT | Copyright (c) 2023 Jack Mordaunt |
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | Copyright (c) 2025 Coder |
+| [github.com/danieljoos/wincred](https://github.com/danieljoos/wincred) | MIT | Copyright (c) 2014 Daniel Joos |
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 | Copyright 2022-2026 The Ebitengine Authors |
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT | Copyright © 2013-2017 Yasuhiro Matsumoto |
 | [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause | Copyright (c) 2013, Georg Reinke, Google |
+| [github.com/keybase/go-keychain](https://github.com/keybase/go-keychain) | MIT | Copyright (c) 2015 Keybase |
+| [github.com/ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3) | MIT | Copyright (c) 2023 Nuno Cruces |
+| [github.com/ncruces/go-sqlite3-wasm/v6](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0 | Copyright (c) 2026 Nuno Cruces |
+| [github.com/ncruces/julianday](https://github.com/ncruces/julianday) | MIT | Copyright (c) 2022 Nuno Cruces |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
+| [github.com/zalando/go-keyring](https://github.com/zalando/go-keyring) | MIT | Copyright (c) 2016 Zalando SE |
+| [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause | Copyright 2009 The Go Authors |
+| [lukechampine.com/adiantum](https://github.com/lukechampine/adiantum) | MIT | Copyright (c) 2019 Luke Champine |
 
 go-toast is offered under the MIT licence or the Unlicense. Inkling takes it under MIT.
+
+go-sqlite3-wasm is SQLite turned into Go. Its author's own part is under MIT No Attribution, which asks for nothing. SQLite itself is in the public domain, and has a row of its own below.
 
 ## Packages in the page
 
@@ -47,6 +57,8 @@ Some of the above carry work by others under a notice of its own. Nothing can ch
 | [is-callable](https://github.com/inspect-js/is-callable) | MIT | Copyright (c) 2015 Jordan Harband | @wailsio/runtime |
 | [htmx](https://github.com/bigskysoftware/htmx) | BSD-2-Clause | Copyright (c) 2020, Big Sky Software | @wailsio/runtime |
 | [is-promise](https://github.com/then/is-promise) | MIT | Copyright (c) 2014 Forbes Lindesay | svelte |
+| [SQLite 3.55.0](https://sqlite.org/copyright.html) | Public domain | No copyright is claimed | go-sqlite3-wasm |
+| [chacha20](https://github.com/aead/chacha20) | MIT | Copyright (c) 2016 Andreas Auernhammer | adiantum |
 
 The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. The three images under `build/` are still the template's own: `appicon.png`, which becomes the app's icon, and the two that the macOS disk image uses. All of it comes under Wails's MIT licence.
 
@@ -149,6 +161,38 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### MIT-0
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Public domain
+
+SQLite's authors give it no licence, only this blessing in place of one:
+
+```text
+The author disclaims copyright to this source code.  In place of
+a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.
 ```
 
 ### Apache-2.0

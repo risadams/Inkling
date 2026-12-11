@@ -316,3 +316,28 @@ func TestWorkIsBackgroundUnlessMarked(t *testing.T) {
 		t.Errorf("work marked background again is %v", p)
 	}
 }
+
+func TestInWindowIsTheLastWindowOnly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := Gmail()
+		ctx := WithPriority(t.Context(), Background)
+		for range 3 {
+			if err := l.Take(ctx, Background, 2000); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := l.Take(t.Context(), Foreground, 100); err != nil {
+			t.Fatal(err)
+		}
+		if b, f := l.InWindow(); b+f > GmailPerMinute || f != 100 {
+			t.Errorf("in the window: %d and %d", b, f)
+		}
+		time.Sleep(time.Minute)
+		if b, f := l.InWindow(); b != 0 || f != 0 {
+			t.Errorf("a minute later: %d and %d", b, f)
+		}
+		if b, f := l.Spent(); b != 6000 || f != 100 {
+			t.Errorf("in all: %d and %d", b, f)
+		}
+	})
+}

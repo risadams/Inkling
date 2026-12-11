@@ -123,18 +123,24 @@ type Status struct {
 	// NeedsSignIn.
 	Problem     string `json:"problem,omitempty"`
 	NeedsSignIn bool   `json:"needsSignIn"`
-	// InboxMs is how long the inbox took to be ready after sign-in, in milliseconds, when
-	// this launch signed it in (#34).
+	// InboxMs is how long the inbox took to be ready after the account last signed in, in
+	// milliseconds (#34).
 	InboxMs int64 `json:"inboxMs,omitempty"`
-	// Quota is what the account spent in the last minute, of what it may.
+	// Quota is what the account is spending, of what it may.
 	Quota Quota `json:"quota"`
 }
 
-// Quota is an account's spending over the last minute, in Gmail's units.
+// Quota is an account's spending, in Gmail's units.
 type Quota struct {
+	// Background and Foreground are what sync and the user spent in the last minute, of
+	// Limit a minute.
 	Background int `json:"background"`
 	Foreground int `json:"foreground"`
 	Limit      int `json:"limit"`
+	// Average is the share of the quota the sync has spent since it began this launch, until
+	// it finished, as a whole percentage of what the quota allows over that time: 0 before
+	// its first minute is out.
+	Average int `json:"average"`
 }
 
 // State says where everything is.
@@ -143,7 +149,7 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", Quota: Quota{Limit: quota.GmailPerMinute}}
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}}
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -321,9 +327,27 @@ func (s *Service) startSync(a account, token signin.Token, signedIn time.Time) *
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), stage: "starting", signedIn: signedIn}
+	y.onInbox = func(after time.Duration) { s.recordInbox(a.Name, after) }
 	s.syncs[a.Name] = y
 	go s.run(ctx, a, token, y)
 	return y
+}
+
+// recordInbox keeps how long an account's inbox took after it signed in, for the next launch
+// to show too.
+func (s *Service) recordInbox(name string, after time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.book
+	b.Accounts = slices.Clone(b.Accounts)
+	i := slices.IndexFunc(b.Accounts, func(x account) bool { return x.Name == name })
+	if i < 0 {
+		return
+	}
+	b.Accounts[i].InboxMs = after.Milliseconds()
+	if b.write(s.o.Folder) == nil {
+		s.book = b
+	}
 }
 
 // run is one account's sync, until it is done or its context ends. A sync that fails tries
@@ -382,16 +406,19 @@ type syncing struct {
 	inbox    chan struct{} // closed once the first screen of the inbox is kept
 	once     sync.Once
 	signedIn time.Time // when this launch signed the account in; zero if it didn't
+	onInbox  func(after time.Duration)
 
 	mu          sync.Mutex
 	db          *store.Store
 	quota       *quota.Limiter
 	gmail       *gmail.Provider
+	began, over time.Time // when the sync began and finished, this launch
 	stage       string
 	at          mailsync.Progress
 	problem     string
 	needsSignIn bool
 	inboxAfter  time.Duration
+	inboxSeen   bool
 }
 
 var stages = map[mailsync.Stage]string{
@@ -402,10 +429,17 @@ var stages = map[mailsync.Stage]string{
 func (y *syncing) progress(p mailsync.Progress) {
 	y.mu.Lock()
 	y.at, y.stage, y.problem = p, stages[p.Stage], ""
-	if p.Stage >= mailsync.Inbox && y.inboxAfter == 0 && !y.signedIn.IsZero() {
-		y.inboxAfter = time.Since(y.signedIn)
+	tell := false
+	if p.Stage >= mailsync.Inbox && !y.inboxSeen && !y.signedIn.IsZero() {
+		y.inboxAfter, y.inboxSeen, tell = time.Since(y.signedIn), true, true
+	}
+	if p.Stage == mailsync.Done && y.over.IsZero() {
+		y.over = time.Now()
 	}
 	y.mu.Unlock()
+	if tell && y.onInbox != nil {
+		y.onInbox(y.inboxAfter)
+	}
 	if p.Stage >= mailsync.Inbox {
 		y.reachedInbox()
 	}
@@ -431,7 +465,7 @@ func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock(
 
 func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider) {
 	y.mu.Lock()
-	y.quota, y.gmail = l, p
+	y.quota, y.gmail, y.began = l, p, time.Now()
 	y.mu.Unlock()
 }
 
@@ -443,9 +477,23 @@ func (y *syncing) fill(s *Status) {
 	s.Stage = y.stage
 	s.Headers, s.HeadersKept, s.Bodies, s.BodiesKept = y.at.Headers, y.at.HeadersKept, y.at.Bodies, y.at.BodiesKept
 	s.Problem, s.NeedsSignIn = y.problem, y.needsSignIn
-	s.InboxMs = y.inboxAfter.Milliseconds()
+	if y.inboxSeen {
+		s.InboxMs = y.inboxAfter.Milliseconds()
+	}
 	if y.quota != nil {
-		s.Quota.Background, s.Quota.Foreground = y.quota.Spent()
+		s.Quota.Background, s.Quota.Foreground = y.quota.InWindow()
+		end := y.over
+		if end.IsZero() {
+			end = time.Now()
+		}
+		// The quota is counted over a sliding minute, so work that runs for a span spends at
+		// most the span and one more minute's worth: a minute's worth goes at once, at the
+		// start. Counted over the span and that minute, steady work reads at its true rate and
+		// nothing reads above 100%.
+		if took := end.Sub(y.began); took >= time.Minute {
+			background, foreground := y.quota.Spent()
+			s.Quota.Average = int(float64(background+foreground) / (took + time.Minute).Minutes() * 100 / float64(s.Quota.Limit))
+		}
 	}
 }
 

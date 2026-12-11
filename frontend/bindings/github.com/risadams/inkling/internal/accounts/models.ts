@@ -33,12 +33,23 @@ export interface Check {
 }
 
 /**
- * Quota is an account's spending over the last minute, in Gmail's units.
+ * Quota is an account's spending, in Gmail's units.
  */
 export interface Quota {
+    /**
+     * Background and Foreground are what sync and the user spent in the last minute, of
+     * Limit a minute.
+     */
     "background": number;
     "foreground": number;
     "limit": number;
+
+    /**
+     * Average is the share of the quota the sync has spent since it began this launch, until
+     * it finished, as a whole percentage of what the quota allows over that time: 0 before
+     * its first minute is out.
+     */
+    "average": number;
 }
 
 /**
@@ -77,13 +88,13 @@ export interface Status {
     "needsSignIn": boolean;
 
     /**
-     * InboxMs is how long the inbox took to be ready after sign-in, in milliseconds, when
-     * this launch signed it in (#34).
+     * InboxMs is how long the inbox took to be ready after the account last signed in, in
+     * milliseconds (#34).
      */
     "inboxMs"?: number;
 
     /**
-     * Quota is what the account spent in the last minute, of what it may.
+     * Quota is what the account is spending, of what it may.
      */
     "quota": Quota;
 }

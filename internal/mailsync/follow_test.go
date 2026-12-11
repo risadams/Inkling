@@ -5,9 +5,11 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -133,6 +135,47 @@ func TestFollowingNeedsABeginning(t *testing.T) {
 		r.fake.Forget()
 		if _, err := r.follow().Once(t.Context()); !errors.Is(err, mail.ErrTooOld) {
 			t.Errorf("got %v", err)
+		}
+	})
+}
+
+// Labels the user makes in Gmail aren't in its history; they are read again every so often.
+func TestLabelsMadeLaterAreReadAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t, accounttest.Small)
+		if err := r.first().Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		now := accounttest.Now
+		f := r.follow()
+		f.Now = func() time.Time { return now }
+		has := func(name string) bool {
+			labels, err := r.store.Labels(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(labels, func(l store.Label) bool { return l.Name == name })
+		}
+		if _, err := f.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := gmail.New(r.fake, r.limiter).CreateLabel(t.Context(), "Made by a test"); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(5 * time.Minute)
+		before := r.fake.Units()
+		if _, err := f.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if has("Made by a test") || r.fake.Units()-before != gmailtest.CostHistory {
+			t.Error("the labels were read again within ten minutes")
+		}
+		now = now.Add(6 * time.Minute)
+		if _, err := f.Once(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if !has("Made by a test") {
+			t.Error("a label made in Gmail wasn't read after ten minutes")
 		}
 	})
 }

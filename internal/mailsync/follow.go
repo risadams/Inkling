@@ -27,6 +27,12 @@ type Follow struct {
 	Window Window
 	// Now is the clock. The clock's when nil.
 	Now func() time.Time
+	// LabelsEvery is how often the account's labels are read again (1 unit), for labels the
+	// user makes, renames or deletes, which Gmail's history doesn't tell of. Ten minutes when
+	// zero.
+	LabelsEvery time.Duration
+
+	labelsAt time.Time
 }
 
 // Once applies what changed since the store's position, and moves the position on. It says
@@ -40,6 +46,9 @@ func (f *Follow) Once(ctx context.Context) (int, error) {
 	}
 	if since == "" {
 		return 0, ErrNotBegun
+	}
+	if err := f.readLabels(ctx); err != nil {
+		return 0, err
 	}
 	changes, err := f.Provider.Changes(ctx, since)
 	if err != nil {
@@ -87,6 +96,30 @@ func (f *Follow) Once(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return len(changes.Each), nil
+}
+
+// readLabels reads the account's labels again when they are due.
+func (f *Follow) readLabels(ctx context.Context) error {
+	now := time.Now()
+	if f.Now != nil {
+		now = f.Now()
+	}
+	every := f.LabelsEvery
+	if every == 0 {
+		every = 10 * time.Minute
+	}
+	if !f.labelsAt.IsZero() && now.Sub(f.labelsAt) < every {
+		return nil
+	}
+	labels, err := f.Provider.Labels(ctx)
+	if err != nil {
+		return fmt.Errorf("mailsync: labels: %w", err)
+	}
+	if err := f.Store.PutLabels(ctx, labels); err != nil {
+		return err
+	}
+	f.labelsAt = now
+	return nil
 }
 
 // fetch keeps the headers of messages that arrived, and the bodies of those inside the

@@ -36,6 +36,36 @@ export interface Check {
 }
 
 /**
+ * Folder is one of an account's labels, as the page lists it.
+ */
+export interface Folder {
+    /**
+     * Gmail's ID: INBOX, or Label_12 for one of the user's own
+     */
+    "id": string;
+
+    /**
+     * what the user sees; a nested label's name has slashes
+     */
+    "name": string;
+
+    /**
+     * whether it is one of Gmail's own
+     */
+    "system": boolean;
+
+    /**
+     * its unread conversations, among those kept
+     */
+    "unread": number;
+
+    /**
+     * its conversations kept
+     */
+    "total": number;
+}
+
+/**
  * Message is one message of an open conversation, as the page shows it.
  */
 export interface Message {

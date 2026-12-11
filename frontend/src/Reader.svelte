@@ -58,6 +58,15 @@
     }
   }
 
+  async function startForward(messageID: string) {
+    failed = ''
+    try {
+      reply(await Accounts.Forward(account, threadID, messageID))
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+
   async function startReply(messageID: string, all: boolean) {
     failed = ''
     try {
@@ -218,6 +227,7 @@
               {:else}
                 <button onclick={() => startReply(m.id, false)}>Reply</button>
                 <button onclick={() => startReply(m.id, true)}>Reply all</button>
+                <button onclick={() => startForward(m.id)}>Forward</button>
               {/if}
             </div>
             {#if m.blocked}

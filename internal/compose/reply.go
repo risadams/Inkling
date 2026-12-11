@@ -59,12 +59,8 @@ func has(list []store.Address, a store.Address) bool {
 
 // quote writes who wrote the original and when, then its text, each line marked.
 func quote(original store.Header, text string) string {
-	who := original.From.Email
-	if original.From.Name != "" {
-		who = original.From.Name + " <" + original.From.Email + ">"
-	}
 	var b strings.Builder
-	b.WriteString("On " + original.Received.Format("Mon, 2 Jan 2006 at 15:04") + ", " + who + " wrote:\n")
+	b.WriteString("On " + original.Received.Format("Mon, 2 Jan 2006 at 15:04") + ", " + person(original.From) + " wrote:\n")
 	for _, line := range strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n") {
 		if strings.HasPrefix(line, ">") {
 			b.WriteString(">" + line + "\n")
@@ -73,4 +69,42 @@ func quote(original store.Header, text string) string {
 		}
 	}
 	return b.String()
+}
+
+// Forward starts passing a message on to someone new: "Fwd: " once, and the original under a
+// line that says it is one, with who wrote it, when, to whom and about what. It starts a
+// conversation of its own, to nobody yet; the original's files are the caller's to attach.
+func Forward(original store.Header, text string) Draft {
+	s := strings.TrimSpace(original.Subject)
+	if lower := strings.ToLower(s); !strings.HasPrefix(lower, "fwd:") && !strings.HasPrefix(lower, "fw:") {
+		s = "Fwd: " + s
+	}
+	var b strings.Builder
+	b.WriteString("\n\n---------- Forwarded message ---------\n")
+	b.WriteString("From: " + person(original.From) + "\n")
+	b.WriteString("Date: " + original.Received.Format("Mon, 2 Jan 2006 at 15:04") + "\n")
+	b.WriteString("Subject: " + oneLine(original.Subject) + "\n")
+	for _, field := range []struct {
+		name string
+		list []store.Address
+	}{{"To", original.To}, {"Cc", original.Cc}} {
+		if len(field.list) == 0 {
+			continue
+		}
+		var people []string
+		for _, a := range field.list {
+			people = append(people, person(a))
+		}
+		b.WriteString(field.name + ": " + strings.Join(people, ", ") + "\n")
+	}
+	b.WriteString("\n" + strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n") + "\n")
+	return Draft{Subject: s, Text: b.String()}
+}
+
+// person is an address as people read it: Name <email>, or the email alone.
+func person(a store.Address) string {
+	if a.Name == "" {
+		return a.Email
+	}
+	return oneLine(a.Name) + " <" + a.Email + ">"
 }

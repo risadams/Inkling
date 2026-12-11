@@ -68,10 +68,7 @@ func (s *Service) Reply(ctx context.Context, name, threadID, messageID string, a
 	if i < 0 {
 		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
-	original, text := headers[i], ""
-	if bodies[i] != nil {
-		text = bodies[i].Text
-	}
+	original, text := headers[i], quotable(bodies[i])
 	var mine []string
 	for _, id := range ids {
 		mine = append(mine, id.Email)
@@ -79,6 +76,65 @@ func (s *Service) Reply(ctx context.Context, name, threadID, messageID string, a
 	d := compose.Reply(original, text, mine, all)
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
 	return d, nil
+}
+
+// quotable is what a message says, to quote: its text, or what its HTML says when it has
+// none.
+func quotable(b *store.Body) string {
+	switch {
+	case b == nil:
+		return ""
+	case strings.TrimSpace(b.Text) != "":
+		return b.Text
+	default:
+		return compose.TextOf(b.HTML)
+	}
+}
+
+// Forward starts passing a message on: its text quoted under who wrote it, when and to whom,
+// and its files attached (fetched from Gmail, 65 units each). It comes from the address the
+// message was sent to, when that is one of the account's.
+func (s *Service) Forward(ctx context.Context, name, threadID, messageID string) (compose.Draft, error) {
+	ids, err := s.Identities(ctx, name)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return compose.Draft{}, errors.Join(err, errors.New("the account isn't open yet"))
+	}
+	headers, bodies, err := db.Conversation(ctx, threadID)
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
+	if i < 0 {
+		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
+	}
+	original := headers[i]
+	d := compose.Forward(original, quotable(bodies[i]))
+	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
+	if d.Files, err = s.holdFilesOf(ctx, provider, original); err != nil {
+		return compose.Draft{}, err
+	}
+	return d, nil
+}
+
+// holdFilesOf fetches a message's files from Gmail (65 units each) and holds them to attach.
+func (s *Service) holdFilesOf(ctx context.Context, provider *gmail.Provider, h store.Header) ([]compose.Attached, error) {
+	var files []compose.Attached
+	for n := range h.Attachments {
+		a, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), h.ID, n)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, s.hold(heldFile{name: a.Name, kind: a.Type, data: data, size: len(data)}))
+	}
+	return files, nil
 }
 
 // from is who a reply comes from: the first of the account's addresses among those given, or
@@ -211,12 +267,8 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 		d.Text = bodies[i].Text
 	}
 	// Its files come with it, or saving it again would drop them.
-	for n := range h.Attachments {
-		a, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
-		if err != nil {
-			return compose.Draft{}, err
-		}
-		d.Files = append(d.Files, s.hold(heldFile{name: a.Name, kind: a.Type, data: data, size: len(data)}))
+	if d.Files, err = s.holdFilesOf(ctx, provider, h); err != nil {
+		return compose.Draft{}, err
 	}
 	return d, nil
 }

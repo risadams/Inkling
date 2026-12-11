@@ -71,6 +71,17 @@ tasks:
     cmds:
       - go test -p 1 -parallel {{.SHARE}} {{.PKG}}
 
+  bench:
+    summary: Runs the benchmark, which takes several minutes and most of one core
+    desc: |
+      Run it before each milestone tag (docs/PLAN.md). It builds the reference set of
+      internal/accounttest under each cipher, about 1 GB in the temporary folder, and prints
+      the medians. INKLING_BENCH_DIR names another folder for the databases.
+    env:
+      INKLING_BENCH: "1"
+    cmds:
+      - go test -count=1 -timeout 60m -v -run Store ./internal/bench/
+
   test:unit:
     summary: Runs the frontend's unit tests
     dir: frontend

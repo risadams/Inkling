@@ -394,7 +394,7 @@
       <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
     {/key}
   {:else if selected && reading}
-    <Reader account={selected.name} threadID={reading} {folder} close={() => (reading = '')} opened={() => {
+    <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
     }} acted={(action) => acted(selected.name, reading, action)} reply={(d) => (composing = d)} />

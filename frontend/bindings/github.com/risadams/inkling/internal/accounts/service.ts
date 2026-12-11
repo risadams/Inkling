@@ -90,6 +90,14 @@ export function Inbox(name: string, limit: number): $CancellablePromise<store$0.
 }
 
 /**
+ * Label puts one of the user's own labels on a conversation, or takes it off: at once here,
+ * then in Gmail (10 units), and back if Gmail refuses.
+ */
+export function Label(name: string, threadID: string, labelID: string, on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2536467931, name, threadID, labelID, on);
+}
+
+/**
  * List returns a page of one of an account's folders, by its ID: the newest conversations,
  * or those after where an earlier page ended (after, as its Next gave). At most 1,000.
  */

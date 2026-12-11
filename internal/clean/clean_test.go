@@ -348,7 +348,6 @@ func FuzzClean(f *testing.F) {
 	})
 }
 
-
 // newsletter is a heavy marketing message: a stylesheet, and many styled rows of images and links.
 func newsletter() string {
 	var b strings.Builder

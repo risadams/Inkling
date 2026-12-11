@@ -94,6 +94,16 @@ export function SaveClient(id: string, secret: string): $CancellablePromise<void
 }
 
 /**
+ * Search finds an account's conversations by the words typed, newest first: in subjects, in
+ * who wrote and was written to, and in the text of messages whose bodies are kept (the last
+ * month, by default). At most limit, up to 200. Words are matched as they begin, so "inv"
+ * finds "invoice".
+ */
+export function Search(name: string, typed: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
+    return $Call.ByID(2065792907, name, typed, limit);
+}
+
+/**
  * SignIn signs an account in through the browser, then begins its first sync and returns
  * once the first screen of its inbox can be shown. hint is the address to offer, or "". An
  * account that signs in again keeps its name and its database. Cancelling the call stops

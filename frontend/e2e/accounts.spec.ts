@@ -406,3 +406,31 @@ test('shows more of a folder when asked, and keeps it as the list is read again'
   expect(backend.calls.filter(([m]) => m === 'accounts.List').length).toBeLessThan(10)
   expect(errors).toEqual([])
 })
+
+test('searches mail, and goes back to the folder when cleared', async ({ page, open, errors, outside }) => {
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1), conversation(2)]),
+    'accounts.Search': (_name: unknown, typed: unknown) => (typed === 'invoice' ? [conversation(9, { Subject: 'Invoice 42' })] : []),
+  })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  const box = page.getByRole('searchbox', { name: 'Search mail' })
+
+  await box.fill('invoice')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list).toContainText('Invoice 42')
+  expect(backend.calls).toContainEqual(['accounts.Search', 'a0123456789', 'invoice', 200])
+  // Typed letter by letter, it is searched once the typing stops, not for each letter.
+  expect(backend.calls.filter(([m]) => m === 'accounts.Search').length).toBeLessThan(3)
+
+  await box.fill('nothing like it')
+  await expect(page.getByText('Nothing found for “nothing like it”.', { exact: false })).toBeVisible()
+
+  await box.press('Escape')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inbox')
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

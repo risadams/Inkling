@@ -66,6 +66,17 @@
     checking = ''
   }
 
+  // Asks Go to look for new mail now, and reads the state again shortly after.
+  async function checkNow(name: string) {
+    try {
+      await Accounts.Refresh(name)
+    } catch (error) {
+      checks[name] = reason(error)
+      return
+    }
+    setTimeout(changed, 1500)
+  }
+
   let inbox = $state<Conversation[]>([])
   let inboxFailed = $state('')
   let inboxOf = ''
@@ -88,6 +99,7 @@
   $effect(() => {
     const name = selected?.name
     void selected?.stage
+    void selected?.changed
     if (!name) {
       inbox = []
       return
@@ -120,6 +132,7 @@
           {#if account.quota.average}<dt>Average</dt><dd>{account.quota.average}% of the quota</dd>{/if}
           {#if account.headers}<dt>Headers</dt><dd>{count(account.headersKept)} / {count(account.headers)}</dd>{/if}
           {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
+          {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
         </dl>
         {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
         {#if checks[account.name]}
@@ -147,6 +160,9 @@
             <button class="quiet" onclick={() => (removing = '')}>Keep</button>
           {:else}
             <button class="link" onclick={() => (removing = account.name)}>Remove…</button>
+            {#if !account.needsSignIn && account.stage === 'done'}
+              <button class="link" onclick={() => checkNow(account.name)}>Check now</button>
+            {/if}
             {#if !account.needsSignIn}
               <button
                 class="link"

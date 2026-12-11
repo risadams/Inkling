@@ -94,6 +94,24 @@ func (f *First) Run(ctx context.Context) error {
 
 	// The user is waiting on these: they spend as the user's work, and go first.
 	user := quota.WithPriority(ctx, quota.Foreground)
+
+	// Where the account's history stands before anything is listed: whatever changes while
+	// the first sync runs is asked for after it (Follow). A first sync that carries on from
+	// an earlier launch keeps the position it began from.
+	since, err := f.Store.SyncedTo(ctx)
+	if err != nil {
+		return err
+	}
+	if since == "" {
+		position, err := f.Provider.Position(user)
+		if err != nil {
+			return fmt.Errorf("mailsync: where the account's history stands: %w", err)
+		}
+		if err := f.Store.SetSyncedTo(ctx, position); err != nil {
+			return err
+		}
+	}
+
 	labels, err := f.Provider.Labels(user)
 	if err != nil {
 		return fmt.Errorf("mailsync: labels: %w", err)

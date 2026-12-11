@@ -97,4 +97,12 @@ export interface Status {
      * Quota is what the account is spending, of what it may.
      */
     "quota": Quota;
+
+    /**
+     * Checked is when the account's changes were last asked for, once its first sync is
+     * done, and Changed when some were last applied: RFC 3339, or "" for not yet. The page
+     * reads the inbox again when Changed moves.
+     */
+    "checked"?: string;
+    "changed"?: string;
 }

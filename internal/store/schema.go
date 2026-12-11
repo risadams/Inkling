@@ -94,6 +94,14 @@ CREATE VIRTUAL TABLE search USING fts5 (
 	tokenize = 'unicode61 remove_diacritics 2'
 );
 `,
+	// 2: how far the store is synced: the provider's position in the account's history of
+	// changes (for Gmail, a history ID), so the next sync asks only for what changed since.
+	`
+CREATE TABLE synced (
+	only     INTEGER PRIMARY KEY CHECK (only = 1),
+	position TEXT NOT NULL
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

@@ -179,3 +179,25 @@ test('checks what Google lets an account do', async ({ page, open, errors }) => 
   await expect(result).toContainText("Can't make and delete a label")
   expect(errors).toEqual([])
 })
+
+test('shows new mail as Go fetches it, and checks at once when asked', async ({ page, open, errors }) => {
+  let changed = ''
+  let inbox = [conversation(1)]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', checked: new Date().toISOString(), changed })] }),
+    'accounts.Inbox': () => inbox,
+    'accounts.Refresh': () => {
+      inbox = [conversation(2, { Subject: 'Just arrived', Unread: true }), conversation(1)]
+      changed = new Date().toISOString()
+    },
+  })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('Checked')
+
+  await page.getByRole('button', { name: 'Check now' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 })
+  await expect(list.getByRole('listitem').first()).toContainText('Just arrived')
+  expect(backend.calls).toContainEqual(['accounts.Refresh', 'a0123456789'])
+  expect(errors).toEqual([])
+})

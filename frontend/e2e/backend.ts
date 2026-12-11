@@ -15,6 +15,8 @@ export type Answers = Record<string, unknown>
 export interface Backend {
   /** Every call the page made, in order: the method's name, then its arguments. */
   calls: [string, ...unknown[]][]
+  /** Requests that got past the key to the bridge, whether or not they named a method it knew. */
+  reached: number
   /** Requests to the bridge refused for want of this launch's key, as Go refuses them. */
   refused: string[]
   /** Hands the page the key, as Go does by running script in the window once the page loads. */
@@ -56,6 +58,7 @@ export async function stubBackend(page: Page, answers: Answers): Promise<Backend
   const key = randomBytes(32).toString('hex')
   const backend: Backend = {
     calls: [],
+    reached: 0,
     refused: [],
     handOver: () => page.evaluate(handOverScript(key)),
   }
@@ -88,7 +91,12 @@ export async function stubBackend(page: Page, answers: Answers): Promise<Backend
       return
     }
 
-    const sent = request.postDataJSON() as RuntimeRequest
+    // As Wails does: with no body, the call is read from the address's query.
+    backend.reached++
+    const query = new URL(request.url()).searchParams
+    const sent = (request.postData()
+      ? request.postDataJSON()
+      : { object: Number(query.get('object') ?? NaN), method: Number(query.get('method') ?? NaN), args: JSON.parse(query.get('args') ?? 'null') ?? undefined }) as RuntimeRequest
     // Object 0, method 0 is a call to a bound Go method.
     const bound = sent.object === 0 && sent.method === 0 ? known.get(sent.args?.methodID ?? -1) : undefined
     if (!bound) {

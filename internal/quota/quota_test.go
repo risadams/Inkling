@@ -259,3 +259,16 @@ func TestWhatCanNeverGo(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkIsBackgroundUnlessMarked(t *testing.T) {
+	if p := PriorityOf(t.Context()); p != Background {
+		t.Errorf("unmarked work is %v", p)
+	}
+	ctx := WithPriority(t.Context(), Foreground)
+	if p := PriorityOf(ctx); p != Foreground {
+		t.Errorf("work marked foreground is %v", p)
+	}
+	if p := PriorityOf(WithPriority(ctx, Background)); p != Background {
+		t.Errorf("work marked background again is %v", p)
+	}
+}

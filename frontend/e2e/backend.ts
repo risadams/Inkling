@@ -60,6 +60,18 @@ export async function stubBackend(page: Page, answers: Answers): Promise<Backend
     handOver: () => page.evaluate(handOverScript(key)),
   }
 
+  // As internal/bridge does: nothing of the app's own but a message may be shown in a frame. The
+  // headers are bridge.Framing's; its tests pin them.
+  await page.route(
+    (url) => !url.pathname.startsWith('/wails/') && !url.pathname.startsWith('/inkling/frame/'),
+    async (route) => {
+      const request = route.request()
+      if (!request.isNavigationRequest() || new URL(request.url()).origin !== new URL(page.url()).origin) return route.fallback()
+      const response = await route.fetch()
+      await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': "frame-ancestors 'none'", 'x-frame-options': 'DENY' } })
+    },
+  )
+
   await page.route('**/wails/**', async (route) => {
     const request = route.request()
     // As internal/bridge does: nothing under /wails/ but the runtime's scripts without the key.

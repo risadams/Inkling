@@ -14,6 +14,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/risadams/inkling/internal/frame"
 )
 
 // Header is the request header the key travels in.
@@ -48,10 +50,23 @@ func (g *Gate) Script() string {
 	return "globalThis.__inklingKey=" + strconv.Quote(g.key) + ";globalThis.dispatchEvent(new Event(" + strconv.Quote(Event) + "));"
 }
 
-// Middleware refuses requests to Wails that don't carry the key, and passes every other
-// request on.
+// Framing are the headers on everything Go serves but message frames: nothing may show the
+// app's page, or anything else of it, in a frame. A message frame that follows a link to the
+// app's own address would otherwise show the app's page inside the message.
+var Framing = map[string]string{
+	"Content-Security-Policy": "frame-ancestors 'none'",
+	"X-Frame-Options":         "DENY",
+}
+
+// Middleware refuses requests to Wails that don't carry the key, passes every other request on,
+// and forbids framing anything but a message.
 func (g *Gate) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, frame.Prefix) {
+			for k, v := range Framing {
+				w.Header().Set(k, v)
+			}
+		}
 		if g.lets(r) {
 			next.ServeHTTP(w, r)
 			return

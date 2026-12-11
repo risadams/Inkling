@@ -44,8 +44,9 @@ const (
 
 	CostProfile     = 1
 	CostHistory     = 2
-	CostModify      = 10 // threads.modify
-	CostAttachment  = 5  // messages.attachments.get
+	CostModify      = 10  // threads.modify
+	CostAttachment  = 5   // messages.attachments.get
+	CostSend        = 100 // messages.send
 	CostSendAs      = 1
 	CostLabelCreate = 5
 	CostLabelDelete = 5
@@ -57,21 +58,23 @@ type Gmail struct {
 	byID    map[string]int   // a message's place, the newest being 0
 	threads map[string][]int // a conversation's messages, oldest first
 
-	mu        sync.Mutex
-	pictures  map[string]pictured // messages given pictures by a test
-	fetched   []string            // the attachments asked for, in order
-	units     int
-	requests  []string
-	refuse    []int // the statuses to answer the next fetches with, instead of the message
-	gone      map[string]bool
-	held      int                 // how many of the newest messages haven't arrived yet
-	relabeled map[string][]string // the labels on messages whose labels have changed
-	history   []change            // what changed, oldest first
-	historyID int64               // the newest change's ID
-	forgotten int64               // changes up to this ID are no longer kept
-	made      []accounttest.Label // labels made through the API, in the order they were made
-	madeSoFar int
-	forbid    map[string]bool // paths answered as a permission the token lacks
+	mu         sync.Mutex
+	pictures   map[string]pictured // messages given pictures by a test
+	fetched    []string            // the attachments asked for, in order
+	sent       []Sent              // what was sent, in order
+	unverified []string            // send-as addresses Gmail hasn't verified
+	units      int
+	requests   []string
+	refuse     []int // the statuses to answer the next fetches with, instead of the message
+	gone       map[string]bool
+	held       int                 // how many of the newest messages haven't arrived yet
+	relabeled  map[string][]string // the labels on messages whose labels have changed
+	history    []change            // what changed, oldest first
+	historyID  int64               // the newest change's ID
+	forgotten  int64               // changes up to this ID are no longer kept
+	made       []accounttest.Label // labels made through the API, in the order they were made
+	madeSoFar  int
+	forbid     map[string]bool // paths answered as a permission the token lacks
 }
 
 // New serves an account.
@@ -590,6 +593,11 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 			}
 			list = append(list, entry)
 		}
+		g.mu.Lock()
+		for _, email := range g.unverified {
+			list = append(list, map[string]any{"sendAsEmail": email, "displayName": "", "isDefault": false, "isPrimary": false, "verificationStatus": "pending"})
+		}
+		g.mu.Unlock()
 		status, header, body = success(map[string]any{"sendAs": list})
 		return status, header, body, true
 	case req.Method == http.MethodPost && path == "labels":
@@ -673,6 +681,31 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		}
 		status, header, body = refusal(http.StatusNotFound)
 		return status, header, body, true
+	case req.Method == http.MethodPost && path == "messages/send":
+		g.spend(CostSend)
+		var asked struct {
+			Raw      string `json:"raw"`
+			ThreadID string `json:"threadId"`
+		}
+		var raw []byte
+		var err error
+		if req.Body != nil && json.NewDecoder(req.Body).Decode(&asked) == nil {
+			raw, err = base64.RawURLEncoding.DecodeString(strings.TrimRight(asked.Raw, "="))
+		}
+		if raw == nil || err != nil {
+			status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Invalid raw message")
+			return status, header, body, true
+		}
+		g.mu.Lock()
+		g.sent = append(g.sent, Sent{Raw: raw, ThreadID: asked.ThreadID})
+		n := len(g.sent)
+		g.mu.Unlock()
+		thread := asked.ThreadID
+		if thread == "" {
+			thread = fmt.Sprintf("sent-thread-%d", n)
+		}
+		status, header, body = success(map[string]any{"id": fmt.Sprintf("sent-%d", n), "threadId": thread, "labelIds": []string{"SENT"}})
+		return status, header, body, true
 	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
 		g.spend(CostLabelDelete)
 		id := strings.TrimPrefix(path, "labels/")
@@ -719,4 +752,24 @@ func (g *Gmail) Fetched() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return slices.Clone(g.fetched)
+}
+
+// Sent is a message sent through the stand-in: nothing leaves it.
+type Sent struct {
+	Raw      []byte
+	ThreadID string
+}
+
+// Sent lists what was sent, in order.
+func (g *Gmail) Sent() []Sent {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.sent)
+}
+
+// Unverified adds a send-as address that Gmail hasn't verified: the account can't send as it.
+func (g *Gmail) Unverified(email string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.unverified = append(g.unverified, email)
 }

@@ -7,6 +7,8 @@
   import type { CancellablePromise } from '@wailsio/runtime'
   import { untrack } from 'svelte'
   import Reader from './Reader.svelte'
+  import Compose from './Compose.svelte'
+  import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
 
   let { accounts, changed, editClient }: { accounts: Status[]; changed: () => void; editClient: () => void } = $props()
@@ -81,6 +83,20 @@
 
   // The conversation being read, by its thread ID; "" for none.
   let reading = $state('')
+
+  // The message being written, in place of the conversation; null for none.
+  let composing = $state<Draft | null>(null)
+  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '' })
+  function wasSent(account: string) {
+    composing = null
+    clearTimeout(doneTimer)
+    done = null
+    sentNote = true
+    setTimeout(() => (sentNote = false), 5000)
+    void loadInbox(account)
+    changed()
+  }
+  let sentNote = $state(false)
 
   // What was just done to a conversation that took it out of the inbox, with its undoing.
   let done = $state<{ text: string; account: string; thread: string; undo: string } | null>(null)
@@ -315,10 +331,11 @@
     </div>
   </nav>
 
-  <section aria-labelledby="inbox-heading" class:narrow={reading !== ''}>
+  <section aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
     <header>
       <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
-      {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>{/if}
+      {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>
+        <button class="quiet new" onclick={() => (composing = blank())}>New message</button>{/if}
     </header>
     {#if selected}
       <div class="search">
@@ -332,6 +349,9 @@
           }}
         />
       </div>
+    {/if}
+    {#if sentNote}
+      <p class="done" role="status">Sent.</p>
     {/if}
     {#if done}
       <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
@@ -366,11 +386,15 @@
       {/if}
     {/if}
   </section>
-  {#if selected && reading}
+  {#if selected && composing}
+    {#key composing}
+      <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
+    {/key}
+  {:else if selected && reading}
     <Reader account={selected.name} threadID={reading} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
-    }} acted={(action) => acted(selected.name, reading, action)} />
+    }} acted={(action) => acted(selected.name, reading, action)} reply={(d) => (composing = d)} />
   {/if}
 </div>
 
@@ -533,6 +557,9 @@
   .unread-count {
     margin-left: auto;
     color: var(--rose);
+  }
+  .new {
+    margin-left: auto;
   }
   .search {
     padding: 0 16px 12px;

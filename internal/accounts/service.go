@@ -466,7 +466,8 @@ type syncing struct {
 	db          *store.Store
 	quota       *quota.Limiter
 	gmail       *gmail.Provider
-	began, over time.Time // when the sync began and finished, this launch
+	identities  []gmail.Identity // the addresses it sends as, once asked for
+	began, over time.Time        // when the sync began and finished, this launch
 	stage       string
 	at          mailsync.Progress
 	problem     string

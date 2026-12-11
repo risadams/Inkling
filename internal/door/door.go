@@ -10,6 +10,9 @@
 // and fails if another package tries to. A release build also shuts the client that every Go
 // program is given, which is the one a library uses when it makes a request on the quiet.
 //
+// The one thing Inkling listens for is here too: the user's browser coming back from signing
+// in to Google, on 127.0.0.1 alone (Loopback).
+//
 // A Door reads no proxy settings from the environment. A proxy would be one more host that
 // Inkling talks to, and that list is here.
 package door

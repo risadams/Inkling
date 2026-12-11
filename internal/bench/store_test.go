@@ -67,14 +67,17 @@ func TestStore(t *testing.T) {
 		list   bool // whether it is a list query, which the proof is judged on
 		target time.Duration
 		op     func(h *held) func()
+		before func(h *held) func() // if set, run before each op and not timed
 	}
 	measures := []measure{
 		{"launch: open the 3 stores, read every label's count and each inbox's first page", true, time.Second, func(h *held) func() {
 			return func() { launch(ctx, t, h, labels) }
+		}, func(h *held) func() {
+			return func() { closeAll(t, h) }
 		}},
 		{"first page of the inbox", true, 100 * time.Millisecond, func(h *held) func() {
 			return func() { must(h.stores[0].Conversations(ctx, inbox, store.Page{}, 50)) }
-		}},
+		}, nil},
 		{"switch label: a label's count and first page, each label in turn", true, 100 * time.Millisecond, func(h *held) func() {
 			n := 0
 			return func() {
@@ -83,7 +86,7 @@ func TestStore(t *testing.T) {
 				_, _ = h.stores[0].Count(ctx, label)
 				must(h.stores[0].Conversations(ctx, label, store.Page{}, 50))
 			}
-		}},
+		}, nil},
 		{"switch account: the next account's inbox count and first page", true, 100 * time.Millisecond, func(h *held) func() {
 			n := 0
 			return func() {
@@ -92,7 +95,7 @@ func TestStore(t *testing.T) {
 				_, _ = s.Count(ctx, inbox)
 				must(s.Conversations(ctx, inbox, store.Page{}, 50))
 			}
-		}},
+		}, nil},
 		{"scroll: the next page of 50, through the whole inbox", true, 16 * time.Millisecond, func(h *held) func() {
 			var page store.Page
 			return func() {
@@ -105,7 +108,7 @@ func TestStore(t *testing.T) {
 					page = store.Page{}
 				}
 			}
-		}},
+		}, nil},
 		{"open a conversation", false, 100 * time.Millisecond, func(h *held) func() {
 			n := 0
 			return func() {
@@ -115,7 +118,7 @@ func TestStore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-		}},
+		}, nil},
 		{"search, 50 conversations at most", false, 100 * time.Millisecond, func(h *held) func() {
 			n := 0
 			return func() {
@@ -125,7 +128,7 @@ func TestStore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-		}},
+		}, nil},
 		{"star or unstar a conversation", false, 50 * time.Millisecond, func(h *held) func() {
 			n := 0
 			return func() {
@@ -145,28 +148,36 @@ func TestStore(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-		}},
+		}, nil},
 	}
 
 	// The measures, each round taking every cipher in turn.
 	took := make([][][]time.Duration, len(measures))
 	for m, measure := range measures {
 		took[m] = make([][]time.Duration, len(sets))
-		ops := make([]func(), len(sets))
+		ops, befores := make([]func(), len(sets)), make([]func(), len(sets))
 		for i, h := range sets {
 			ops[i] = measure.op(h)
+			if measure.before != nil {
+				befores[i] = measure.before(h)
+			}
 		}
 		for range rounds {
 			for i := range sets {
-				took[m][i] = append(took[m][i], each(ops[i]))
+				took[m][i] = append(took[m][i], each(befores[i], ops[i]))
 			}
 		}
 	}
 
-	// Memory, with the stores open as a launch leaves them.
+	// Memory. SQLite keeps its own outside Go's heap, and most of it is the connections' page
+	// caches, so what bounds it is how many connections are open.
 	runtime.GC()
 	var memory runtime.MemStats
 	runtime.ReadMemStats(&memory)
+	connections := 0
+	for _, s := range sets[1].stores {
+		connections += s.DB().Stats().OpenConnections
+	}
 
 	var report strings.Builder
 	w := tabwriter.NewWriter(&report, 0, 0, 2, ' ', tabwriter.AlignRight)
@@ -210,7 +221,9 @@ func TestStore(t *testing.T) {
 	cell("\n")
 	_ = w.Flush()
 	t.Logf("medians of %d rounds, on %s/%s with %d threads:\n%s", rounds, runtime.GOOS, runtime.GOARCH, runtime.NumCPU(), report.String())
-	t.Logf("Go's heap with the nine stores open: %d MB in use", memory.HeapInuse>>20)
+	t.Logf("Go's heap with the nine stores open: %d MB in use, not counting SQLite's own memory", memory.HeapInuse>>20)
+	t.Logf("the 3 stores of one cipher hold %d connections, whose page caches can take %d MB at most",
+		connections, connections*store.CacheSize>>20)
 	for _, h := range sets[1:] {
 		if passes[h.cipher] {
 			t.Logf("%s is within %.0f%% of a plain database on every list query", h.cipher, (allowance-1)*100)
@@ -284,13 +297,21 @@ func put(ctx context.Context, t *testing.T, s *store.Store, account *accounttest
 	}
 }
 
+// closeAll closes a set's stores, as quitting Inkling does. Closing the last connection to a
+// database folds its log into the file and deletes the log, so it is left out of the launch's
+// time: that is work for the file system, and done when Inkling quits.
+func closeAll(t *testing.T, h *held) {
+	for _, s := range h.stores {
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // launch is what starting Inkling asks of the store: every account's database opened afresh,
 // with nothing of it in memory, every label counted and each inbox's first page read.
 func launch(ctx context.Context, t *testing.T, h *held, labels []string) {
-	for i, old := range h.stores {
-		if err := old.Close(); err != nil {
-			t.Fatal(err)
-		}
+	for i := range h.stores {
 		s, err := store.Open(h.folder, fmt.Sprint(i+1), h.keys, store.Options{Cipher: h.cipher})
 		if err != nil || s.Fresh {
 			t.Fatalf("opening store %d again: %v, fresh %v", i+1, err, s != nil && s.Fresh)
@@ -307,14 +328,26 @@ func launch(ctx context.Context, t *testing.T, h *held, labels []string) {
 
 // each times one run of op. An op faster than the clock can see is run many times over and
 // the time shared out, so that a clock that ticks every half millisecond still measures it.
-func each(op func()) time.Duration {
+// If before is set, it runs before each op and its time is left out.
+func each(before, op func()) time.Duration {
 	runs := 1
 	for {
-		began := time.Now()
-		for range runs {
-			op()
+		var took time.Duration
+		if before == nil {
+			began := time.Now()
+			for range runs {
+				op()
+			}
+			took = time.Since(began)
+		} else {
+			for range runs {
+				before()
+				began := time.Now()
+				op()
+				took += time.Since(began)
+			}
 		}
-		if took := time.Since(began); took >= 50*time.Millisecond || runs >= 1<<16 {
+		if took >= 50*time.Millisecond || runs >= 1<<16 {
 			return took / time.Duration(runs)
 		}
 		runs *= 4

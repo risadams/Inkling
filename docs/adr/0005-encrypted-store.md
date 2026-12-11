@@ -19,7 +19,7 @@ None of the three stops malware that runs as the user while Inkling is open.
 
 - **The store is SQLite**, through [`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3). It is written in Go, needs no cgo, is MIT-licensed, and includes both the full-text index and file layers that encrypt (`vfs/adiantum` and `vfs/xts`). The version is pinned.
 - **Each account has its own database file**, so removing an account deletes one file.
-- **The databases and the attachment cache are encrypted** through one of those file layers, with a random key made on first run. The store proof picks the cipher by measuring.
+- **The databases and the attachment cache are encrypted** through one of those file layers, with a random key made on first run. The store proof picks the cipher by measuring. It picked Adiantum ([the store proof](../research/store-proof.md)).
 - **The key lives in the OS keychain**, alongside the sign-in tokens and OAuth client secrets. None of them is ever written to the database or to a settings file.
 - **The keychain is reached through each system's own interface.** On macOS that ties access to Inkling's code signature, which is why macOS builds are signed from the first step.
 - **SQLite's temporary files stay in memory**, as the driver's documentation recommends for an encrypted database.

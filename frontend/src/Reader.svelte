@@ -23,9 +23,11 @@
     opened,
     acted,
     reply,
+    folder = 'INBOX',
   }: {
     account: string
     threadID: string
+    folder?: string
     close: () => void
     opened: () => void
     acted: (action: string) => void
@@ -166,9 +168,15 @@
   </header>
   {#if !loading && messages.length}
     <div class="tools" role="toolbar" aria-label="Conversation">
-      <button disabled={acting} onclick={() => act('archive')}>Archive</button>
+      {#if folder === 'SPAM'}
+        <button disabled={acting} onclick={() => act('notspam')}>Not spam</button>
+      {:else if folder === 'TRASH'}
+        <button disabled={acting} onclick={() => act('untrash')}>Restore</button>
+      {:else}
+        <button disabled={acting} onclick={() => act('archive')}>Archive</button>
+      {/if}
       <button disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}>{starred ? '★ Starred' : '☆ Star'}</button>
-      <button disabled={acting} onclick={() => act('trash')}>Delete</button>
+      {#if folder !== 'TRASH'}<button disabled={acting} onclick={() => act('trash')}>Delete</button>{/if}
       <button disabled={acting} onclick={() => act('unread')}>Mark unread</button>
     </div>
   {/if}

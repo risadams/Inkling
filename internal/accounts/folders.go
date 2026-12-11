@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/risadams/inkling/internal/mail"
+	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -18,12 +20,20 @@ type Folder struct {
 	Total  int    `json:"total"`  // its conversations kept
 }
 
-// The Gmail labels shown as folders, in their order, and what they are called. Spam and the
-// bin aren't kept by the sync, so they aren't shown; the categories and UNREAD are labels
-// Gmail keeps for itself.
+// The Gmail labels shown as folders, in their order, and what they are called. The categories
+// and UNREAD are labels Gmail keeps for itself. Spam and the bin aren't kept by the sync:
+// opening them asks Gmail (fetched).
 var systemFolders = []struct{ id, name string }{
 	{"INBOX", "Inbox"}, {"STARRED", "Starred"}, {"IMPORTANT", "Important"}, {"SENT", "Sent"}, {"DRAFT", "Drafts"},
+	{"SPAM", "Spam"}, {"TRASH", "Bin"},
 }
+
+// fetched are the folders the sync doesn't keep, whose newest mail is asked for when the
+// first page of one is shown.
+var fetched = []string{"SPAM", "TRASH"}
+
+// fetchedMost is how many of a fetched folder's newest messages are asked for.
+const fetchedMost = 50
 
 // Folders lists an account's folders: Gmail's own first, then the user's labels by name,
 // each with what the store keeps of it.
@@ -86,6 +96,11 @@ func (s *Service) List(ctx context.Context, name, folder, after string, limit in
 		return Listing{}, err
 	}
 	limit = min(max(limit, 1), 1000)
+	if after == "" && slices.Contains(fetched, folder) {
+		if err := s.fetchFolder(ctx, name, db, folder); err != nil {
+			return Listing{}, err
+		}
+	}
 	list, next, err := db.Conversations(ctx, folder, from, limit)
 	if err != nil {
 		return Listing{}, err
@@ -97,6 +112,34 @@ func (s *Service) List(ctx context.Context, name, folder, after string, limit in
 		listing.Next = next.String()
 	}
 	return listing, nil
+}
+
+// fetchFolder asks Gmail for the newest messages in a folder the sync doesn't keep (5 units)
+// and keeps the headers of those not kept yet (20 units each), as the user's own work. What
+// left the folder since is moved by following the account's changes.
+func (s *Service) fetchFolder(ctx context.Context, name string, db *store.Store, folder string) error {
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return err
+	}
+	user := quota.WithPriority(ctx, quota.Foreground)
+	refs, _, err := provider.List(user, mail.Query{Label: folder}, "")
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, min(len(refs), fetchedMost))
+	for _, r := range refs[:min(len(refs), fetchedMost)] {
+		ids = append(ids, r.ID)
+	}
+	missing, err := db.Missing(ctx, ids, false)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	headers, err := provider.Headers(user, missing)
+	if err != nil {
+		return err
+	}
+	return db.PutHeaders(ctx, headers)
 }
 
 // storeOf is an account's store: nil while it is being opened.

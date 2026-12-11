@@ -29,6 +29,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/sys](https://pkg.go.dev/golang.org/x/sys) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause | Copyright 2009 The Go Authors |
+| [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [lukechampine.com/adiantum](https://github.com/lukechampine/adiantum) | MIT | Copyright (c) 2019 Luke Champine |
 
 go-toast is offered under the MIT licence or the Unlicense. Inkling takes it under MIT.

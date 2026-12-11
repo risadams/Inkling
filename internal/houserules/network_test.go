@@ -59,6 +59,9 @@ var harmlessHTTP = []string{
 	"Request", "Response", "Header", "NewRequest", "NewRequestWithContext", "NoBody",
 	"Handler", "HandlerFunc", "ResponseWriter", "RoundTripper",
 	"StatusText", "CanonicalHeaderKey", "DetectContentType", "Error", "NotFound",
+	// These read a request or an answer out of bytes already in hand, such as one part of a
+	// batch: they have nothing to send with.
+	"ReadRequest", "ReadResponse",
 }
 
 // reaches lists what a Go file does that could reach the network without going through the

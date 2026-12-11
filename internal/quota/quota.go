@@ -207,3 +207,19 @@ func (l *Limiter) Spent() (background, foreground int) {
 	defer l.mu.Unlock()
 	return l.total[Background], l.total[Foreground]
 }
+
+type priorityKey struct{}
+
+// WithPriority marks the work done under ctx as the given priority. Requests made under it
+// take their quota at that priority.
+func WithPriority(ctx context.Context, p Priority) context.Context {
+	return context.WithValue(ctx, priorityKey{}, p)
+}
+
+// PriorityOf says what priority ctx was marked with: Background if it wasn't.
+func PriorityOf(ctx context.Context) Priority {
+	if p, ok := ctx.Value(priorityKey{}).(Priority); ok {
+		return p
+	}
+	return Background
+}

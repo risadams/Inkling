@@ -1,0 +1,482 @@
+// Package gmailtest is a stand-in for Gmail's API, for tests. It serves a generated account
+// (internal/accounttest) the way Gmail serves a real one: the same addresses, the same JSON,
+// the same batches, and the same quota costs, which it counts.
+//
+// It answers inside the program, so no test opens a connection: only
+// internal/door does that (ADR 0008).
+package gmailtest
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	"io"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/risadams/inkling/internal/accounttest"
+)
+
+// Host is the only host it answers for.
+const Host = "gmail.googleapis.com"
+
+// The quota each request costs, as Gmail counts it.
+const (
+	CostLabels   = 1
+	CostList     = 5
+	CostMetadata = 20
+	CostFull     = 60
+	CostThread   = 120
+)
+
+// Gmail is one account's API.
+type Gmail struct {
+	account *accounttest.Account
+	byID    map[string]int   // a message's place, the newest being 0
+	threads map[string][]int // a conversation's messages, oldest first
+
+	mu       sync.Mutex
+	units    int
+	requests []string
+	refuse   []int // the statuses to answer the next fetches with, instead of the message
+	gone     map[string]bool
+}
+
+// New serves an account.
+func New(account *accounttest.Account) *Gmail {
+	g := &Gmail{account: account, byID: map[string]int{}, threads: map[string][]int{}, gone: map[string]bool{}}
+	n := 0
+	for m := range account.Messages() {
+		g.byID[m.ID] = n
+		g.threads[m.ThreadID] = append([]int{n}, g.threads[m.ThreadID]...)
+		n++
+	}
+	return g
+}
+
+// Do answers a request, as a client would send it: it is what internal/gmail is given in
+// place of a client from internal/door.
+func (g *Gmail) Do(req *http.Request) (*http.Response, error) { return g.RoundTrip(req) }
+
+// Units says how many quota units the requests so far have cost.
+func (g *Gmail) Units() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.units
+}
+
+// Requests lists the requests so far, as "METHOD path?query", batches by what was in them.
+func (g *Gmail) Requests() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.requests)
+}
+
+// Refuse answers the next fetches with these statuses, one each, as Gmail does when the
+// account is over its quota (429, or 403 with userRateLimitExceeded) or a message has gone
+// (404).
+func (g *Gmail) Refuse(statuses ...int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.refuse = append(g.refuse, statuses...)
+}
+
+// Delete makes a message gone, as if it were deleted after it was listed.
+func (g *Gmail) Delete(id string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.gone[id] = true
+}
+
+// RoundTrip answers one request.
+func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme != "https" || req.URL.Host != Host {
+		return nil, fmt.Errorf("gmailtest: only %s answers here, not %s", Host, req.URL.Redacted())
+	}
+	if req.Body != nil {
+		defer func() { _ = req.Body.Close() }()
+	}
+	if req.Method == http.MethodPost && req.URL.Path == "/batch/gmail/v1" {
+		return g.batch(req)
+	}
+	g.mu.Lock()
+	g.requests = append(g.requests, req.Method+" "+req.URL.RequestURI())
+	g.mu.Unlock()
+	status, header, body := g.answer(req.Method, req.URL)
+	return respond(req, status, header, body), nil
+}
+
+func respond(req *http.Request, status int, header http.Header, body []byte) *http.Response {
+	if header == nil {
+		header = http.Header{}
+	}
+	return &http.Response{
+		Status: fmt.Sprintf("%d %s", status, http.StatusText(status)), StatusCode: status,
+		Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+		Header: header, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Request: req,
+	}
+}
+
+// answer answers one request, inside a batch or not.
+func (g *Gmail) answer(method string, u *url.URL) (int, http.Header, []byte) {
+	const me = "/gmail/v1/users/me/"
+	path, ok := strings.CutPrefix(u.Path, me)
+	if !ok || method != http.MethodGet {
+		return failure(http.StatusNotFound, "notFound", "no such method")
+	}
+	q := u.Query()
+	switch {
+	case path == "labels":
+		g.spend(CostLabels)
+		return g.labels()
+	case path == "messages":
+		g.spend(CostList)
+		return g.list(q)
+	case strings.HasPrefix(path, "messages/"):
+		cost := CostFull
+		if q.Get("format") == "metadata" || q.Get("format") == "minimal" {
+			cost = CostMetadata
+		}
+		g.spend(cost)
+		if refused := g.refused(); refused != 0 {
+			return refusal(refused)
+		}
+		return g.message(strings.TrimPrefix(path, "messages/"), q)
+	case strings.HasPrefix(path, "threads/"):
+		g.spend(CostThread)
+		return g.thread(strings.TrimPrefix(path, "threads/"), q)
+	}
+	return failure(http.StatusNotFound, "notFound", "no such method")
+}
+
+func (g *Gmail) spend(units int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.units += units
+}
+
+func (g *Gmail) refused() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.refuse) == 0 {
+		return 0
+	}
+	status := g.refuse[0]
+	g.refuse = g.refuse[1:]
+	return status
+}
+
+func refusal(status int) (int, http.Header, []byte) {
+	switch status {
+	case http.StatusTooManyRequests:
+		return failure(status, "rateLimitExceeded", "Too many concurrent requests for user")
+	case http.StatusForbidden:
+		return failure(status, "userRateLimitExceeded", "User rate limit exceeded")
+	case http.StatusNotFound:
+		return failure(status, "notFound", "Requested entity was not found.")
+	}
+	return failure(status, "backendError", "Backend Error")
+}
+
+func failure(status int, reason, message string) (int, http.Header, []byte) {
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{
+		"code": status, "message": message, "errors": []map[string]string{{"reason": reason, "message": message}},
+	}})
+	return status, http.Header{"Content-Type": {"application/json; charset=UTF-8"}}, body
+}
+
+func success(v any) (int, http.Header, []byte) {
+	body, err := json.Marshal(v)
+	if err != nil {
+		return failure(http.StatusInternalServerError, "backendError", err.Error())
+	}
+	return http.StatusOK, http.Header{"Content-Type": {"application/json; charset=UTF-8"}}, body
+}
+
+func (g *Gmail) labels() (int, http.Header, []byte) {
+	var labels []map[string]string
+	for _, l := range g.account.Labels {
+		kind := "user"
+		if l.System {
+			kind = "system"
+		}
+		labels = append(labels, map[string]string{"id": l.ID, "name": l.Name, "type": kind})
+	}
+	return success(map[string]any{"labels": labels})
+}
+
+// list lists messages newest first, as messages.list does with includeSpamTrash unset.
+func (g *Gmail) list(q url.Values) (int, http.Header, []byte) {
+	size := 100
+	if s := q.Get("maxResults"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > 500 {
+			return failure(http.StatusBadRequest, "invalidArgument", "maxResults")
+		}
+		size = n
+	}
+	var after time.Time
+	if search := q.Get("q"); search != "" {
+		seconds, ok := strings.CutPrefix(search, "after:")
+		s, err := strconv.ParseInt(seconds, 10, 64)
+		if !ok || err != nil {
+			return failure(http.StatusBadRequest, "invalidArgument", "gmailtest knows only after:<seconds>")
+		}
+		after = time.Unix(s, 0)
+	}
+	wanted := q["labelIds"]
+	from := 0
+	if token := q.Get("pageToken"); token != "" {
+		n, err := strconv.Atoi(token)
+		if err != nil || n < 0 {
+			return failure(http.StatusBadRequest, "invalidArgument", "pageToken")
+		}
+		from = n
+	}
+	var page []map[string]string
+	next := ""
+	seen := 0
+	for m := range g.account.Messages() {
+		if !after.IsZero() && !m.Time.After(after) {
+			break // newest first: the rest are older still
+		}
+		if g.isGone(m.ID) || !picks(m, wanted) {
+			continue
+		}
+		if seen >= from {
+			if len(page) == size {
+				next = strconv.Itoa(seen)
+				break
+			}
+			page = append(page, map[string]string{"id": m.ID, "threadId": m.ThreadID})
+		}
+		seen++
+	}
+	answer := map[string]any{"resultSizeEstimate": len(page)}
+	if len(page) > 0 {
+		answer["messages"] = page
+	}
+	if next != "" {
+		answer["nextPageToken"] = next
+	}
+	return success(answer)
+}
+
+func picks(m accounttest.Message, labels []string) bool {
+	for _, l := range labels {
+		if !m.Has(l) {
+			return false
+		}
+	}
+	if !slices.Contains(labels, "SPAM") && m.Has("SPAM") {
+		return false
+	}
+	return slices.Contains(labels, "TRASH") || !m.Has("TRASH")
+}
+
+func (g *Gmail) isGone(id string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.gone[id]
+}
+
+func (g *Gmail) message(id string, q url.Values) (int, http.Header, []byte) {
+	n, ok := g.byID[id]
+	if !ok || g.isGone(id) {
+		return refusal(http.StatusNotFound)
+	}
+	switch format := q.Get("format"); format {
+	case "metadata":
+		return success(g.resource(n, false, q["metadataHeaders"]))
+	case "", "full":
+		return success(g.resource(n, true, nil))
+	default:
+		return failure(http.StatusBadRequest, "invalidArgument", "gmailtest serves metadata and full, not "+format)
+	}
+}
+
+func (g *Gmail) thread(id string, q url.Values) (int, http.Header, []byte) {
+	ns, ok := g.threads[id]
+	if !ok {
+		return refusal(http.StatusNotFound)
+	}
+	if format := q.Get("format"); format != "" && format != "full" {
+		return failure(http.StatusBadRequest, "invalidArgument", "gmailtest serves threads in full only")
+	}
+	var messages []any
+	for _, n := range ns {
+		if !g.isGone(g.account.Message(n).ID) {
+			messages = append(messages, g.resource(n, true, nil))
+		}
+	}
+	return success(map[string]any{"id": id, "messages": messages})
+}
+
+// resource is a message as the API gives it: with its parts and bodies when whole, and only the
+// headers asked for when not.
+func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
+	m := g.account.Message(n)
+	headers := [][2]string{
+		{"From", address(m.From)},
+		{"To", addresses(m.To)},
+		{"Cc", addresses(m.Cc)},
+		{"Subject", m.Subject},
+		{"Date", m.Time.Format(time.RFC1123Z)},
+		{"Message-ID", m.MessageID},
+		{"In-Reply-To", m.InReplyTo},
+		{"References", strings.Join(m.References, " ")},
+		{"List-Id", m.ListID},
+		{"MIME-Version", "1.0"},
+	}
+	var kept []map[string]string
+	for _, h := range headers {
+		if h[1] == "" || (!whole && !slices.ContainsFunc(only, func(o string) bool { return strings.EqualFold(o, h[0]) })) {
+			continue
+		}
+		kept = append(kept, map[string]string{"name": h[0], "value": h[1]})
+	}
+	payload := map[string]any{"partId": "", "mimeType": "multipart/mixed", "filename": "", "headers": kept, "body": map[string]any{"size": 0}}
+	if whole {
+		g.parts(n, m, payload)
+	}
+	return map[string]any{
+		"id": m.ID, "threadId": m.ThreadID, "labelIds": m.Labels,
+		"snippet":      html.EscapeString(m.Snippet), // Gmail writes it for HTML
+		"internalDate": strconv.FormatInt(m.Time.UnixMilli(), 10),
+		"sizeEstimate": m.Size, "historyId": "1",
+		"payload": payload,
+	}
+}
+
+// parts fills in a message's parts: its text, its HTML if it has any, then its attachments.
+func (g *Gmail) parts(n int, m accounttest.Message, payload map[string]any) {
+	body := g.account.Body(n)
+	text := leaf("text/plain; charset=UTF-8", "", body.Text)
+	content := text
+	if body.HTML != "" {
+		content = map[string]any{"mimeType": "multipart/alternative", "filename": "", "body": map[string]any{"size": 0},
+			"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/alternative; boundary=alt"}},
+			"parts":   []any{text, leaf("text/html; charset=UTF-8", "", body.HTML)}}
+	}
+	if len(m.Attachments) == 0 {
+		for k, v := range content {
+			if k != "headers" {
+				payload[k] = v
+			}
+		}
+		if c, ok := content["headers"].([]map[string]string); ok {
+			payload["headers"] = append(payload["headers"].([]map[string]string), c...)
+		}
+		return
+	}
+	parts := []any{content}
+	for i, a := range m.Attachments {
+		parts = append(parts, map[string]any{
+			"mimeType": a.Type, "filename": a.Name,
+			"headers": []map[string]string{
+				{"name": "Content-Type", "value": mime.FormatMediaType(a.Type, map[string]string{"name": a.Name})},
+				{"name": "Content-Disposition", "value": mime.FormatMediaType("attachment", map[string]string{"filename": a.Name})},
+			},
+			"body": map[string]any{"attachmentId": fmt.Sprintf("%s-%d", m.ID, i), "size": a.Size},
+		})
+	}
+	payload["parts"] = parts
+	payload["headers"] = append(payload["headers"].([]map[string]string), map[string]string{"name": "Content-Type", "value": "multipart/mixed; boundary=mixed"})
+}
+
+func leaf(contentType, filename, data string) map[string]any {
+	media, _, _ := mime.ParseMediaType(contentType)
+	return map[string]any{
+		"mimeType": media, "filename": filename,
+		"headers": []map[string]string{{"name": "Content-Type", "value": contentType}},
+		"body":    map[string]any{"size": len(data), "data": base64.URLEncoding.EncodeToString([]byte(data))},
+	}
+}
+
+// address writes an address as Gmail gives it: words already decoded, the name quoted when it
+// has to be.
+func address(a accounttest.Address) string {
+	if a.Name == "" {
+		return a.Email
+	}
+	name := a.Name
+	if strings.ContainsAny(name, `()<>[]:;@\,."`) {
+		name = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(name) + `"`
+	}
+	return name + " <" + a.Email + ">"
+}
+
+func addresses(list []accounttest.Address) string {
+	written := make([]string, 0, len(list))
+	for _, a := range list {
+		written = append(written, address(a))
+	}
+	return strings.Join(written, ", ")
+}
+
+// batch answers Gmail's batch endpoint: a multipart request of requests, answered in kind.
+func (g *Gmail) batch(req *http.Request) (*http.Response, error) {
+	media, params, err := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	if err != nil || media != "multipart/mixed" {
+		status, header, body := failure(http.StatusBadRequest, "invalidArgument", "a batch is multipart/mixed")
+		return respond(req, status, header, body), nil
+	}
+	var out bytes.Buffer
+	answers := multipart.NewWriter(&out)
+	in := multipart.NewReader(req.Body, params["boundary"])
+	var paths []string
+	count := 0
+	for {
+		part, err := in.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		count++
+		if count > 100 {
+			status, header, body := failure(http.StatusBadRequest, "invalidArgument", "a batch holds 100 requests at most")
+			return respond(req, status, header, body), nil
+		}
+		if part.Header.Get("Content-Type") != "application/http" {
+			return nil, fmt.Errorf("gmailtest: a batch part of %q", part.Header.Get("Content-Type"))
+		}
+		inner, err := http.ReadRequest(bufio.NewReader(io.MultiReader(part, strings.NewReader("\r\n"))))
+		if err != nil {
+			return nil, fmt.Errorf("gmailtest: a batch part: %w", err)
+		}
+		paths = append(paths, inner.Method+" "+inner.URL.RequestURI())
+		status, header, body := g.answer(inner.Method, inner.URL)
+		w, err := answers.CreatePart(map[string][]string{
+			"Content-Type": {"application/http"},
+			"Content-ID":   {"<response-" + strings.Trim(part.Header.Get("Content-ID"), "<>") + ">"},
+		})
+		if err != nil {
+			return nil, err
+		}
+		_, _ = fmt.Fprintf(w, "HTTP/1.1 %d %s\r\n", status, http.StatusText(status))
+		for k, v := range header {
+			_, _ = fmt.Fprintf(w, "%s: %s\r\n", k, strings.Join(v, ", "))
+		}
+		_, _ = fmt.Fprintf(w, "\r\n%s\r\n", body)
+	}
+	if err := answers.Close(); err != nil {
+		return nil, err
+	}
+	g.mu.Lock()
+	g.requests = append(g.requests, "POST /batch/gmail/v1 ["+strings.Join(paths, ", ")+"]")
+	g.mu.Unlock()
+	return respond(req, http.StatusOK, http.Header{"Content-Type": {"multipart/mixed; boundary=" + answers.Boundary()}}, out.Bytes()), nil
+}

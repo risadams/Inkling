@@ -19,6 +19,15 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * Act does what the user asked to a conversation: "archive" or "unarchive", "star" or
+ * "unstar", "trash" or "untrash". The page shows it done at once; Gmail is told after (10
+ * units, or 20 to take one out of the bin), and if it can't be, it is put back.
+ */
+export function Act(name: string, threadID: string, action: string): $CancellablePromise<void> {
+    return $Call.ByID(1553935713, name, threadID, action);
+}
+
+/**
  * CheckAccess tries what Check describes on an account. The label it makes is named
  * "Inkling check" and a few random letters, and is deleted at once.
  */

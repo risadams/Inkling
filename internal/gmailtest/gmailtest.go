@@ -618,6 +618,25 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		}
 		status, header, body = success(map[string]any{"id": id})
 		return status, header, body, true
+	case req.Method == http.MethodPost && strings.HasPrefix(path, "threads/") && (strings.HasSuffix(path, "/trash") || strings.HasSuffix(path, "/untrash")):
+		g.spend(CostModify)
+		id, verb, _ := strings.Cut(strings.TrimPrefix(path, "threads/"), "/")
+		ns, ok := g.threads[id]
+		if !ok {
+			status, header, body = refusal(http.StatusNotFound)
+			return status, header, body, true
+		}
+		for _, n := range ns {
+			if m := g.account.Message(n); !g.isGone(m.ID) {
+				if verb == "trash" {
+					g.Relabel(m.ID, []string{"TRASH"}, nil)
+				} else {
+					g.Relabel(m.ID, nil, []string{"TRASH"})
+				}
+			}
+		}
+		status, header, body = success(map[string]any{"id": id})
+		return status, header, body, true
 	case req.Method == http.MethodDelete && strings.HasPrefix(path, "labels/"):
 		g.spend(CostLabelDelete)
 		id := strings.TrimPrefix(path, "labels/")

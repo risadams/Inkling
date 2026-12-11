@@ -110,3 +110,20 @@ func nonEmpty(list []string) []string {
 	}
 	return list
 }
+
+// TrashThread moves a conversation to the bin (users.threads.trash), and UntrashThread takes
+// it out (users.threads.untrash). Gmail deletes what is in the bin after 30 days.
+func (p *Provider) TrashThread(ctx context.Context, threadID string) error {
+	return p.threadPost(ctx, threadID, "trash")
+}
+
+// UntrashThread takes a conversation out of the bin.
+func (p *Provider) UntrashThread(ctx context.Context, threadID string) error {
+	return p.threadPost(ctx, threadID, "untrash")
+}
+
+func (p *Provider) threadPost(ctx context.Context, threadID, verb string) error {
+	return p.send(ctx, costModify, func() (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/threads/"+url.PathEscape(threadID)+"/"+verb, nil)
+	}, func(*http.Response) error { return nil })
+}

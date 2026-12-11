@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/risadams/inkling/internal/clean"
+	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -30,6 +32,7 @@ type Message struct {
 	Received    string             `json:"received"` // RFC 3339
 	Subject     string             `json:"subject"`
 	Unread      bool               `json:"unread"`
+	Starred     bool               `json:"starred"`
 	Attachments []store.Attachment `json:"attachments"`
 	// Frame is the address its body is shown from (ADR 0006), or "" when it has no body:
 	// Gmail couldn't give one.
@@ -73,6 +76,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			ID: h.ID, From: h.From, To: nonNil(h.To), Cc: nonNil(h.Cc), Subject: h.Subject,
 			Received:    h.Received.UTC().Format(time.RFC3339),
 			Unread:      slices.Contains(h.Labels, "UNREAD"),
+			Starred:     slices.Contains(h.Labels, "STARRED"),
 			Attachments: nonNil(h.Attachments),
 		}
 		if b := bodies[i]; b != nil {
@@ -95,45 +99,108 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 	return messages, nil
 }
 
-// markRead marks an opened conversation read, as Gmail does: in the store at once, so the
-// inbox shows it read, and then in Gmail, without keeping the user waiting. If Gmail can't be
-// told, the store is put back and the account says why. Messages keep Unread as they were, so
-// the page can tell which are new.
+// markRead marks an opened conversation read, as Gmail does. Messages keep Unread as they
+// were, so the page can tell which are new.
 func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, threadID string, messages []Message) error {
-	var unread []store.Relabel
-	for _, m := range messages {
-		if m.Unread {
-			unread = append(unread, store.Relabel{ID: m.ID, Remove: []string{"UNREAD"}})
-		}
-	}
-	if len(unread) == 0 {
+	if !slices.ContainsFunc(messages, func(m Message) bool { return m.Unread }) {
 		return nil
 	}
+	return s.relabel(ctx, y, db, threadID, nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't be told it was read",
+		func(ctx context.Context, p *gmail.Provider) error {
+			return p.ModifyThread(ctx, threadID, nil, []string{"UNREAD"})
+		})
+}
+
+// relabel changes a conversation's labels: in the store at once, so the page shows it, and
+// then in Gmail through tell, without keeping the user waiting. If Gmail can't be told, the
+// store is put back as it was and the account says so, after what.
+func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, threadID string, add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
 	y.mu.Lock()
 	provider := y.gmail
 	y.mu.Unlock()
 	if provider == nil {
-		return nil // not connected yet: it stays unread
+		return errors.New("the account isn't connected yet")
 	}
-	if err := db.Relabel(ctx, unread); err != nil {
+	headers, _, err := db.Conversation(ctx, threadID)
+	if err != nil {
+		return err
+	}
+	// Only what changes is changed, so that putting it back changes nothing else.
+	var changes, back []store.Relabel
+	for _, h := range headers {
+		var adding, removing []string
+		for _, l := range add {
+			if !slices.Contains(h.Labels, l) {
+				adding = append(adding, l)
+			}
+		}
+		for _, l := range remove {
+			if slices.Contains(h.Labels, l) {
+				removing = append(removing, l)
+			}
+		}
+		if len(adding)+len(removing) > 0 {
+			changes = append(changes, store.Relabel{ID: h.ID, Add: adding, Remove: removing})
+			back = append(back, store.Relabel{ID: h.ID, Add: removing, Remove: adding})
+		}
+	}
+	if err := db.Relabel(ctx, changes); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	life := s.ctx
 	s.mu.Unlock()
 	go func() {
-		err := provider.ModifyThread(quota.WithPriority(life, quota.Foreground), threadID, nil, []string{"UNREAD"})
+		err := tell(quota.WithPriority(life, quota.Foreground), provider)
 		if err == nil || life.Err() != nil {
 			return
 		}
-		back := make([]store.Relabel, len(unread))
-		for i, r := range unread {
-			back[i] = store.Relabel{ID: r.ID, Add: r.Remove}
-		}
 		_ = db.Relabel(life, back)
-		y.failed(fmt.Errorf("the conversation is unread again, as Gmail couldn't be told it was read: %w", err), true)
+		y.failed(fmt.Errorf("%s: %w", what, err), true)
 	}()
 	return nil
+}
+
+// Act does what the user asked to a conversation: "archive" or "unarchive", "star" or
+// "unstar", "trash" or "untrash". The page shows it done at once; Gmail is told after (10
+// units, or 20 to take one out of the bin), and if it can't be, it is put back.
+func (s *Service) Act(ctx context.Context, name, threadID, action string) error {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return fmt.Errorf("there is no account %q", name)
+	}
+	db := y.database()
+	if db == nil {
+		return fmt.Errorf("the account %q isn't open yet", name)
+	}
+	modify := func(add, remove []string) func(context.Context, *gmail.Provider) error {
+		return func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, add, remove) }
+	}
+	inbox, starred := []string{"INBOX"}, []string{"STARRED"}
+	switch action {
+	case "archive":
+		return s.relabel(ctx, y, db, threadID, nil, inbox, "the conversation is back in the inbox, as Gmail couldn't archive it", modify(nil, inbox))
+	case "unarchive":
+		return s.relabel(ctx, y, db, threadID, inbox, nil, "the conversation is archived again, as Gmail couldn't move it to the inbox", modify(inbox, nil))
+	case "star":
+		return s.relabel(ctx, y, db, threadID, starred, nil, "the star is off again, as Gmail couldn't star the conversation", modify(starred, nil))
+	case "unstar":
+		return s.relabel(ctx, y, db, threadID, nil, starred, "the star is back, as Gmail couldn't take it off", modify(nil, starred))
+	case "trash":
+		return s.relabel(ctx, y, db, threadID, []string{"TRASH"}, inbox, "the conversation is back in the inbox, as Gmail couldn't move it to the bin",
+			func(ctx context.Context, p *gmail.Provider) error { return p.TrashThread(ctx, threadID) })
+	case "untrash":
+		return s.relabel(ctx, y, db, threadID, inbox, []string{"TRASH"}, "the conversation is in the bin again, as Gmail couldn't take it out",
+			func(ctx context.Context, p *gmail.Provider) error {
+				if err := p.UntrashThread(ctx, threadID); err != nil {
+					return err
+				}
+				return p.ModifyThread(ctx, threadID, inbox, nil)
+			})
+	}
+	return fmt.Errorf("there is no action %q", action)
 }
 
 // fetchConversation asks Gmail for a whole conversation and keeps it, then reads it back.

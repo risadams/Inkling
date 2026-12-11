@@ -81,6 +81,36 @@
   // The conversation being read, by its thread ID; "" for none.
   let reading = $state('')
 
+  // What was just done to a conversation that took it out of the inbox, with its undoing.
+  let done = $state<{ text: string; account: string; thread: string; undo: string } | null>(null)
+  let doneTimer: ReturnType<typeof setTimeout> | undefined
+  function acted(account: string, thread: string, action: string) {
+    void loadInbox(account)
+    changed()
+    if (action !== 'archive' && action !== 'trash') return
+    reading = ''
+    clearTimeout(doneTimer)
+    done = {
+      text: action === 'archive' ? 'Archived.' : 'Moved to the bin.',
+      account,
+      thread,
+      undo: action === 'archive' ? 'unarchive' : 'untrash',
+    }
+    doneTimer = setTimeout(() => (done = null), 10_000)
+  }
+  async function undo() {
+    if (!done) return
+    const { account, thread, undo } = done
+    done = null
+    try {
+      await Accounts.Act(account, thread, undo)
+    } catch (error) {
+      inboxFailed = reason(error)
+    }
+    void loadInbox(account)
+    changed()
+  }
+
   let inbox = $state<Conversation[]>([])
   let inboxFailed = $state('')
   let inboxOf = ''
@@ -201,6 +231,9 @@
       <h1 id="inbox-heading">Inbox</h1>
       {#if selected}<span class="meta">{count(inbox.length)} shown · {selected.email}</span>{/if}
     </header>
+    {#if done}
+      <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
+    {/if}
     {#if !selected}
       <p class="empty">Sign in to an account, and its inbox shows here as soon as the first screen of it arrives.</p>
     {:else if inboxFailed}
@@ -230,7 +263,7 @@
     <Reader account={selected.name} threadID={reading} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
-    }} />
+    }} acted={(action) => acted(selected.name, reading, action)} />
   {/if}
 </div>
 
@@ -356,6 +389,11 @@
     font-size: 24px;
     font-weight: 500;
     letter-spacing: -0.01em;
+  }
+  .done {
+    margin: 0 16px 10px;
+    padding: 6px 10px;
+    background: var(--paper-deep);
   }
   .empty {
     padding: 0 16px;

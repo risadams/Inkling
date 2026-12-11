@@ -19,6 +19,14 @@ import * as store$0 from "../store/models.js";
 import * as $models from "./models.js";
 
 /**
+ * CheckAccess tries what Check describes on an account. The label it makes is named
+ * "Inkling check" and a few random letters, and is deleted at once.
+ */
+export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
+    return $Call.ByID(3599331387, name);
+}
+
+/**
  * Inbox returns the newest conversations in an account's inbox, at most limit of them.
  */
 export function Inbox(name: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {

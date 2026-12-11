@@ -2,7 +2,7 @@
   // The accounts down the side, each with how its first sync is going, and the selected
   // account's inbox beside them.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Check, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
@@ -51,6 +51,19 @@
     }
     removing = ''
     changed()
+  }
+
+  // What Google lets the sign-in do beyond reading mail, tried for real (#17).
+  let checking = $state('')
+  let checks = $state<Record<string, Check | string>>({})
+  async function check(name: string) {
+    checking = name
+    try {
+      checks[name] = await Accounts.CheckAccess(name)
+    } catch (error) {
+      checks[name] = reason(error)
+    }
+    checking = ''
   }
 
   let inbox = $state<Conversation[]>([])
@@ -108,6 +121,21 @@
           {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
         </dl>
         {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
+        {#if checks[account.name]}
+          {@const c = checks[account.name]}
+          <div class="check small" role="status" aria-label="What Google allows {account.email}">
+            {#if typeof c === 'string'}
+              <p class="problem">{c}</p>
+            {:else}
+              <p>
+                {#if c.sendAs}<span class="problem">Can't read the addresses it sends as: {c.sendAs}</span>{:else}Sends as {(c.identities ?? []).length}
+                  {(c.identities ?? []).length === 1 ? 'address' : 'addresses'}: <span class="mono">{(c.identities ?? []).map((i) => i.email).join(', ')}</span>{/if}
+              </p>
+              <p>{#if c.label}<span class="problem">Can't make and delete a label: {c.label}</span>{:else}Made a label and deleted it again.{/if}</p>
+              {#if c.left}<p class="problem">Please delete the label “{c.left}” in Gmail.</p>{/if}
+            {/if}
+          </div>
+        {/if}
         <div class="actions">
           {#if account.needsSignIn}
             <button class="quiet" onclick={() => signIn(account.email)} disabled={signing !== null}>Sign in again</button>
@@ -118,6 +146,14 @@
             <button class="quiet" onclick={() => (removing = '')}>Keep</button>
           {:else}
             <button class="link" onclick={() => (removing = account.name)}>Remove…</button>
+            {#if !account.needsSignIn}
+              <button
+                class="link"
+                onclick={() => check(account.name)}
+                disabled={checking !== ''}
+                title="Reads the addresses this account sends as, then makes a label named “Inkling check” and deletes it again">{checking === account.name ? 'Checking…' : 'Check access'}</button
+              >
+            {/if}
           {/if}
         </div>
       </div>
@@ -232,6 +268,9 @@
   }
   dd {
     margin: 0;
+  }
+  .check p {
+    margin: 0 0 4px;
   }
   .actions {
     display: flex;

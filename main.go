@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/shell"
 )
 
@@ -34,7 +35,16 @@ func main() {
 
 	notices := newDesktop()
 
-	app := application.New(application.Options{
+	// Messages are shown in frames that Go serves (ADR 0006). A click on a link in one reaches
+	// Go, never the page's own address bar, and the page is told which address was asked for.
+	var app *application.App
+	frames := frame.New(func(address string) {
+		if app != nil {
+			app.Event.Emit(frame.LinkEvent, address)
+		}
+	})
+
+	app = application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
 		Services: []application.Service{
@@ -42,7 +52,8 @@ func main() {
 			application.NewService(&notificationsLifecycle{notices}),
 		},
 		Assets: application.AssetOptions{
-			Handler: application.AssetFileServerFS(assets),
+			Handler:    application.AssetFileServerFS(assets),
+			Middleware: frames.Middleware,
 		},
 		// One Inkling at a time. A second launch hands over to the one already running, which
 		// brings its window back: that is what starting Inkling means while it sits in the tray.

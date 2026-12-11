@@ -19,13 +19,13 @@ So showing a message must never let its content run script, make a network reque
 Four layers, each of which would be enough alone:
 
 1. **Cleaned before display.** Message HTML passes an allow-list. It drops scripts, event handlers, forms, frames, embedded objects, redirects and external stylesheets. Every address in it is rewritten: images attached to the message are inlined, remote images are removed and remembered ([ADR 0007](0007-remote-content.md)), and links are kept as data, not as live links.
-2. **Shown in a sandboxed frame.** Scripts are off, and the frame's content policy allows no network request of any kind. The browser engine enforces this even if the cleaner misses something.
+2. **Shown in a sandboxed frame.** Scripts are off, and the frame's content policy allows no network request of any kind. The browser engine enforces this even if the cleaner misses something. Go serves each message as a document of its own at the app's address, with that policy and a sandbox in its headers, and the frame sets the same sandbox. The document never shares the page's origin, so the page can't reach into it and it can't reach the page. A message isn't written into the page as a string, which would hand it the page's own policy.
 3. **The webview never fetches for a message.** Anything remote that the user allows is fetched by Go and handed over as data (ADR 0007).
 4. **The bridge answers only Inkling's own page.** Each launch makes a secret that only the main page holds, and the Go side refuses any call without it.
 
 And around those:
 
-- **Links never navigate the window.** A click shows the real address and opens the user's browser.
+- **Links never navigate the window.** Each link in a message leads to an address of Go's, which keeps the real address and answers the frame with no content, so the frame stays on the message. Go then shows the real address and opens the user's browser.
 - **The same cleaner handles everything that arrives as HTML:** content pasted into the composer, quoted originals in a reply, and the notes on calendar events.
 - **A set of hostile messages runs in CI** on both browser engines, Chromium and WebKit. Each one tries to run script, reach the network or reach the bridge, and each must fail. This is built and passing before any mail screen exists.
 

@@ -206,3 +206,96 @@ func TestSpan(t *testing.T) {
 		t.Errorf("timed %v to %v", s, e)
 	}
 }
+
+func TestAnsweringAnInvitation(t *testing.T) {
+	a := accounttest.New(1, accounttest.Small)
+	google := calendartest.New(a)
+	p := New(google)
+	ctx := context.Background()
+	from, to := time.Now().AddDate(0, -1, 0), time.Now().AddDate(0, 6, 0)
+
+	// An invitation the account hasn't answered, one that repeats if there is one, and an event
+	// of its own with nobody invited.
+	var invited, alone Event
+	for _, c := range a.Calendars {
+		events, err := p.Events(ctx, c.ID, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			if e.Response == "needsAction" && len(e.Guests) > 1 && (invited.ID == "" || e.Repeats && !invited.Repeats) {
+				invited = e
+			}
+			if len(e.Guests) == 0 && alone.ID == "" {
+				alone = e
+			}
+		}
+	}
+	if invited.ID == "" || alone.ID == "" {
+		t.Fatal("the generated account has no unanswered invitation, or no event of its own")
+	}
+
+	if err := p.Respond(ctx, invited.CalendarID, invited.ID, "tentative"); err != nil {
+		t.Fatal(err)
+	}
+	if got := google.Answers(); got[invited.ID] != "tentative" || len(got) != 1 {
+		t.Errorf("answers %v", got)
+	}
+	reqs := google.Requests()
+	if last := reqs[len(reqs)-1]; !strings.Contains(last, "sendUpdates=all") {
+		t.Errorf("the organiser isn't told: %s", last)
+	}
+	// Read again: the account's answer, and every other guest's as it was.
+	events, _ := p.Events(ctx, invited.CalendarID, from, to)
+	i := slices.IndexFunc(events, func(e Event) bool { return e.ID == invited.ID })
+	if i < 0 || events[i].Response != "tentative" || len(events[i].Guests) != len(invited.Guests) {
+		t.Fatalf("after answering: %+v", events[i])
+	}
+	for j, g := range events[i].Guests {
+		if !g.Self && g != invited.Guests[j] {
+			t.Errorf("guest %d was %+v, now %+v", j, invited.Guests[j], g)
+		}
+	}
+
+	n := len(google.Requests())
+	if err := p.Respond(ctx, invited.CalendarID, invited.ID, "maybe"); err == nil || len(google.Requests()) != n {
+		t.Errorf("an answer that isn't one: %v, after %d requests", err, len(google.Requests())-n)
+	}
+	if err := p.Respond(ctx, alone.CalendarID, alone.ID, "accepted"); !errors.Is(err, ErrNotInvited) {
+		t.Errorf("an event nobody is invited to: %v", err)
+	}
+	var e *Error
+	if err := p.Respond(ctx, invited.CalendarID, "nothing", "accepted"); !errors.As(err, &e) || e.Status != http.StatusNotFound {
+		t.Errorf("an event that isn't there: %v", err)
+	}
+}
+
+// sent keeps what is sent, and answers each request with an event.
+type sent struct {
+	event  string
+	bodies []string
+}
+
+func (s *sent) Do(req *http.Request) (*http.Response, error) {
+	if req.Body != nil {
+		b, _ := io.ReadAll(req.Body)
+		s.bodies = append(s.bodies, req.Method+" "+string(b))
+	}
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(s.event))}, nil
+}
+
+func TestOnlyTheAccountsAnswerChanges(t *testing.T) {
+	s := &sent{event: `{"id": "e", "attendees": [
+		{"email": "boss@example.com", "organizer": true, "responseStatus": "accepted"},
+		{"email": "user@example.com", "self": true, "responseStatus": "needsAction", "comment": "kept as it was"},
+		{"email": "room@example.com", "resource": true, "responseStatus": "accepted"}]}`}
+	if err := New(s).Respond(context.Background(), "c", "e", "declined"); err != nil {
+		t.Fatal(err)
+	}
+	want := `PATCH {"attendees":[{"email":"boss@example.com","organizer":true,"responseStatus":"accepted"},` +
+		`{"comment":"kept as it was","email":"user@example.com","responseStatus":"declined","self":true},` +
+		`{"email":"room@example.com","resource":true,"responseStatus":"accepted"}]}`
+	if len(s.bodies) != 2 || s.bodies[1] != want {
+		t.Errorf("sent %q,\nwant %q", s.bodies, want)
+	}
+}

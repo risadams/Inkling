@@ -18,7 +18,10 @@
 
   // The week shown, read when it changes, and again every half a minute for what the
   // account has read since: from this computer, which costs nothing.
+  // Bumped to read the week again at once, as after answering an invitation.
+  let reread = $state(0)
   $effect(() => {
+    void reread
     const [from, to] = isoRange(monday)
     const name = account
     let current = true
@@ -176,7 +179,7 @@
           <button class="quiet" onclick={() => (opened = '')}>Close</button>
         </header>
         <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-        <EventDetails event={openedEvent} {account} />
+        <EventDetails event={openedEvent} {account} answered={() => reread++} />
       </aside>
     {/if}
   {:else}
@@ -199,7 +202,7 @@
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <EventDetails event={e} {account} />
+                  <EventDetails event={e} {account} answered={() => reread++} />
                 </details>
               </li>
             {/each}

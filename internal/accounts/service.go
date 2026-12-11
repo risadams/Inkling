@@ -48,6 +48,9 @@ type Options struct {
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)
+	// PickFiles asks the user for files to attach: the app's open dialog. It gives none when
+	// the user decides not to. Required for PickFiles.
+	PickFiles func() ([]string, error)
 }
 
 // Service is what the page asks. Make one with New.
@@ -61,7 +64,8 @@ type Service struct {
 	ctx     context.Context // the app's life: syncs end with it
 	cancel  context.CancelFunc
 	started bool
-	shown   []string // the frames of the conversation open now
+	shown   []string            // the frames of the conversation open now
+	held    map[string]heldFile // files picked to attach, by the ID the page knows them by
 }
 
 // New makes a Service. Nothing starts until Start.

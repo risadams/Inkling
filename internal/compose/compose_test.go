@@ -2,9 +2,11 @@ package compose
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"io"
 	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
 	"strings"
@@ -112,5 +114,71 @@ func TestOnlyAddressesAreAddressed(t *testing.T) {
 	}
 	if _, err := Write(Draft{From: store.Address{Email: "bad"}, To: []store.Address{{Email: "a@example.com"}}}, at); err == nil {
 		t.Error("from a non-address")
+	}
+}
+
+func TestFilesComeAsTheyWere(t *testing.T) {
+	big := bytes.Repeat([]byte{0, 1, 2, 250, 255, '\n', '\r'}, 40_000)
+	d := Draft{From: store.Address{Email: "me@example.com"}, To: []store.Address{{Email: "you@example.com"}}, Subject: "Files", Text: "Two files.\nSee them."}
+	raw, err := Write(d, at,
+		File{Name: "Résumé \"final\".pdf", Type: "application/pdf", Data: []byte("%PDF-1.7")},
+		File{Name: "data.bin\r\nBcc: x@example.com", Type: "not a type", Data: big},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range bytes.Split(raw, []byte("\r\n")) {
+		if len(line) > 998 {
+			t.Fatalf("a line of %d bytes", len(line))
+		}
+	}
+	m, err := netmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Header.Get("Bcc") != "" {
+		t.Error("a file's name added a header")
+	}
+	kind, params, err := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	if err != nil || kind != "multipart/mixed" {
+		t.Fatalf("%q %v", kind, err)
+	}
+	parts := multipart.NewReader(m.Body, params["boundary"])
+	type got struct{ kind, name, disposition, data string }
+	var all []got
+	for {
+		p, err := parts.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		kind, _, _ := mime.ParseMediaType(p.Header.Get("Content-Type"))
+		disposition, dp, _ := mime.ParseMediaType(p.Header.Get("Content-Disposition"))
+		var body io.Reader = p
+		switch p.Header.Get("Content-Transfer-Encoding") {
+		case "base64":
+			body = base64.NewDecoder(base64.StdEncoding, p)
+		case "quoted-printable":
+			body = quotedprintable.NewReader(p)
+		}
+		data, err := io.ReadAll(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all = append(all, got{kind, dp["filename"], disposition, string(data)})
+	}
+	if len(all) != 3 {
+		t.Fatalf("%d parts", len(all))
+	}
+	if all[0].kind != "text/plain" || all[0].disposition != "" || all[0].data != "Two files.\r\nSee them." {
+		t.Errorf("the text: %+v", all[0])
+	}
+	if all[1] != (got{"application/pdf", "Résumé \"final\".pdf", "attachment", "%PDF-1.7"}) {
+		t.Errorf("the first file: %+v", all[1])
+	}
+	if all[2].kind != "application/octet-stream" || all[2].name != "data.bin  Bcc: x@example.com" || all[2].data != string(big) {
+		t.Errorf("the second file: %s %q, %d bytes", all[2].kind, all[2].name, len(all[2].data))
 	}
 }

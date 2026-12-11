@@ -107,7 +107,11 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 	if !slices.ContainsFunc(ids, func(i gmail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
 		return fmt.Errorf("the account doesn't send as %q", d.From.Email)
 	}
-	raw, err := compose.Write(d, time.Now())
+	files, err := s.attached(d.Files)
+	if err != nil {
+		return err
+	}
+	raw, err := compose.Write(d, time.Now(), files...)
 	if err != nil {
 		return err
 	}
@@ -141,7 +145,11 @@ func (s *Service) SaveDraft(ctx context.Context, name string, d compose.Draft) (
 	if !slices.ContainsFunc(ids, func(i gmail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
 		return "", fmt.Errorf("the account doesn't send as %q", d.From.Email)
 	}
-	raw, err := compose.WriteDraft(d, time.Now())
+	files, err := s.attached(d.Files)
+	if err != nil {
+		return "", err
+	}
+	raw, err := compose.WriteDraft(d, time.Now(), files...)
 	if err != nil {
 		return "", err
 	}
@@ -201,6 +209,14 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 	}
 	if bodies[i] != nil {
 		d.Text = bodies[i].Text
+	}
+	// Its files come with it, or saving it again would drop them.
+	for n := range h.Attachments {
+		a, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+		if err != nil {
+			return compose.Draft{}, err
+		}
+		d.Files = append(d.Files, s.hold(heldFile{name: a.Name, kind: a.Type, data: data, size: len(data)}))
 	}
 	return d, nil
 }

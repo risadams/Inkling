@@ -10,6 +10,7 @@ import (
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/compose"
+	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -195,6 +196,29 @@ func TestDrafts(t *testing.T) {
 		}
 		if opened.DraftID != "draft-"+kept.ID || opened.Subject != kept.Subject || opened.Text == "" {
 			t.Errorf("opened %+v", opened)
+		}
+		// One with files brings them, so saving it again keeps them.
+		found := false
+		for withFiles := range account.Messages() {
+			if !withFiles.Has("DRAFT") || len(withFiles.Attachments) == 0 || withFiles.Has("TRASH") || accounttest.Now.Sub(withFiles.Time) >= 20*24*time.Hour {
+				continue
+			}
+			opened, err := s.EditDraft(t.Context(), a.Name, withFiles.ThreadID, withFiles.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(opened.Files) != len(withFiles.Attachments) || opened.Files[0].Name != withFiles.Attachments[0].Name || opened.Files[0].Size != withFiles.Attachments[0].Size {
+				t.Fatalf("opened with %+v, not %+v", opened.Files, withFiles.Attachments)
+			}
+			files, err := s.attached(opened.Files)
+			if err != nil || !bytes.Equal(files[0].Data, gmailtest.FileOf(withFiles, 0)) {
+				t.Errorf("its file isn't what Gmail has: %v", err)
+			}
+			found = true
+			break
+		}
+		if !found {
+			t.Error("no draft with files to open")
 		}
 		var notDraft accounttest.Message
 		for n := 0; ; n++ {

@@ -6,6 +6,16 @@
 import * as store$0 from "../store/models.js";
 
 /**
+ * Attached is a file attached to a draft, as the page knows it: internal/accounts holds the
+ * file itself, by ID, and its name and size are what it says.
+ */
+export interface Attached {
+    "id": string;
+    "name": string;
+    "size": number;
+}
+
+/**
  * Draft is a message the user is writing.
  */
 export interface Draft {
@@ -35,4 +45,9 @@ export interface Draft {
      * Gmail's draft it is saved as, once saved
      */
     "draftId": string;
+
+    /**
+     * what is attached, as internal/accounts holds it
+     */
+    "files": Attached[] | null;
 }

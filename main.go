@@ -68,6 +68,9 @@ func main() {
 		func(address string) error { return app.Browser.OpenURL(address) },
 		func(name string) (string, error) {
 			return app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true).PromptForSingleSelection()
+		},
+		func() ([]string, error) {
+			return app.Dialog.OpenFile().SetTitle("Attach files").CanChooseFiles(true).PromptForMultipleSelection()
 		})
 
 	app = application.New(application.Options{

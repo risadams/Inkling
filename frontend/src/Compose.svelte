@@ -4,10 +4,10 @@
   // is saved as a Gmail draft two seconds after typing stops; Close keeps it, Discard deletes
   // it.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
+  import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import type { Identity } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
   import { untrack } from 'svelte'
-  import { reason } from './lib/accounts'
+  import { fileSize, reason } from './lib/accounts'
   import { readAddresses, writeAddresses } from './lib/addresses'
 
   let { account, draft, close, sent }: { account: string; draft: Draft; close: () => void; sent: () => void } = $props()
@@ -20,6 +20,19 @@
   let showCopies = $state((start.cc?.length ?? 0) + (start.bcc?.length ?? 0) > 0)
   let subject = $state(start.subject)
   let text = $state(start.text)
+  let files = $state<Attached[]>(start.files ?? [])
+
+  // Go asks for the files, and holds them: the page knows them by ID, name and size.
+  async function attach() {
+    failed = ''
+    try {
+      files = [...files, ...((await Accounts.PickFiles()) ?? [])]
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+  const attachedSize = $derived(files.reduce((sum, f) => sum + f.size, 0))
+  const tooMuch = $derived(attachedSize > 25 * 1024 * 1024)
 
   let draftId = $state(start.draftId)
   let saving = $state<'' | 'saving' | 'saved'>('')
@@ -56,9 +69,10 @@
       bcc: fields.bcc.addresses,
       subject,
       text,
+      files,
     }
   }
-  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, text]))
+  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, text, files.map((f) => f.id)]))
   const first = untrack(() => written)
   let lastSaved = first
   let saves: Promise<void> = Promise.resolve()
@@ -154,13 +168,34 @@
       <input bind:value={subject} />
     </label>
     <textarea bind:value={text} aria-label="Message"></textarea>
+    {#if files.length > 0}
+      <ul class="files" aria-label="Attached files">
+        {#each files as file (file.id)}
+          <li>
+            📎 {file.name} <span class="mono">{fileSize(file.size)}</span>
+            <button
+              type="button"
+              class="link"
+              aria-label="Remove {file.name}"
+              onclick={() => (files = files.filter((f) => f.id !== file.id))}>Remove</button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if tooMuch}
+      <p class="problem" role="alert">The files come to {fileSize(attachedSize)}: Gmail takes at most 25 MB.</p>
+    {/if}
     {#if wrong.length > 0}
       <p class="problem" role="alert">Not an address: {wrong.join(', ')}</p>
     {/if}
     {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
     {#if saveFailed}<p class="problem" role="alert">Not saved: {saveFailed}</p>{/if}
     <div class="buttons">
-      <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from}>{sending ? 'Sending…' : 'Send'}</button>
+      <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch}
+        >{sending ? 'Sending…' : 'Send'}</button
+      >
+      <button type="button" onclick={attach}>Attach files</button>
     </div>
   </form>
 </article>
@@ -220,6 +255,14 @@
     resize: none;
     font: inherit;
     line-height: 1.5;
+  }
+  .files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
   }
   .buttons {
     display: flex;

@@ -79,6 +79,7 @@ export const test = base.extend<Fixtures>({
     await use(async (answers = { 'about.Version': '0.0.0-test' }) => {
       const backend = await stubBackend(page, answers)
       await page.goto('/')
+      await backend.handOver()
       return backend
     })
   },

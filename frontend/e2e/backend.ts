@@ -1,6 +1,7 @@
 // Stands in for the Go backend. The page calls Go by posting to /wails/runtime on its own
 // origin, so a test answers those requests and everything in the page stays real: the built
 // bundle, the generated bindings and the Wails runtime.
+import { randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
@@ -14,7 +15,15 @@ export type Answers = Record<string, unknown>
 export interface Backend {
   /** Every call the page made, in order: the method's name, then its arguments. */
   calls: [string, ...unknown[]][]
+  /** Requests to the bridge refused for want of this launch's key, as Go refuses them. */
+  refused: string[]
+  /** Hands the page the key, as Go does by running script in the window once the page loads. */
+  handOver: () => Promise<void>
 }
+
+// The header and the script are internal/bridge's: its tests pin the script, letter for letter.
+const KEY_HEADER = 'x-inkling-key'
+const handOverScript = (key: string) => `globalThis.__inklingKey=${JSON.stringify(key)};globalThis.dispatchEvent(new Event("inkling:key"));`
 
 const BINDINGS = fileURLToPath(new URL('../bindings/github.com/risadams/inkling/internal/', import.meta.url))
 
@@ -44,10 +53,23 @@ interface RuntimeRequest {
 /** Answers the page's calls to Go. Call it before the page loads. */
 export async function stubBackend(page: Page, answers: Answers): Promise<Backend> {
   const known = new Map(Object.entries(answers).map(([name, answer]) => [methodID(name), { name, answer }]))
-  const backend: Backend = { calls: [] }
+  const key = randomBytes(32).toString('hex')
+  const backend: Backend = {
+    calls: [],
+    refused: [],
+    handOver: () => page.evaluate(handOverScript(key)),
+  }
 
   await page.route('**/wails/**', async (route) => {
     const request = route.request()
+    // As internal/bridge does: nothing under /wails/ but the runtime's scripts without the key.
+    const path = new URL(request.url()).pathname
+    const open = ['/wails/runtime.js', '/wails/transport.js', '/wails/custom.js'].includes(path) || (path.startsWith('/wails/eventpayload/') && request.method() === 'GET')
+    if (!open && request.headers()[KEY_HEADER] !== key) {
+      backend.refused.push(`${request.method()} ${path}`)
+      await route.fulfill({ status: 403, contentType: 'text/plain', body: "this request isn't from Inkling's page" })
+      return
+    }
     // The runtime also looks for an optional /wails/custom.js. The app has none.
     if (new URL(request.url()).pathname !== '/wails/runtime') {
       await route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' })

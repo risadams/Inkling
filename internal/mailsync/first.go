@@ -98,23 +98,37 @@ func (f *First) Run(ctx context.Context) error {
 	// Where the account's history stands before anything is listed: whatever changes while
 	// the first sync runs is asked for after it (Follow). A first sync that carries on from
 	// an earlier launch keeps the position it began from.
+	// It is asked for beside the labels, not before them: the user is waiting, and neither
+	// needs the other. Both are in hand before anything is listed.
 	since, err := f.Store.SyncedTo(ctx)
 	if err != nil {
 		return err
 	}
-	if since == "" {
-		position, err := f.Provider.Position(user)
-		if err != nil {
-			return fmt.Errorf("mailsync: where the account's history stands: %w", err)
-		}
-		if err := f.Store.SetSyncedTo(ctx, position); err != nil {
-			return err
-		}
+	type found struct {
+		position string
+		err      error
 	}
-
+	positioned := make(chan found, 1)
+	if since == "" {
+		go func() {
+			position, err := f.Provider.Position(user)
+			positioned <- found{position, err}
+		}()
+	} else {
+		positioned <- found{}
+	}
 	labels, err := f.Provider.Labels(user)
+	p := <-positioned
+	if p.err != nil {
+		return fmt.Errorf("mailsync: where the account's history stands: %w", p.err)
+	}
 	if err != nil {
 		return fmt.Errorf("mailsync: labels: %w", err)
+	}
+	if p.position != "" {
+		if err := f.Store.SetSyncedTo(ctx, p.position); err != nil {
+			return err
+		}
 	}
 	if err := f.Store.PutLabels(ctx, labels); err != nil {
 		return err

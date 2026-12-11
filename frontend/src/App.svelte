@@ -26,10 +26,11 @@
 
   const accounts = $derived(known?.accounts ?? [])
 
-  // While any account syncs, the page asks how it's going every two seconds.
+  // While any account syncs, the page asks how it's going every two seconds; once all are
+  // synced, every fifteen, to see new mail that Go has fetched.
   $effect(() => {
-    if (!accounts.some(busy)) return
-    const timer = setInterval(() => void refresh(), 2000)
+    if (accounts.length === 0) return
+    const timer = setInterval(() => void refresh(), accounts.some(busy) ? 2000 : 15000)
     return () => clearInterval(timer)
   })
 </script>

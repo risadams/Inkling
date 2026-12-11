@@ -34,6 +34,14 @@ export function Inbox(name: string, limit: number): $CancellablePromise<store$0.
 }
 
 /**
+ * Refresh asks for an account's changes at once, as the user's own work, instead of at the
+ * next check. It doesn't wait for them.
+ */
+export function Refresh(name: string): $CancellablePromise<void> {
+    return $Call.ByID(2470097750, name);
+}
+
+/**
  * Remove takes an account out of Inkling: its sync stops, its access is revoked with Google,
  * and its database and keychain entries are deleted (ADR 0003). If Google can't be reached
  * the rest is still done, and the error says so.

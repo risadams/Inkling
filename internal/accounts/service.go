@@ -17,6 +17,7 @@ import (
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/mailsync"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
@@ -39,6 +40,9 @@ type Options struct {
 	Now func() time.Time
 	// Retry is how long a sync that failed waits before it tries again. 30 seconds when zero.
 	Retry time.Duration
+	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
+	// two quota units each time, against 6,000 a minute.
+	Every time.Duration
 }
 
 // Service is what the page asks. Make one with New.
@@ -61,6 +65,9 @@ func New(o Options) *Service {
 	}
 	if o.Retry == 0 {
 		o.Retry = 30 * time.Second
+	}
+	if o.Every == 0 {
+		o.Every = 30 * time.Second
 	}
 	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}}
 }
@@ -128,6 +135,11 @@ type Status struct {
 	InboxMs int64 `json:"inboxMs,omitempty"`
 	// Quota is what the account is spending, of what it may.
 	Quota Quota `json:"quota"`
+	// Checked is when the account's changes were last asked for, once its first sync is
+	// done, and Changed when some were last applied: RFC 3339, or "" for not yet. The page
+	// reads the inbox again when Changed moves.
+	Checked string `json:"checked,omitempty"`
+	Changed string `json:"changed,omitempty"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -326,7 +338,7 @@ func (s *Service) startSync(a account, token signin.Token, signedIn time.Time) *
 		return nil
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), stage: "starting", signedIn: signedIn}
+	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), kick: make(chan struct{}, 1), stage: "starting", signedIn: signedIn}
 	y.onInbox = func(after time.Duration) { s.recordInbox(a.Name, after) }
 	s.syncs[a.Name] = y
 	go s.run(ctx, a, token, y)
@@ -384,7 +396,10 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	}
 	for {
 		err := first.Run(ctx)
-		if err == nil || ctx.Err() != nil {
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
 			return nil
 		}
 		if errors.Is(err, signin.ErrRevoked) {
@@ -397,6 +412,55 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 			return nil
 		}
 	}
+
+	// Then the account is followed: what changed is asked for every so often, and at once
+	// when the user asks. Nothing is pushed (that needs a paid Google Cloud service).
+	follow := mailsync.Follow{Provider: provider, Store: db, Now: s.o.Now}
+	priority := quota.Background
+	for {
+		n, err := follow.Once(quota.WithPriority(ctx, priority))
+		if errors.Is(err, mail.ErrTooOld) {
+			// Gmail no longer keeps changes from that far back: the store is checked against
+			// the account again, from a new position.
+			if err = db.SetSyncedTo(ctx, ""); err == nil {
+				err = first.Run(ctx)
+			}
+		}
+		switch {
+		case ctx.Err() != nil:
+			return nil
+		case errors.Is(err, signin.ErrRevoked):
+			return err
+		case err != nil:
+			y.failed(err, false)
+		default:
+			y.checked(n)
+		}
+		priority = quota.Background
+		select {
+		case <-time.After(s.o.Every):
+		case <-y.kick:
+			priority = quota.Foreground
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// Refresh asks for an account's changes at once, as the user's own work, instead of at the
+// next check. It doesn't wait for them.
+func (s *Service) Refresh(name string) error {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return fmt.Errorf("there is no account %q", name)
+	}
+	select {
+	case y.kick <- struct{}{}:
+	default: // one is asked for already
+	}
+	return nil
 }
 
 // syncing is one account's sync as it runs.
@@ -407,6 +471,7 @@ type syncing struct {
 	once     sync.Once
 	signedIn time.Time // when this launch signed the account in; zero if it didn't
 	onInbox  func(after time.Duration)
+	kick     chan struct{} // the user asked for the account's changes
 
 	mu          sync.Mutex
 	db          *store.Store
@@ -419,6 +484,8 @@ type syncing struct {
 	needsSignIn bool
 	inboxAfter  time.Duration
 	inboxSeen   bool
+	lastCheck   time.Time // when the account's changes were last asked for
+	lastChange  time.Time // when some were last applied
 }
 
 var stages = map[mailsync.Stage]string{
@@ -461,6 +528,17 @@ func (y *syncing) failed(err error, final bool) {
 	}
 }
 
+// checked notes that the account's changes were asked for, and n of them applied.
+func (y *syncing) checked(n int) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	y.problem = ""
+	y.lastCheck = time.Now()
+	if n > 0 {
+		y.lastChange = y.lastCheck
+	}
+}
+
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
 func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider) {
@@ -479,6 +557,12 @@ func (y *syncing) fill(s *Status) {
 	s.Problem, s.NeedsSignIn = y.problem, y.needsSignIn
 	if y.inboxSeen {
 		s.InboxMs = y.inboxAfter.Milliseconds()
+	}
+	if !y.lastCheck.IsZero() {
+		s.Checked = y.lastCheck.UTC().Format(time.RFC3339)
+	}
+	if !y.lastChange.IsZero() {
+		s.Changed = y.lastChange.UTC().Format(time.RFC3339Nano)
 	}
 	if y.quota != nil {
 		s.Quota.Background, s.Quota.Foreground = y.quota.InWindow()

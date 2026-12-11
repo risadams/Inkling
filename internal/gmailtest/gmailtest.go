@@ -42,6 +42,8 @@ const (
 	CostFull     = 60
 	CostThread   = 120
 
+	CostProfile     = 1
+	CostHistory     = 2
 	CostSendAs      = 1
 	CostLabelCreate = 5
 	CostLabelDelete = 5
@@ -58,6 +60,11 @@ type Gmail struct {
 	requests  []string
 	refuse    []int // the statuses to answer the next fetches with, instead of the message
 	gone      map[string]bool
+	held      int                 // how many of the newest messages haven't arrived yet
+	relabeled map[string][]string // the labels on messages whose labels have changed
+	history   []change            // what changed, oldest first
+	historyID int64               // the newest change's ID
+	forgotten int64               // changes up to this ID are no longer kept
 	made      []accounttest.Label // labels made through the API, in the order they were made
 	madeSoFar int
 	forbid    map[string]bool // paths answered as a permission the token lacks
@@ -106,6 +113,9 @@ func (g *Gmail) Refuse(statuses ...int) {
 func (g *Gmail) Delete(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if n, ok := g.byID[id]; ok && !g.gone[id] && n >= g.held {
+		g.record(change{kind: "messagesDeleted", n: n})
+	}
 	g.gone[id] = true
 }
 
@@ -114,6 +124,9 @@ func (g *Gmail) Delete(id string) {
 func (g *Gmail) Restore(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if n, ok := g.byID[id]; ok && g.gone[id] && n >= g.held {
+		g.record(change{kind: "messagesAdded", n: n})
+	}
 	delete(g.gone, id)
 }
 
@@ -167,6 +180,12 @@ func (g *Gmail) answer(method string, u *url.URL) (int, http.Header, []byte) {
 	}
 	q := u.Query()
 	switch {
+	case path == "profile":
+		g.spend(CostProfile)
+		return g.profile()
+	case path == "history":
+		g.spend(CostHistory)
+		return g.changes(q)
 	case path == "labels":
 		g.spend(CostLabels)
 		return g.labels()
@@ -284,7 +303,7 @@ func (g *Gmail) list(q url.Values) (int, http.Header, []byte) {
 		if !after.IsZero() && !m.Time.After(after) {
 			break // newest first: the rest are older still
 		}
-		if g.isGone(m.ID) || !picks(m, wanted) {
+		if g.isGone(m.ID) || !picks(g.labelsOf(m), wanted) {
 			continue
 		}
 		if seen >= from {
@@ -306,22 +325,22 @@ func (g *Gmail) list(q url.Values) (int, http.Header, []byte) {
 	return success(answer)
 }
 
-func picks(m accounttest.Message, labels []string) bool {
+func picks(on []string, labels []string) bool {
 	for _, l := range labels {
-		if !m.Has(l) {
+		if !slices.Contains(on, l) {
 			return false
 		}
 	}
-	if !slices.Contains(labels, "SPAM") && m.Has("SPAM") {
+	if !slices.Contains(labels, "SPAM") && slices.Contains(on, "SPAM") {
 		return false
 	}
-	return slices.Contains(labels, "TRASH") || !m.Has("TRASH")
+	return slices.Contains(labels, "TRASH") || !slices.Contains(on, "TRASH")
 }
 
 func (g *Gmail) isGone(id string) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.gone[id]
+	return g.gone[id] || g.byID[id] < g.held
 }
 
 func (g *Gmail) message(id string, q url.Values) (int, http.Header, []byte) {
@@ -384,7 +403,7 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 		g.parts(n, m, payload)
 	}
 	return map[string]any{
-		"id": m.ID, "threadId": m.ThreadID, "labelIds": m.Labels,
+		"id": m.ID, "threadId": m.ThreadID, "labelIds": g.labelsOf(m),
 		"snippet":      html.EscapeString(m.Snippet), // Gmail writes it for HTML
 		"internalDate": strconv.FormatInt(m.Time.UnixMilli(), 10),
 		"sizeEstimate": m.Size, "historyId": "1",

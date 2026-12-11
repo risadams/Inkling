@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	"github.com/risadams/inkling/internal/keychain"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/store"
 )
 
 // Every test runs on fake time (testing/synctest): a sync that would take minutes takes none.
@@ -503,5 +505,72 @@ func TestTheNumbersTheSyncProofReadsOff(t *testing.T) {
 			t.Errorf("the next launch shows %d ms, not %d", got, a.InboxMs)
 		}
 		settle(t, again)
+	})
+}
+
+// After the first sync, new mail shows up on its own within the check interval, at once when
+// the user asks, and even after Gmail has stopped keeping the changes from that far back.
+func TestNewMailShowsUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		r.google.gmail.Hold(4) // the four newest haven't arrived
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		inInbox := func(n int) bool {
+			list, err := s.Inbox(t.Context(), a.Name, 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(list, func(c store.Conversation) bool { return c.ThreadID == account.Message(n).ThreadID })
+		}
+		// Messages 3, 2 and 0 are in the inbox; 1 is spam.
+		for _, n := range []int{3, 2, 0} {
+			if !account.Message(n).Has("INBOX") {
+				t.Fatalf("message %d isn't in the inbox: %v", n, account.Message(n).Labels)
+			}
+		}
+		if inInbox(3) {
+			t.Fatal("mail that hadn't arrived is in the inbox")
+		}
+
+		// Asked for at once.
+		r.google.gmail.Arrive(1)
+		if err := s.Refresh(a.Name); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if !inInbox(3) {
+			t.Error("new mail didn't show when asked for")
+		}
+		if st := s.State().Accounts[0]; st.Checked == "" || st.Changed == "" {
+			t.Errorf("checked %q, changed %q", st.Checked, st.Changed)
+		}
+
+		// On its own, within the interval.
+		r.google.gmail.Arrive(1)
+		time.Sleep(31 * time.Second)
+		if !inInbox(2) {
+			t.Error("new mail didn't show within 30 seconds")
+		}
+
+		// Gmail has forgotten the changes: the store is checked against the account again.
+		r.google.gmail.Arrive(2)
+		r.google.gmail.Forget()
+		time.Sleep(31 * time.Second)
+		if !inInbox(0) {
+			t.Error("new mail didn't show once Gmail had forgotten the changes")
+		}
+		if st := s.State().Accounts[0]; st.Problem != "" || st.Stage != "done" {
+			t.Errorf("the account is at %+v", st)
+		}
 	})
 }

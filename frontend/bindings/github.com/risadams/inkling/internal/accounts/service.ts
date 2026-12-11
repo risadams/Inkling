@@ -66,6 +66,15 @@ export function Folders(name: string): $CancellablePromise<$models.Folder[] | nu
 }
 
 /**
+ * Forward starts passing a message on: its text quoted under who wrote it, when and to whom,
+ * and its files attached (fetched from Gmail, 65 units each). It comes from the address the
+ * message was sent to, when that is one of the account's.
+ */
+export function Forward(name: string, threadID: string, messageID: string): $CancellablePromise<compose$0.Draft> {
+    return $Call.ByID(2995910648, name, threadID, messageID);
+}
+
+/**
  * Identities lists the addresses an account sends as, the default first, as Gmail has them
  * (1 unit, then kept for the launch).
  */

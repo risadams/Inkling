@@ -79,3 +79,26 @@ func TestReplyGoesWhereTheSenderAsks(t *testing.T) {
 		t.Errorf("cc %v", got)
 	}
 }
+
+func TestForwardSaysWhatItPassesOn(t *testing.T) {
+	d := Forward(original, "The plan.\nMore below.")
+	if d.Subject != "Fwd: "+original.Subject || len(d.To)+len(d.Cc) != 0 || d.ThreadID != "" || d.InReplyTo != "" {
+		t.Errorf("%+v", d)
+	}
+	for _, want := range []string{
+		"---------- Forwarded message ---------",
+		"From: " + original.From.Name + " <" + original.From.Email + ">",
+		"Subject: " + original.Subject,
+		"To: ",
+		"\nThe plan.\nMore below.\n",
+	} {
+		if !strings.Contains(d.Text, want) {
+			t.Errorf("no %q in\n%s", want, d.Text)
+		}
+	}
+	again := original
+	again.Subject = "FW: something"
+	if d := Forward(again, ""); d.Subject != "FW: something" {
+		t.Errorf("forwarded again: %q", d.Subject)
+	}
+}

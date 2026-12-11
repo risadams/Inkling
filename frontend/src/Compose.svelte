@@ -134,7 +134,7 @@
 
 <article class="compose" aria-labelledby="compose-heading">
   <header>
-    <h2 id="compose-heading">{start.draftId ? 'Draft' : start.threadId ? 'Reply' : 'New message'}</h2>
+    <h2 id="compose-heading">{start.draftId ? 'Draft' : start.threadId ? 'Reply' : start.subject.startsWith('Fwd:') ? 'Forward' : 'New message'}</h2>
     <span class="meta" role="status">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'Saved to Drafts' : ''}</span>
     <button class="link" onclick={keep}>Close</button>
     <button class="link" onclick={discard}>Discard</button>

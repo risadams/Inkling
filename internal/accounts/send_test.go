@@ -3,6 +3,7 @@ package accounts
 import (
 	"bytes"
 	"net/mail"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -230,4 +231,73 @@ func TestDrafts(t *testing.T) {
 			t.Error("a message that isn't a draft opened as one")
 		}
 	})
+}
+
+func TestForwarding(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		var m accounttest.Message
+		for each := range account.Messages() {
+			if len(each.Attachments) > 0 && each.Has("INBOX") && !each.Has("SPAM") && !each.Has("TRASH") && accounttest.Now.Sub(each.Time) < 20*24*time.Hour {
+				m = each
+				break
+			}
+		}
+		if m.ID == "" {
+			t.Fatal("no recent message with a file")
+		}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+
+		d, err := s.Forward(t.Context(), a.Name, m.ThreadID, m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(d.Subject, m.Subject) || !strings.Contains(d.Text, "Forwarded message") || d.ThreadID != "" || len(d.To) != 0 {
+			t.Errorf("%+v", d)
+		}
+		if len(d.Files) != len(m.Attachments) || d.Files[0].Name != m.Attachments[0].Name {
+			t.Fatalf("files %+v, not %+v", d.Files, m.Attachments)
+		}
+		// Sent on, its files go with it.
+		d.To = []store.Address{{Email: "friend@example.com"}}
+		if err := s.Send(t.Context(), a.Name, d); err != nil {
+			t.Fatal(err)
+		}
+		sent := r.google.gmail.Sent()
+		if len(sent) != 1 || !bytes.Contains(sent[0].Raw, []byte("Forwarded message")) {
+			t.Fatalf("sent %d", len(sent))
+		}
+		var want []string
+		for _, f := range m.Attachments {
+			want = append(want, f.Name)
+		}
+		if names := attachmentNames(t, sent[0].Raw); !slices.Equal(names, want) {
+			t.Errorf("sent with %q", names)
+		}
+		if _, err := s.Forward(t.Context(), a.Name, m.ThreadID, "no-such-message"); err == nil {
+			t.Error("forwarded a message that isn't there")
+		}
+	})
+}
+
+func TestQuotingWhatAnHTMLMessageSays(t *testing.T) {
+	if got := quotable(&store.Body{HTML: "<p>Only <b>HTML</b></p>"}); got != "Only HTML" {
+		t.Errorf("%q", got)
+	}
+	if got := quotable(&store.Body{Text: "plain", HTML: "<p>rich</p>"}); got != "plain" {
+		t.Errorf("%q", got)
+	}
+	if got := quotable(nil); got != "" {
+		t.Errorf("%q", got)
+	}
 }

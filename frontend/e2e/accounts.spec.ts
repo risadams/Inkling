@@ -648,3 +648,41 @@ test('attaches files Go holds, removes one, and sends the rest by their IDs', as
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('forwards a message, with its files, to someone new', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.Open': () => [
+      { id: 'm1', from: { name: 'Ann', email: 'ann@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Plans', unread: false, starred: false, draft: false, attachments: [{ name: 'plan.pdf', type: 'application/pdf', size: 2000 }], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Forward': () => ({
+      from: { name: 'User', email: 'user@example.com' }, to: [], cc: [], bcc: [], subject: 'Fwd: Plans',
+      text: '\n\n---------- Forwarded message ---------\nFrom: Ann <ann@example.com>\n\nThe plan.\n',
+      inReplyTo: '', references: [], threadId: '', draftId: '', files: [{ id: 'f1', name: 'plan.pdf', size: 2000 }],
+    }),
+    'accounts.Send': () => ({}),
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Forward' }).click()
+  const compose = page.getByRole('article', { name: 'Forward' })
+  await expect(compose.getByLabel('Subject')).toHaveValue('Fwd: Plans')
+  await expect(compose.getByLabel('To')).toHaveValue('')
+  await expect(compose.getByRole('list', { name: 'Attached files' }).getByRole('listitem')).toHaveText([/plan\.pdf/])
+  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await compose.getByLabel('To').fill('friend@example.com')
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
+  const sent = backend.calls.find(([m]) => m === 'accounts.Send')?.[2] as { to: { email: string }[]; files: { id: string }[]; threadId: string }
+  expect(sent.to.map((a) => a.email)).toEqual(['friend@example.com'])
+  expect(sent.files.map((f) => f.id)).toEqual(['f1'])
+  expect(sent.threadId).toBe('')
+  expect(backend.calls).toContainEqual(['accounts.Forward', 'a0123456789', 't1', 'm1'])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

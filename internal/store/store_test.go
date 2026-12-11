@@ -2,6 +2,8 @@ package store
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -248,26 +250,38 @@ func TestAKeychainThatCantBeReachedLeavesTheFilesAlone(t *testing.T) {
 func TestEveryConnectionHasTheKey(t *testing.T) {
 	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
 	write(t, s, secret)
-	s.DB().SetMaxOpenConns(4)
-	s.DB().SetMaxIdleConns(0) // so each query below may open a connection of its own
+
+	// Four connections held at once are four connections, each opened and set up on its own.
+	ctx := context.Background()
+	var held []*sql.Conn
+	for range 4 {
+		c, err := s.DB().Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, c)
+	}
 	var wg sync.WaitGroup
-	failures := make(chan error, 16)
-	for range 16 {
+	failures := make(chan error, len(held))
+	for _, c := range held {
 		wg.Go(func() {
 			var text string
-			if err := s.DB().QueryRow(`SELECT text FROM notes`).Scan(&text); err != nil || text != secret {
-				failures <- fmt.Errorf("%q, %w", text, err)
+			var temp int
+			if err := c.QueryRowContext(ctx, `SELECT text FROM notes`).Scan(&text); err != nil || text != secret {
+				failures <- fmt.Errorf("read %q, %w", text, err)
+			}
+			if err := c.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&temp); err != nil || temp != 2 {
+				failures <- fmt.Errorf("keeps temporary files in %d (want 2, memory), %w", temp, err)
 			}
 		})
 	}
 	wg.Wait()
 	close(failures)
 	for err := range failures {
-		t.Errorf("a connection read %v", err)
+		t.Errorf("a connection %v", err)
 	}
-	var temp int
-	if err := s.DB().QueryRow(`PRAGMA temp_store`).Scan(&temp); err != nil || temp != 2 {
-		t.Errorf("temporary files are kept in %d (want 2, memory), %v", temp, err)
+	for _, c := range held {
+		_ = c.Close()
 	}
 }
 

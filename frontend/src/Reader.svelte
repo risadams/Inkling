@@ -12,25 +12,30 @@
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
 
-  let { account, threadID, close }: { account: string; threadID: string; close: () => void } = $props()
+  // opened is called once the conversation is open: Go has marked it read.
+  let { account, threadID, close, opened }: { account: string; threadID: string; close: () => void; opened: () => void } = $props()
 
   let messages = $state<Message[]>([])
   let failed = $state('')
   let loading = $state(true)
   let open = $state('')
 
+  // The conversation is opened again only when these change by value: the app's state is read
+  // again once it opens, and that must not open it again.
+  const name = $derived(account)
+  const thread = $derived(threadID)
   $effect(() => {
-    const name = account
-    const thread = threadID
+    const opening = { name, thread }
     let current = true
     loading = true
     failed = ''
-    Accounts.Open(name, thread).then(
+    Accounts.Open(opening.name, opening.thread).then(
       (list) => {
         if (!current) return
         messages = list ?? []
         open = messages.at(-1)?.id ?? ''
         loading = false
+        opened()
       },
       (error: unknown) => {
         if (!current) return
@@ -106,6 +111,7 @@
     {#each messages as m (m.id)}
       <li class:open={open === m.id}>
         <button class="who" aria-expanded={open === m.id} onclick={() => (open = m.id)}>
+          {#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}
           <span class="from" title={m.from.email}>{person(m.from)}</span>
           <span class="mono date">{when(m.received)}</span>
         </button>
@@ -180,6 +186,14 @@
     border: 0;
     background: none;
     text-align: left;
+  }
+  .dot {
+    align-self: center;
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--rose);
   }
   .from {
     font-weight: 600;

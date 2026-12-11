@@ -211,19 +211,30 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
       body: `<!doctype html><p id="text">Body of ${new URL(route.request().url()).pathname.slice(-1)}</p>`,
     }),
   )
+  let opened = false
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
-    'accounts.Inbox': () => [conversation(1, { Messages: 2 })],
-    'accounts.Open': () => [
+    // Go marks a conversation read as it opens it.
+    'accounts.Inbox': () => [conversation(1, { Messages: 2, Unread: !opened })],
+    'accounts.Open': () => {
+      opened = true
+      return [
       { id: 'm1', from: { name: 'Writer 1', email: 'one@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, attachments: [], frame: frame(1), blocked: 0 },
       { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3 },
-    ],
+    ]
+    },
   })
 
-  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const row = page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')
+  await expect(row).toContainText('Unread')
+  await row.getByRole('button', { name: /Subject 1/ }).click()
   const reading = page.getByRole('article')
   await expect(reading.getByRole('heading', { name: 'Subject 1' })).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.Open', 'a0123456789', 't1'])
+  // Read now, in the list; the message that was new says so in the conversation.
+  await expect(row).not.toContainText('Unread')
+  await expect(reading.getByRole('button', { name: /two@example.com/ })).toContainText('New')
+  await expect(reading.getByRole('button', { name: /Writer 1/ })).not.toContainText('New')
 
   // The newest is open: its body, its attachment, and the images held back.
   const newest = reading.locator('iframe')
@@ -237,6 +248,9 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   await reading.getByRole('button', { name: /Writer 1/ }).click()
   await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 1')
   await expect(reading.getByRole('note')).toHaveCount(0)
+
+  // Opened once, though the app's state was read again as it opened.
+  expect(backend.calls.filter(([m]) => m === 'accounts.Open')).toHaveLength(1)
 
   await reading.getByRole('button', { name: 'Close' }).click()
   await expect(reading).toHaveCount(0)

@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
+	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -110,7 +112,8 @@ func TestOpeningAConversationShowsEachMessageInAFrame(t *testing.T) {
 				t.Errorf("message %d's frame holds a script", n)
 			}
 			spent := r.google.gmail.Units() - before
-			if n == recent && spent != 0 {
+			// Marking it read may cost a little; fetching it would cost a thread.
+			if n == recent && spent > gmailtest.CostModify {
 				t.Errorf("a kept conversation cost %d units", spent)
 			}
 			if n == old && spent == 0 {
@@ -150,4 +153,81 @@ func TestABodyIsCleanedBeforeItIsShown(t *testing.T) {
 	if strings.Contains(r.HTML, "<b>") || !strings.Contains(r.HTML, "&lt;b&gt;") || !strings.Contains(r.HTML, "<pre>") {
 		t.Errorf("plain text cleaned to %q", r.HTML)
 	}
+}
+
+// Opening a conversation marks it read, here at once and then in Gmail; if Gmail refuses, it
+// is unread again and the account says why.
+func TestOpeningMarksAConversationRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		unreadIn := func(thread string) bool {
+			list, err := s.Inbox(t.Context(), a.Name, 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range list {
+				if c.ThreadID == thread {
+					return c.Unread
+				}
+			}
+			t.Fatalf("conversation %s isn't in the inbox", thread)
+			return false
+		}
+		var threads []string
+		for n := 0; len(threads) < 2; n++ {
+			m := account.Message(n)
+			if m.Has("INBOX") && m.Has("UNREAD") && !m.Has("SPAM") && !m.Has("TRASH") && accounttest.Now.Sub(m.Time) < 20*24*time.Hour && !slices.Contains(threads, m.ThreadID) {
+				threads = append(threads, m.ThreadID)
+			}
+		}
+		read, refused := threads[0], threads[1]
+
+		before := r.google.gmail.Units()
+		messages, err := s.Open(t.Context(), a.Name, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(messages, func(m Message) bool { return m.Unread }) {
+			t.Error("the messages don't say which were unread when opened")
+		}
+		if unreadIn(read) {
+			t.Error("the conversation is still unread once opened")
+		}
+		time.Sleep(time.Second)
+		if spent := r.google.gmail.Units() - before; spent != gmailtest.CostModify {
+			t.Errorf("telling Gmail cost %d units", spent)
+		}
+		// Gmail's history now says so too, and following it changes nothing here.
+		if err := s.Refresh(a.Name); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if unreadIn(read) {
+			t.Error("following Gmail made it unread again")
+		}
+
+		r.google.gmail.Forbid("threads/" + refused + "/modify")
+		if _, err := s.Open(t.Context(), a.Name, refused); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if !unreadIn(refused) {
+			t.Error("a conversation Gmail wasn't told of shows read")
+		}
+		if p := s.State().Accounts[0].Problem; !strings.Contains(p, "read") {
+			t.Errorf("the account says %q", p)
+		}
+	})
 }

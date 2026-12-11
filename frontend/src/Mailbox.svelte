@@ -227,7 +227,10 @@
     {/if}
   </section>
   {#if selected && reading}
-    <Reader account={selected.name} threadID={reading} close={() => (reading = '')} />
+    <Reader account={selected.name} threadID={reading} close={() => (reading = '')} opened={() => {
+      void loadInbox(selected.name)
+      changed()
+    }} />
   {/if}
 </div>
 

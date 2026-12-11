@@ -5,9 +5,11 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -44,7 +46,7 @@ func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
 		var own []string
 		for i, f := range folders {
 			switch {
-			case f.ID == "SPAM" || f.ID == "TRASH" || f.ID == "UNREAD" || strings.HasPrefix(f.ID, "CATEGORY_"):
+			case f.ID == "UNREAD" || strings.HasPrefix(f.ID, "CATEGORY_"):
 				t.Errorf("%s is listed", f.ID)
 			case !f.System:
 				own = append(own, f.Name)
@@ -72,6 +74,20 @@ func TestFoldersListGmailsOwnThenTheUsers(t *testing.T) {
 		// Each folder lists what carries its label, as many as it counts. A folder counts the
 		// conversations unread in it; one listed is bold when any of its messages is unread,
 		// even one without the label (a reply to a sent message), as in Gmail.
+		// Spam and the bin, which the sync doesn't keep, come last of Gmail's own: listing one
+		// asks Gmail for its newest, and then it counts them.
+		at := func(id string) int { return slices.IndexFunc(folders, func(f Folder) bool { return f.ID == id }) }
+		if spam, bin := at("SPAM"), at("TRASH"); spam < 0 || bin != spam+1 || (bin+1 < len(folders) && folders[bin+1].System) || folders[spam].Total != 0 {
+			t.Errorf("folders %v", names)
+		}
+		for _, id := range fetched {
+			if _, err := s.List(t.Context(), a.Name, id, "", 200); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if folders, err = s.Folders(t.Context(), a.Name); err != nil {
+			t.Fatal(err)
+		}
 		for _, f := range folders {
 			listing, err := s.List(t.Context(), a.Name, f.ID, "", 200)
 			if err != nil {
@@ -174,6 +190,113 @@ func TestSearchFindsConversationsByWhatTheySay(t *testing.T) {
 			if _, err := s.Search(t.Context(), a.Name, typed, 10); err != nil {
 				t.Errorf("%q: %v", typed, err)
 			}
+		}
+	})
+}
+
+// Spam and the bin, which the sync doesn't keep, are asked of Gmail when shown: their newest,
+// once. They open, are kept out of search, and spam can be taken out of spam.
+func TestSpamAndTheBin(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+
+		for _, folder := range fetched {
+			// Gmail's newest in it, by conversation.
+			var want []string
+			n := 0
+			for m := range account.Messages() {
+				if m.Has(folder) && n < fetchedMost {
+					n++
+					if !slices.Contains(want, m.ThreadID) {
+						want = append(want, m.ThreadID)
+					}
+				}
+			}
+			if len(want) == 0 {
+				t.Fatalf("the account has nothing in %s", folder)
+			}
+			listing, err := s.List(t.Context(), a.Name, folder, "", 200)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, thread := range want {
+				if !slices.ContainsFunc(listing.Conversations, func(c store.Conversation) bool { return c.ThreadID == thread }) {
+					t.Errorf("%s doesn't list %s", folder, thread)
+				}
+			}
+			// Shown again, only the list is asked for: the headers are kept.
+			before := r.google.gmail.Units()
+			if _, err := s.List(t.Context(), a.Name, folder, "", 200); err != nil {
+				t.Fatal(err)
+			}
+			if spent := r.google.gmail.Units() - before; spent != gmailtest.CostList {
+				t.Errorf("%s shown again spent %d units", folder, spent)
+			}
+			// A later page is what is kept: Gmail isn't asked.
+			first, err := s.List(t.Context(), a.Name, folder, "", 1)
+			if err != nil || first.Next == "" {
+				t.Fatalf("%+v, %v", first, err)
+			}
+			before = r.google.gmail.Units()
+			if _, err := s.List(t.Context(), a.Name, folder, first.Next, 1); err != nil {
+				t.Fatal(err)
+			}
+			if spent := r.google.gmail.Units() - before; spent != 0 {
+				t.Errorf("a later page of %s spent %d units", folder, spent)
+			}
+		}
+
+		// A spam conversation opens, isn't found by search, and comes out of spam.
+		var spam accounttest.Message
+		for m := range account.Messages() {
+			if m.Has("SPAM") && !m.Has("TRASH") {
+				spam = m
+				break
+			}
+		}
+		if _, err := s.Open(t.Context(), a.Name, spam.ThreadID); err != nil {
+			t.Fatal(err)
+		}
+		word := strings.Fields(spam.Subject)[0]
+		found, err := s.Search(t.Context(), a.Name, word, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(found, func(c store.Conversation) bool { return c.ThreadID == spam.ThreadID }) {
+			t.Errorf("search for %q finds spam", word)
+		}
+		if err := s.Act(t.Context(), a.Name, spam.ThreadID, "notspam"); err != nil {
+			t.Fatal(err)
+		}
+		inbox, err := s.List(t.Context(), a.Name, "INBOX", "", 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(inbox.Conversations, func(c store.Conversation) bool { return c.ThreadID == spam.ThreadID }) {
+			t.Error("not in the inbox once taken out of spam")
+		}
+		if found, _ := s.Search(t.Context(), a.Name, word, 200); !slices.ContainsFunc(found, func(c store.Conversation) bool { return c.ThreadID == spam.ThreadID }) {
+			t.Errorf("search for %q doesn't find it once it isn't spam", word)
+		}
+		time.Sleep(time.Second)
+		headers, _, err := gmail.New(r.google.gmail, quota.Gmail()).Conversation(t.Context(), spam.ThreadID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.ContainsFunc(headers, func(h store.Header) bool { return slices.Contains(h.Labels, "SPAM") }) {
+			t.Error("still spam in Gmail")
 		}
 	})
 }

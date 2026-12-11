@@ -266,7 +266,8 @@ func (s *Store) labelsOn(ctx context.Context, message int64) ([]string, error) {
 
 // Search finds the conversations with a message that has every word typed, at the start of
 // a word, in its subject, the people it is from or to, or its body when that is kept. The
-// newest come first, up to limit. Case and accents don't matter.
+// newest come first, up to limit. Case and accents don't matter. Spam and the bin are left
+// out.
 func (s *Store) Search(ctx context.Context, typed string, limit int) ([]Conversation, error) {
 	query := words(typed)
 	if query == "" {
@@ -274,7 +275,9 @@ func (s *Store) Search(ctx context.Context, typed string, limit int) ([]Conversa
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT m.thread, max(m.received) AS newest FROM search JOIN messages m ON m.message = search.rowid
-		WHERE search MATCH ? GROUP BY m.thread ORDER BY newest DESC, m.thread DESC LIMIT ?`, query, limit)
+		WHERE search MATCH ?
+			AND NOT EXISTS (SELECT 1 FROM message_labels l WHERE l.message = m.message AND l.label IN ('SPAM', 'TRASH'))
+		GROUP BY m.thread ORDER BY newest DESC, m.thread DESC LIMIT ?`, query, limit)
 	if err != nil {
 		return nil, err
 	}

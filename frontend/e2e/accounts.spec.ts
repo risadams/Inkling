@@ -687,3 +687,43 @@ test('forwards a message, with its files, to someone new', async ({ page, open, 
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('shows spam and the bin, and takes a conversation out of each', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.Folders': () => [
+      { id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 1 },
+      { id: 'SPAM', name: 'Spam', system: true, unread: 0, total: 0 },
+      { id: 'TRASH', name: 'Bin', system: true, unread: 0, total: 0 },
+    ],
+    'accounts.List': (_name: unknown, folder: unknown) =>
+      listing(folder === 'SPAM' ? [conversation(5, { Subject: 'You won' })] : folder === 'TRASH' ? [conversation(6, { Subject: 'Old news' })] : [conversation(1)]),
+    'accounts.Open': (_name: unknown, thread: unknown) => [
+      { id: `m-${String(thread)}`, from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 's', unread: false, starred: false, draft: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Act': () => ({}),
+  })
+  const nav = page.getByRole('list', { name: 'Folders' })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  const tools = page.getByRole('article').getByRole('toolbar', { name: 'Conversation' })
+
+  await nav.getByRole('button', { name: /Spam/ }).click()
+  await list.getByRole('button', { name: /You won/ }).click()
+  await expect(tools.getByRole('button', { name: 'Archive' })).toHaveCount(0)
+  await tools.getByRole('button', { name: 'Not spam' }).click()
+  await expect(page.getByRole('article')).toHaveCount(0)
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't5', 'notspam'])
+
+  await nav.getByRole('button', { name: /Bin/ }).click()
+  await list.getByRole('button', { name: /Old news/ }).click()
+  await expect(tools.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+  await tools.getByRole('button', { name: 'Restore' }).click()
+  await expect(page.getByRole('article')).toHaveCount(0)
+  expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't6', 'untrash'])
+  expect(backend.calls).toContainEqual(['accounts.List', 'a0123456789', 'SPAM', '', 100])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

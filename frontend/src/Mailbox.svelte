@@ -104,8 +104,9 @@
   function acted(account: string, thread: string, action: string) {
     void loadInbox(account)
     changed()
-    // Marked unread, it stays so: closed, as reading it would mark it read again.
-    if (action === 'unread') reading = ''
+    // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
+    // or the bin, it has left the folder shown.
+    if (action === 'unread' || action === 'notspam' || action === 'untrash') reading = ''
     if (action !== 'archive' && action !== 'trash') return
     reading = ''
     clearTimeout(doneTimer)
@@ -393,7 +394,7 @@
       <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
     {/key}
   {:else if selected && reading}
-    <Reader account={selected.name} threadID={reading} close={() => (reading = '')} opened={() => {
+    <Reader account={selected.name} threadID={reading} {folder} close={() => (reading = '')} opened={() => {
       void loadInbox(selected.name)
       changed()
     }} acted={(action) => acted(selected.name, reading, action)} reply={(d) => (composing = d)} />

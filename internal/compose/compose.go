@@ -5,6 +5,7 @@ package compose
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -95,6 +96,10 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	}
 	header("Subject", mime.QEncoding.Encode("utf-8", oneLine(d.Subject)))
 	header("Date", now.Format(time.RFC1123Z))
+	// Gmail.com turns back mail with no Message-ID, and Gmail doesn't always add one: a new one
+	// each time, at the sender's domain.
+	_, domain, _ := strings.Cut(strings.TrimSpace(d.From.Email), "@")
+	header("Message-ID", "<"+strings.ToLower(rand.Text())+"@"+domain+">")
 	if id := messageID(d.InReplyTo); id != "" {
 		header("In-Reply-To", id)
 	}

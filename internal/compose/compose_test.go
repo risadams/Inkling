@@ -182,3 +182,28 @@ func TestFilesComeAsTheyWere(t *testing.T) {
 		t.Errorf("the second file: %s %q, %d bytes", all[2].kind, all[2].name, len(all[2].data))
 	}
 }
+
+func TestEveryMessageHasItsOwnMessageID(t *testing.T) {
+	d := Draft{From: store.Address{Email: "me@example.com"}, To: []store.Address{{Email: "you@example.org"}}}
+	seen := map[string]bool{}
+	for range 3 {
+		raw, err := Write(d, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, _ := read(t, raw)
+		id := m.Header.Get("Message-ID")
+		if messageID(id) != id || !strings.HasSuffix(id, "@example.com>") || seen[id] {
+			t.Errorf("Message-ID %q", id)
+		}
+		seen[id] = true
+	}
+	// A draft has one too.
+	raw, err := WriteDraft(Draft{From: d.From}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := read(t, raw); m.Header.Get("Message-ID") == "" {
+		t.Error("a draft has no Message-ID")
+	}
+}

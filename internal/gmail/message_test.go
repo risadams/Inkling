@@ -75,7 +75,7 @@ func TestTheFirstTextAndHTMLAreTheBodyAndAttachedTextIsnt(t *testing.T) {
 		leaf("text/plain; charset=utf-8", "attachment; filename=notes.txt", []byte("an attached file")),
 		leaf("text/html", "attachment", []byte("<p>attached, with no name</p>")),
 	}}}
-	if got, want := m.body(), (store.Body{ID: "m", Text: "the text", HTML: "<p>the page</p>"}); got != want {
+	if got, want := m.body(), (store.Body{ID: "m", Text: "the text", HTML: "<p>the page</p>"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 	// An attached file that comes first is still not the body.
@@ -135,5 +135,36 @@ func TestTheSnippetIsTextNotHTML(t *testing.T) {
 	}
 	if h.Received.Unix() != 1764590400 || h.Received.Location().String() != "UTC" {
 		t.Errorf("received %v", h.Received)
+	}
+}
+
+// Images with a Content-ID are recorded for the HTML to show, small ones with their bytes,
+// whether or not they are also attachments; other parts with one aren't.
+func TestABodyRecordsItsInlineImages(t *testing.T) {
+	withID := func(p part, cid string) part {
+		p.Headers = append(p.Headers, struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		}{"Content-ID", cid})
+		return p
+	}
+	big := withID(leaf("image/png", "inline; filename=logo.png", nil), "<logo@example.com>")
+	big.Body.Data, big.Body.AttachmentID = "", "att-logo"
+	small := withID(leaf("image/GIF", "", []byte("GIF89a")), "dot")
+	notImage := withID(leaf("text/plain", "", []byte("words")), "<words>")
+	m := message{ID: "m", Payload: part{MimeType: "multipart/related", Parts: []part{
+		leaf("text/html; charset=utf-8", "", []byte(`<img src="cid:logo@example.com"><img src="cid:dot">`)),
+		big, small, notImage,
+	}}}
+	b := m.body()
+	want := []store.Inline{
+		{CID: "logo@example.com", Type: "image/png", Attachment: "att-logo"},
+		{CID: "dot", Type: "image/gif", Data: []byte("GIF89a")},
+	}
+	if !reflect.DeepEqual(b.Inline, want) {
+		t.Errorf("got %+v", b.Inline)
+	}
+	if b.HTML == "" {
+		t.Error("the HTML is lost")
 	}
 }

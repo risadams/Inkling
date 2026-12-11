@@ -146,7 +146,7 @@ func htmlEscaped(s string) string {
 }
 
 func TestABodyIsCleanedBeforeItIsShown(t *testing.T) {
-	r := cleaned(&store.Body{HTML: `<p onclick="x()">Hi</p><script>x()</script><img src="https://images.example/a.png" width="300">`})
+	r := cleaned(&store.Body{HTML: `<p onclick="x()">Hi</p><script>x()</script><img src="https://images.example/a.png" width="300">`}, nil)
 	if strings.Contains(r.HTML, "script") || strings.Contains(r.HTML, "onclick") || strings.Contains(r.HTML, "images.example") {
 		t.Errorf("cleaned to %q", r.HTML)
 	}
@@ -154,7 +154,7 @@ func TestABodyIsCleanedBeforeItIsShown(t *testing.T) {
 		t.Errorf("cleaned to %q, %d blocked", r.HTML, len(r.Blocked))
 	}
 	// Plain text is text, not HTML, and keeps its lines.
-	r = cleaned(&store.Body{Text: "a <b>bold</b> claim\nsecond line"})
+	r = cleaned(&store.Body{Text: "a <b>bold</b> claim\nsecond line"}, nil)
 	if strings.Contains(r.HTML, "<b>") || !strings.Contains(r.HTML, "&lt;b&gt;") || !strings.Contains(r.HTML, "<pre>") {
 		t.Errorf("plain text cleaned to %q", r.HTML)
 	}

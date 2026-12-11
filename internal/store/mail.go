@@ -47,6 +47,20 @@ type Body struct {
 	ID   string // the message's Gmail ID
 	Text string // its plain-text part
 	HTML string // its HTML part, "" if it has none
+	// Inline is the images attached to it that its HTML shows, by Content-ID. Bodies the
+	// store gives back leave it empty: Inline reads them.
+	Inline []Inline
+	// PartsKnown says, of a body the store gives back, whether Inline was recorded with it.
+	// Bodies kept before Inkling recorded them say false.
+	PartsKnown bool
+}
+
+// Inline is an image attached to a message and shown in its body.
+type Inline struct {
+	CID        string // its Content-ID, without the angle brackets
+	Type       string // image/png and so on
+	Attachment string // Gmail's ID for the attachment, to fetch it by
+	Data       []byte // its bytes; nil until fetched
 }
 
 // Label is one of Gmail's labels.
@@ -122,6 +136,11 @@ func (s *Store) PutBodies(ctx context.Context, bodies []Body) error {
 			}
 			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML); err != nil {
 				return err
+			}
+			for _, in := range b.Inline {
+				if _, err := w.inline.ExecContext(ctx, message, in.CID, in.Type, in.Attachment, in.Data); err != nil {
+					return err
+				}
 			}
 			if err := w.index(ctx, message); err != nil {
 				return err
@@ -205,9 +224,9 @@ func (s *Store) inTx(ctx context.Context, do func(*sql.Tx) error) error {
 
 // writer holds the statements a batch of writes repeats.
 type writer struct {
-	thread, message, find, threadOf, clearLabels, label, body *sql.Stmt
-	unindex, indexRow, reindex                                *sql.Stmt
-	newest, unlist, list, empty, uncount, count               *sql.Stmt
+	thread, message, find, threadOf, clearLabels, label, body, inline *sql.Stmt
+	unindex, indexRow, reindex                                        *sql.Stmt
+	newest, unlist, list, empty, uncount, count                       *sql.Stmt
 }
 
 func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
@@ -230,8 +249,11 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 		{&w.threadOf, `SELECT thread FROM messages WHERE id = ?`},
 		{&w.clearLabels, `DELETE FROM message_labels WHERE message = ?`},
 		{&w.label, `INSERT OR IGNORE INTO message_labels (label, message) VALUES (?, ?)`},
-		{&w.body, `INSERT INTO bodies (message, text, html) VALUES (?, ?, ?)
-			ON CONFLICT (message) DO UPDATE SET text = excluded.text, html = excluded.html`},
+		{&w.body, `INSERT INTO bodies (message, text, html, parts_known) VALUES (?, ?, ?, 1)
+			ON CONFLICT (message) DO UPDATE SET text = excluded.text, html = excluded.html, parts_known = 1`},
+		{&w.inline, `INSERT INTO inline (message, cid, type, attachment, data) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (message, cid) DO UPDATE SET type = excluded.type, attachment = excluded.attachment,
+				data = coalesce(excluded.data, CASE WHEN inline.attachment = excluded.attachment THEN inline.data END)`},
 		{&w.unindex, `DELETE FROM search WHERE rowid = ?`},
 		{&w.indexRow, `SELECT m.subject, m.from_name || ' ' || m.from_email || ' ' || m.recipients, coalesce(b.text, '')
 			FROM messages m LEFT JOIN bodies b USING (message) WHERE m.message = ?`},

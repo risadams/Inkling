@@ -33,6 +33,7 @@ type Message struct {
 	Subject     string             `json:"subject"`
 	Unread      bool               `json:"unread"`
 	Starred     bool               `json:"starred"`
+	Draft       bool               `json:"draft"` // a draft the user hasn't sent: EditDraft opens it
 	Attachments []store.Attachment `json:"attachments"`
 	// Frame is the address its body is shown from (ADR 0006), or "" when it has no body:
 	// Gmail couldn't give one.
@@ -77,6 +78,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			Received:    h.Received.UTC().Format(time.RFC3339),
 			Unread:      slices.Contains(h.Labels, "UNREAD"),
 			Starred:     slices.Contains(h.Labels, "STARRED"),
+			Draft:       slices.Contains(h.Labels, "DRAFT"),
 			Attachments: nonNil(h.Attachments),
 		}
 		if b := bodies[i]; b != nil {

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/compose"
@@ -106,6 +107,103 @@ func TestSendingAndReplying(t *testing.T) {
 		}
 		if _, err := s.Reply(t.Context(), a.Name, original.ThreadID, "no-such-message", false); err == nil {
 			t.Error("a reply to a message that isn't there")
+		}
+	})
+}
+
+func TestDrafts(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		ids, err := s.Identities(t.Context(), a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		me := store.Address{Name: ids[0].Name, Email: ids[0].Email}
+		saved := func() []string {
+			var subjects []string
+			for _, d := range r.google.gmail.Drafts() {
+				m, err := mail.ReadMessage(bytes.NewReader(d.Raw))
+				if err != nil {
+					t.Fatal(err)
+				}
+				subjects = append(subjects, m.Header.Get("Subject"))
+			}
+			return subjects
+		}
+
+		// Saved before it goes to anybody, then saved again in place.
+		d := compose.Draft{From: me, Subject: "Half written", Text: "So far"}
+		if d.DraftID, err = s.SaveDraft(t.Context(), a.Name, d); err != nil || d.DraftID == "" {
+			t.Fatalf("saved as %q: %v", d.DraftID, err)
+		}
+		d.Subject, d.To = "Nearly done", []store.Address{{Email: "friend@example.com"}}
+		if again, err := s.SaveDraft(t.Context(), a.Name, d); err != nil || again != d.DraftID {
+			t.Fatalf("saved again as %q: %v", again, err)
+		}
+		if got := saved(); len(got) != 1 || got[0] != "Nearly done" {
+			t.Errorf("drafts %v", got)
+		}
+		if _, err := s.SaveDraft(t.Context(), a.Name, compose.Draft{From: store.Address{Email: "someone-else@example.com"}}); err == nil {
+			t.Error("a draft from an address that isn't the account's")
+		}
+
+		// Sent as the draft: it leaves Drafts, as it is now.
+		d.Text = "Done"
+		if err := s.Send(t.Context(), a.Name, d); err != nil {
+			t.Fatal(err)
+		}
+		if got := saved(); len(got) != 0 {
+			t.Errorf("drafts after sending %v", got)
+		}
+		if sent := r.google.gmail.Sent(); len(sent) != 1 || !bytes.Contains(sent[0].Raw, []byte("Done")) {
+			t.Errorf("sent %d", len(sent))
+		}
+
+		// Discarded.
+		other, err := s.SaveDraft(t.Context(), a.Name, compose.Draft{From: me, Subject: "Never mind"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.DiscardDraft(t.Context(), a.Name, other); err != nil {
+			t.Fatal(err)
+		}
+		if got := saved(); len(got) != 0 {
+			t.Errorf("drafts after discarding %v", got)
+		}
+
+		// A draft the account already had opens to go on writing.
+		var kept accounttest.Message
+		for n := 0; ; n++ {
+			if kept = account.Message(n); kept.Has("DRAFT") && !kept.Has("TRASH") && accounttest.Now.Sub(kept.Time) < 20*24*time.Hour {
+				break
+			}
+		}
+		opened, err := s.EditDraft(t.Context(), a.Name, kept.ThreadID, kept.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.DraftID != "draft-"+kept.ID || opened.Subject != kept.Subject || opened.Text == "" {
+			t.Errorf("opened %+v", opened)
+		}
+		var notDraft accounttest.Message
+		for n := 0; ; n++ {
+			if notDraft = account.Message(n); notDraft.Has("INBOX") && !notDraft.Has("DRAFT") && !notDraft.Has("SPAM") && !notDraft.Has("TRASH") {
+				break
+			}
+		}
+		if _, err := s.EditDraft(t.Context(), a.Name, notDraft.ThreadID, notDraft.ID); err == nil {
+			t.Error("a message that isn't a draft opened as one")
 		}
 	})
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -181,4 +182,98 @@ func (p *Provider) Send(ctx context.Context, raw []byte, threadID string) (id, t
 		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&sent)
 	})
 	return sent.ID, sent.ThreadID, err
+}
+
+// What the drafts API costs, in quota units.
+const (
+	costDraftWrite  = 15 // drafts.create and drafts.update
+	costDraftDelete = 10
+	costDraftList   = 5
+)
+
+// SaveDraft saves a message written by internal/compose as a draft: a new one when draftID is
+// "", in place of that draft otherwise. It gives the draft's ID.
+func (p *Provider) SaveDraft(ctx context.Context, draftID string, raw []byte, threadID string) (string, error) {
+	message := map[string]string{"raw": base64.RawURLEncoding.EncodeToString(raw)}
+	if threadID != "" {
+		message["threadId"] = threadID
+	}
+	body, err := json.Marshal(map[string]any{"message": message})
+	if err != nil {
+		return "", err
+	}
+	method, path := http.MethodPost, "/gmail/v1/users/me/drafts"
+	if draftID != "" {
+		method, path = http.MethodPut, path+"/"+url.PathEscape(draftID)
+	}
+	var saved struct {
+		ID string `json:"id"`
+	}
+	err = p.send(ctx, costDraftWrite, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, method, API+path, bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(r *http.Response) error {
+		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&saved)
+	})
+	if err == nil && saved.ID == "" {
+		err = errors.New("gmail: the draft was saved without an ID")
+	}
+	return saved.ID, err
+}
+
+// DeleteDraft deletes a draft for good: it isn't moved to the bin.
+func (p *Provider) DeleteDraft(ctx context.Context, draftID string) error {
+	return p.send(ctx, costDraftDelete, func() (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodDelete, API+"/gmail/v1/users/me/drafts/"+url.PathEscape(draftID), nil)
+	}, func(*http.Response) error { return nil })
+}
+
+// SendDraft sends a saved draft (drafts.send, 100 units), which takes it out of Drafts.
+func (p *Provider) SendDraft(ctx context.Context, draftID string) error {
+	body, err := json.Marshal(map[string]string{"id": draftID})
+	if err != nil {
+		return err
+	}
+	return p.send(ctx, costSend, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/drafts/send", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(*http.Response) error { return nil })
+}
+
+// DraftOf finds the draft a message is (drafts.list, 5 units a page), "" when it is none.
+func (p *Provider) DraftOf(ctx context.Context, messageID string) (string, error) {
+	page := ""
+	for {
+		v := url.Values{"maxResults": {"500"}}
+		if page != "" {
+			v.Set("pageToken", page)
+		}
+		var answer struct {
+			Drafts []struct {
+				ID      string `json:"id"`
+				Message struct {
+					ID string `json:"id"`
+				} `json:"message"`
+			} `json:"drafts"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := p.get(ctx, costDraftList, "/gmail/v1/users/me/drafts?"+v.Encode(), &answer); err != nil {
+			return "", err
+		}
+		for _, d := range answer.Drafts {
+			if d.Message.ID == messageID {
+				return d.ID, nil
+			}
+		}
+		if answer.NextPageToken == "" {
+			return "", nil
+		}
+		page = answer.NextPageToken
+	}
 }

@@ -30,4 +30,9 @@ export interface Draft {
      * Gmail's conversation, for a reply
      */
     "threadId": string;
+
+    /**
+     * Gmail's draft it is saved as, once saved
+     */
+    "draftId": string;
 }

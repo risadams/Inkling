@@ -32,6 +32,15 @@
     reply: (draft: Draft) => void
   } = $props()
 
+  async function editDraft(messageID: string) {
+    failed = ''
+    try {
+      reply(await Accounts.EditDraft(account, threadID, messageID))
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+
   async function startReply(messageID: string, all: boolean) {
     failed = ''
     try {
@@ -173,8 +182,12 @@
               <div>📎 {m.attachments.map((a) => a.name).join(', ')}</div>
             {/if}
             <div class="replies">
-              <button onclick={() => startReply(m.id, false)}>Reply</button>
-              <button onclick={() => startReply(m.id, true)}>Reply all</button>
+              {#if m.draft}
+                <button onclick={() => editDraft(m.id)}>Edit draft</button>
+              {:else}
+                <button onclick={() => startReply(m.id, false)}>Reply</button>
+                <button onclick={() => startReply(m.id, true)}>Reply all</button>
+              {/if}
             </div>
             {#if m.blocked}
               <div class="blocked" role="note">

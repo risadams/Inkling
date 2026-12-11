@@ -42,6 +42,22 @@ export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
 }
 
 /**
+ * DiscardDraft deletes a saved draft for good (10 units). Nothing is done for "".
+ */
+export function DiscardDraft(name: string, draftID: string): $CancellablePromise<void> {
+    return $Call.ByID(2930638218, name, draftID);
+}
+
+/**
+ * EditDraft opens a draft kept in Drafts for the user to go on writing: what the store keeps
+ * of it, and the Gmail draft it is (5 units a page of drafts). Bcc isn't kept, so it is
+ * empty.
+ */
+export function EditDraft(name: string, threadID: string, messageID: string): $CancellablePromise<compose$0.Draft> {
+    return $Call.ByID(4206033114, name, threadID, messageID);
+}
+
+/**
  * Folders lists an account's folders: Gmail's own first, then the user's labels by name,
  * each with what the store keeps of it.
  */
@@ -114,6 +130,15 @@ export function Reply(name: string, threadID: string, messageID: string, all: bo
  */
 export function SaveClient(id: string, secret: string): $CancellablePromise<void> {
     return $Call.ByID(3801256813, id, secret);
+}
+
+/**
+ * SaveDraft saves what the user is writing as a Gmail draft, which shows in Drafts on every
+ * device: a new one, or in place of d.DraftID (15 units). It gives the draft's ID. It may go
+ * to nobody yet, but only from one of the account's addresses.
+ */
+export function SaveDraft(name: string, d: compose$0.Draft): $CancellablePromise<string> {
+    return $Call.ByID(1700239741, name, d);
 }
 
 /**

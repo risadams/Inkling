@@ -93,6 +93,11 @@ export interface Message {
     "subject": string;
     "unread": boolean;
     "starred": boolean;
+
+    /**
+     * a draft the user hasn't sent: EditDraft opens it
+     */
+    "draft": boolean;
     "attachments": store$0.Attachment[] | null;
 
     /**

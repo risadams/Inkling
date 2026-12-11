@@ -3,6 +3,7 @@ package gmail
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -150,4 +151,34 @@ func (p *Provider) Attachment(ctx context.Context, messageID, attachmentID strin
 		return nil, fmt.Errorf("gmail: the attachment is %d bytes, more than Inkling shows", answer.Size)
 	}
 	return unbase64(answer.Data)
+}
+
+// costSend is what messages.send costs, in quota units.
+const costSend = 100
+
+// Send sends a message written by internal/compose (users.messages.send), in a conversation
+// when threadID isn't "". It gives Gmail's ID for the message sent and its conversation.
+func (p *Provider) Send(ctx context.Context, raw []byte, threadID string) (id, thread string, err error) {
+	asked := map[string]string{"raw": base64.RawURLEncoding.EncodeToString(raw)}
+	if threadID != "" {
+		asked["threadId"] = threadID
+	}
+	body, err := json.Marshal(asked)
+	if err != nil {
+		return "", "", err
+	}
+	var sent struct {
+		ID       string `json:"id"`
+		ThreadID string `json:"threadId"`
+	}
+	err = p.send(ctx, costSend, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/messages/send", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(r *http.Response) error {
+		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&sent)
+	})
+	return sent.ID, sent.ThreadID, err
 }

@@ -12,6 +12,12 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as compose$0 from "../compose/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as gmail$0 from "../gmail/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
@@ -41,6 +47,14 @@ export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
  */
 export function Folders(name: string): $CancellablePromise<$models.Folder[] | null> {
     return $Call.ByID(828221420, name);
+}
+
+/**
+ * Identities lists the addresses an account sends as, the default first, as Gmail has them
+ * (1 unit, then kept for the launch).
+ */
+export function Identities(name: string): $CancellablePromise<gmail$0.Identity[] | null> {
+    return $Call.ByID(2648502545, name);
 }
 
 /**
@@ -86,6 +100,15 @@ export function Remove(name: string): $CancellablePromise<void> {
 }
 
 /**
+ * Reply starts a reply to a message in a conversation, or, with all, a reply to everyone it
+ * went to. It comes from the address the message was sent to, when that is one of the
+ * account's, or from the account's default.
+ */
+export function Reply(name: string, threadID: string, messageID: string, all: boolean): $CancellablePromise<compose$0.Draft> {
+    return $Call.ByID(174169301, name, threadID, messageID, all);
+}
+
+/**
  * SaveClient keeps the OAuth client the user made, for sign-ins from now on. The secret
  * goes to the keychain.
  */
@@ -101,6 +124,14 @@ export function SaveClient(id: string, secret: string): $CancellablePromise<void
  */
 export function Search(name: string, typed: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
     return $Call.ByID(2065792907, name, typed, limit);
+}
+
+/**
+ * Send sends a draft from one of the account's addresses (100 units), then asks for the
+ * account's changes, so the message shows in Sent and its conversation.
+ */
+export function Send(name: string, d: compose$0.Draft): $CancellablePromise<void> {
+    return $Call.ByID(3662043333, name, d);
 }
 
 /**

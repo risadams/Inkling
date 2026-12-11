@@ -434,3 +434,74 @@ test('searches mail, and goes back to the folder when cleared', async ({ page, o
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('writes a new message and a reply, and sends them through Go', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { name: 'Ada', email: 'ada@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Plans', unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Identities': () => [
+      { email: 'user@example.com', name: 'User', default: true, primary: true, verified: true },
+      { email: 'alias@example.com', name: 'Alias', default: false, primary: false, verified: true },
+    ],
+    'accounts.Reply': () => ({
+      from: { name: 'User', email: 'user@example.com' },
+      to: [{ name: 'Ada', email: 'ada@example.com' }],
+      cc: [],
+      bcc: [],
+      subject: 'Re: Plans',
+      text: '\n\nOn Thu, 10 Dec 2026 at 00:00, Ada <ada@example.com> wrote:\n> Body\n',
+      inReplyTo: '<m1@example.com>',
+      references: ['<m1@example.com>'],
+      threadId: 't1',
+    }),
+    'accounts.Send': () => ({}),
+  })
+
+  // A new message: an address that isn't one stops it going.
+  await page.getByRole('button', { name: 'New message' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  await expect(compose.getByLabel('From')).toHaveValue('user@example.com')
+  await compose.getByLabel('To').fill('friend@example.com, not an address')
+  await expect(compose.getByRole('alert')).toHaveText('Not an address: not an address')
+  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await compose.getByLabel('To').fill('Friend <friend@example.com>')
+  await compose.getByRole('button', { name: 'Cc and Bcc' }).click()
+  await compose.getByLabel('Bcc').fill('quiet@example.com')
+  await compose.getByLabel('From').selectOption('alias@example.com')
+  await compose.getByLabel('Subject').fill('Hello')
+  await compose.getByLabel('Message').fill('Hi there')
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status')).toHaveText('Sent.')
+  await expect(compose).toHaveCount(0)
+  const first = backend.calls.find(([m]) => m === 'accounts.Send')
+  expect(first?.[2]).toMatchObject({
+    from: { name: 'Alias', email: 'alias@example.com' },
+    to: [{ name: 'Friend', email: 'friend@example.com' }],
+    cc: [],
+    bcc: [{ name: '', email: 'quiet@example.com' }],
+    subject: 'Hello',
+    text: 'Hi there',
+    threadId: '',
+  })
+
+  // A reply, started by Go, keeps its conversation.
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  await page.getByRole('article').getByRole('button', { name: 'Reply', exact: true }).click()
+  const reply = page.getByRole('article', { name: 'Reply' })
+  await expect(reply.getByLabel('To')).toHaveValue('Ada <ada@example.com>')
+  await expect(reply.getByLabel('Subject')).toHaveValue('Re: Plans')
+  await expect(reply.getByLabel('Message')).toHaveValue(/> Body/)
+  await reply.getByRole('button', { name: 'Send' }).click()
+  await expect(page.getByRole('status')).toHaveText('Sent.')
+  const second = backend.calls.filter(([m]) => m === 'accounts.Send')[1]
+  expect(second?.[2]).toMatchObject({ threadId: 't1', inReplyTo: '<m1@example.com>', subject: 'Re: Plans' })
+  expect(backend.calls).toContainEqual(['accounts.Reply', 'a0123456789', 't1', 'm1', false])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

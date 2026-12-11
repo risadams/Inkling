@@ -5,6 +5,7 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Address } from '../bindings/github.com/risadams/inkling/internal/store/models'
+  import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
@@ -13,14 +14,32 @@
   import { LINK_EVENT } from './lib/messageFrame'
 
   // opened is called once the conversation is open: Go has marked it read.
-  // acted is called once the user has archived, starred or binned the conversation.
+  // acted is called once the user has archived, starred or binned the conversation; reply
+  // with the draft of a reply Go started.
   let {
     account,
     threadID,
     close,
     opened,
     acted,
-  }: { account: string; threadID: string; close: () => void; opened: () => void; acted: (action: string) => void } = $props()
+    reply,
+  }: {
+    account: string
+    threadID: string
+    close: () => void
+    opened: () => void
+    acted: (action: string) => void
+    reply: (draft: Draft) => void
+  } = $props()
+
+  async function startReply(messageID: string, all: boolean) {
+    failed = ''
+    try {
+      reply(await Accounts.Reply(account, threadID, messageID, all))
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
 
   let starred = $state(false)
   let acting = $state(false)
@@ -153,6 +172,10 @@
             {#if m.attachments?.length}
               <div>📎 {m.attachments.map((a) => a.name).join(', ')}</div>
             {/if}
+            <div class="replies">
+              <button onclick={() => startReply(m.id, false)}>Reply</button>
+              <button onclick={() => startReply(m.id, true)}>Reply all</button>
+            </div>
             {#if m.blocked}
               <div class="blocked" role="note">
                 {m.blocked === 1 ? '1 remote image was' : `${m.blocked} remote images were`} blocked.
@@ -190,6 +213,11 @@
     margin: 0;
     font-size: 20px;
     font-weight: 500;
+  }
+  .replies {
+    display: flex;
+    gap: 8px;
+    margin: 6px 0 2px;
   }
   .tools {
     display: flex;

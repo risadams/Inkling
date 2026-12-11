@@ -1,0 +1,131 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+)
+
+// schema is the database's shape, one step per version: the step at index i takes a database
+// from version i to version i+1. A step is never changed once it has shipped; a change is a
+// new step. SQLite keeps the version a database is at in its header, as user_version.
+var schema = []string{
+	// 1: mail. Headers, labels, bodies, and the full-text index.
+	`
+-- Gmail's labels: its own, such as INBOX and UNREAD, and the account's, such as Label_7.
+CREATE TABLE labels (
+	id     TEXT PRIMARY KEY,
+	name   TEXT NOT NULL,
+	system INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- Conversations, as Gmail groups them. newest is when the newest message in it came, in
+-- milliseconds since 1970, which is what a conversation is sorted by.
+CREATE TABLE threads (
+	thread INTEGER PRIMARY KEY,
+	id     TEXT NOT NULL UNIQUE,
+	newest INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+-- A message's headers: everything a list or a conversation shows without its body.
+CREATE TABLE messages (
+	message     INTEGER PRIMARY KEY,
+	id          TEXT NOT NULL UNIQUE,
+	thread      INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+	received    INTEGER NOT NULL,   -- Gmail's internalDate, in milliseconds since 1970
+	from_name   TEXT NOT NULL,
+	from_email  TEXT NOT NULL,
+	recipients  TEXT NOT NULL,      -- JSON: To and Cc
+	subject     TEXT NOT NULL,
+	snippet     TEXT NOT NULL,
+	size        INTEGER NOT NULL,
+	message_id  TEXT NOT NULL,
+	in_reply_to TEXT NOT NULL,
+	refs        TEXT NOT NULL,      -- JSON: the References header's IDs, oldest first
+	list_id     TEXT NOT NULL,
+	attachments TEXT NOT NULL       -- JSON: name, type and size of each
+) STRICT;
+CREATE INDEX messages_in_thread ON messages (thread, received);
+
+-- Which labels each message carries, both ways round.
+CREATE TABLE message_labels (
+	label   TEXT NOT NULL,
+	message INTEGER NOT NULL REFERENCES messages ON DELETE CASCADE,
+	PRIMARY KEY (label, message)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX labels_of_message ON message_labels (message, label);
+
+-- The conversations under each label, newest first: one range of this table is a page of
+-- the list. A conversation is under a label when any of its messages carries it, and is
+-- kept up to date whenever its messages change. messages and unread count its messages that
+-- carry the label, and of those the unread ones.
+CREATE TABLE thread_labels (
+	label    TEXT NOT NULL,
+	newest   INTEGER NOT NULL,
+	thread   INTEGER NOT NULL REFERENCES threads ON DELETE CASCADE,
+	messages INTEGER NOT NULL,
+	unread   INTEGER NOT NULL,
+	PRIMARY KEY (label, newest, thread)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX labels_of_thread ON thread_labels (thread);
+
+-- What each label counts, as Gmail counts it: the sums of thread_labels, kept as it changes,
+-- so that the counts beside every label read at once.
+CREATE TABLE label_counts (
+	label           TEXT PRIMARY KEY,
+	messages        INTEGER NOT NULL,
+	unread_messages INTEGER NOT NULL,
+	threads         INTEGER NOT NULL,
+	unread_threads  INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
+
+-- What a message says, for the messages whose bodies are kept.
+CREATE TABLE bodies (
+	message INTEGER PRIMARY KEY REFERENCES messages ON DELETE CASCADE,
+	text    TEXT NOT NULL,
+	html    TEXT NOT NULL
+) STRICT;
+
+-- The full-text index, one row per message, by the message's rowid. It keeps no copy of the
+-- text, which is in the tables above already, only what finds it.
+CREATE VIRTUAL TABLE search USING fts5 (
+	subject, people, body,
+	content = '', contentless_delete = 1,
+	tokenize = 'unicode61 remove_diacritics 2'
+);
+`,
+}
+
+// errNewer says the database was made by a later Inkling, whose shape this one can't read.
+var errNewer = fmt.Errorf("store: the database was made by a newer Inkling")
+
+// migrate brings a database up to the newest version, one step at a time, each step in a
+// transaction of its own.
+func migrate(ctx context.Context, db *sql.DB) error {
+	var version int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version > len(schema) {
+		return errNewer
+	}
+	for ; version < len(schema); version++ {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, schema[version])
+		if err == nil {
+			_, err = tx.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, version+1))
+		}
+		if err == nil {
+			err = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+		if err != nil {
+			return fmt.Errorf("store: bringing the database to version %d: %w", version+1, err)
+		}
+	}
+	return nil
+}

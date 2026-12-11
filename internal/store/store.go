@@ -27,6 +27,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 	"github.com/ncruces/go-sqlite3/driver"
+	"github.com/ncruces/go-sqlite3/ext/fts5"
 	_ "github.com/ncruces/go-sqlite3/vfs/adiantum" // registers the "adiantum" layer
 	_ "github.com/ncruces/go-sqlite3/vfs/xts"      // registers the "xts" layer
 
@@ -142,8 +143,9 @@ func Open(folder, account string, keys keychain.Keychain, options Options) (*Sto
 	}
 
 	db, err := open(database, cipher, key)
-	if errors.Is(err, sqlite3.NOTADB) {
-		// The key doesn't open it, or it is damaged. Either way, it's a cache: begin again.
+	if errors.Is(err, sqlite3.NOTADB) || errors.Is(err, errNewer) {
+		// The key doesn't open it, it is damaged, or a later Inkling made it in a shape this
+		// one can't read. Whichever it is, it's a cache: begin again.
 		if err := remove(files); err != nil {
 			return nil, err
 		}
@@ -179,6 +181,9 @@ func open(database string, cipher Cipher, key []byte) (*sql.DB, error) {
 				return err
 			}
 		}
+		if err := fts5.Register(c); err != nil {
+			return err
+		}
 		// Temporary tables and sorts stay in memory, where nothing needs encrypting.
 		return c.Exec(`PRAGMA temp_store=memory; PRAGMA foreign_keys=on; PRAGMA synchronous=normal`)
 	})
@@ -186,9 +191,13 @@ func open(database string, cipher Cipher, key []byte) (*sql.DB, error) {
 		return nil, err
 	}
 	var mode string
-	err = db.QueryRowContext(context.Background(), "PRAGMA journal_mode=wal").Scan(&mode)
+	ctx := context.Background()
+	err = db.QueryRowContext(ctx, "PRAGMA journal_mode=wal").Scan(&mode)
 	if err == nil && mode != "wal" {
 		err = fmt.Errorf("store: the database would not keep a write-ahead log, and is in %s mode", mode)
+	}
+	if err == nil {
+		err = migrate(ctx, db)
 	}
 	if err != nil {
 		_ = db.Close()

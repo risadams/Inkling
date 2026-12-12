@@ -124,7 +124,17 @@ func (s *Service) List(ctx context.Context, name, folder, after string, limit in
 			return Listing{}, err
 		}
 	}
-	list, next, err := db.Conversations(ctx, folder, from, limit)
+	var list []store.Conversation
+	var next store.Page
+	if tab, ok := strings.CutPrefix(folder, tabPrefix); ok {
+		category, known := tabCategories[tab]
+		if !known {
+			return Listing{}, fmt.Errorf("there is no inbox tab %q", tab)
+		}
+		list, next, err = db.Tab(ctx, category, from, limit)
+	} else {
+		list, next, err = db.Conversations(ctx, folder, from, limit)
+	}
 	if err != nil {
 		return Listing{}, err
 	}
@@ -135,6 +145,39 @@ func (s *Service) List(ctx context.Context, name, folder, after string, limit in
 		listing.Next = next.String()
 	}
 	return listing, nil
+}
+
+// The inbox's tabs, as Gmail splits it by category: a folder of List, "INBOX:SOCIAL".
+const tabPrefix = "INBOX:"
+
+var (
+	tabOrder      = []string{"PRIMARY", "SOCIAL", "PROMOTIONS", "UPDATES", "FORUMS"}
+	tabNames      = map[string]string{"PRIMARY": "Primary", "SOCIAL": "Social", "PROMOTIONS": "Promotions", "UPDATES": "Updates", "FORUMS": "Forums"}
+	tabCategories = map[string]string{"PRIMARY": "", "SOCIAL": "CATEGORY_SOCIAL", "PROMOTIONS": "CATEGORY_PROMOTIONS", "UPDATES": "CATEGORY_UPDATES", "FORUMS": "CATEGORY_FORUMS"}
+)
+
+// Tabs are the inbox's tabs, as Gmail splits it by category, each with its counts, for List
+// to list by its ID. There are none while nothing in the inbox is in a tab but Primary: an
+// account that doesn't sort its mail has nothing to split.
+func (s *Service) Tabs(ctx context.Context, name string) ([]Folder, error) {
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return []Folder{}, err
+	}
+	tabs := []Folder{}
+	sorted := false
+	for _, tab := range tabOrder {
+		c, err := db.TabCount(ctx, tabCategories[tab])
+		if err != nil {
+			return nil, err
+		}
+		sorted = sorted || (tab != "PRIMARY" && c.Threads > 0)
+		tabs = append(tabs, Folder{ID: tabPrefix + tab, Name: tabNames[tab], System: true, Unread: c.UnreadThreads, Total: c.Threads})
+	}
+	if !sorted {
+		return []Folder{}, nil
+	}
+	return tabs, nil
 }
 
 // fetchFolder asks Gmail for the newest messages in a folder the sync doesn't keep (5 units)

@@ -64,13 +64,63 @@ func ParsePage(s string) (Page, error) {
 // Conversations returns a page of the conversations under a label, newest first, and where
 // the next page begins. A page shorter than limit is the last.
 func (s *Store) Conversations(ctx context.Context, label string, after Page, limit int) ([]Conversation, Page, error) {
-	query := `SELECT thread, newest FROM thread_labels WHERE label = ?1 ORDER BY newest DESC, thread DESC LIMIT ?2`
-	args := []any{label, limit}
+	return s.conversations(ctx, label, "", nil, after, limit)
+}
+
+// Categories are the inbox's tabs in Gmail besides Primary: a conversation in the inbox is in
+// one when any of its messages carries it, and in Primary when none carries any.
+var Categories = []string{"CATEGORY_SOCIAL", "CATEGORY_PROMOTIONS", "CATEGORY_UPDATES", "CATEGORY_FORUMS"}
+
+// inTab is the condition on a conversation in the inbox, as i, for it to be in a tab: category
+// is one of Categories, or "" for Primary.
+func inTab(category string) (string, []any, error) {
+	if category == "" {
+		return `NOT EXISTS (SELECT 1 FROM thread_labels c WHERE c.thread = i.thread AND c.label IN ('` +
+			strings.Join(Categories, "', '") + `'))`, nil, nil
+	}
+	if !slices.Contains(Categories, category) {
+		return "", nil, fmt.Errorf("store: there is no inbox tab %q", category)
+	}
+	return `EXISTS (SELECT 1 FROM thread_labels c WHERE c.thread = i.thread AND c.label = ?)`, []any{category}, nil
+}
+
+// Tab returns a page of the conversations in one of the inbox's tabs, as Conversations does:
+// category is one of Categories, or "" for Primary.
+func (s *Store) Tab(ctx context.Context, category string, after Page, limit int) ([]Conversation, Page, error) {
+	where, args, err := inTab(category)
+	if err != nil {
+		return nil, after, err
+	}
+	return s.conversations(ctx, "INBOX", where, args, after, limit)
+}
+
+// TabCount counts the conversations in one of the inbox's tabs, and the unread ones.
+func (s *Store) TabCount(ctx context.Context, category string) (Count, error) {
+	where, args, err := inTab(category)
+	if err != nil {
+		return Count{}, err
+	}
+	var c Count
+	err = s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(i.unread > 0), 0) FROM thread_labels i
+		WHERE i.label = 'INBOX' AND `+where, args...).Scan(&c.Threads, &c.UnreadThreads)
+	return c, err
+}
+
+// conversations returns a page of the conversations under a label, as i, that meet the
+// condition where (with its arguments), if there is one.
+func (s *Store) conversations(ctx context.Context, label, where string, whereArgs []any, after Page, limit int) ([]Conversation, Page, error) {
+	query := `SELECT i.thread, i.newest FROM thread_labels i WHERE i.label = ?`
+	args := []any{label}
 	if after.started {
-		query = `SELECT thread, newest FROM thread_labels WHERE label = ?1 AND (newest, thread) < (?3, ?4)
-			ORDER BY newest DESC, thread DESC LIMIT ?2`
+		query += ` AND (i.newest, i.thread) < (?, ?)`
 		args = append(args, after.newest, after.thread)
 	}
+	if where != "" {
+		query += ` AND ` + where
+		args = append(args, whereArgs...)
+	}
+	query += ` ORDER BY i.newest DESC, i.thread DESC LIMIT ?`
+	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, after, err

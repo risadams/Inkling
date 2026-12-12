@@ -4,5 +4,6 @@
 export type {
     Address,
     Attachment,
-    Conversation
+    Conversation,
+    Person
 } from "./models.js";

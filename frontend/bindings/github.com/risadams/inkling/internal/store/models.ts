@@ -60,3 +60,12 @@ export interface Conversation {
      */
     "Attachments": boolean;
 }
+
+/**
+ * Person is someone to write to, as the mail kept knows them: the address, the name they
+ * last came with, and how often and how lately they were written to or heard from.
+ */
+export interface Person {
+    "name": string;
+    "email": string;
+}

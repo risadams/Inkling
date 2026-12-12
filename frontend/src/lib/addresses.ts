@@ -34,3 +34,25 @@ export function readAddresses(typed: string): { addresses: Address[]; wrong: str
   }
   return { addresses, wrong }
 }
+
+/** Where the address being typed begins: after the last comma or semicolon outside quotes. */
+function partStart(typed: string): number {
+  let quoted = false
+  let start = 0
+  for (let i = 0; i < typed.length; i++) {
+    if (typed[i] === '"') quoted = !quoted
+    if ((typed[i] === ',' || typed[i] === ';') && !quoted) start = i + 1
+  }
+  return start
+}
+
+/** The address being typed: the last one in the field, as far as it goes. */
+export function typing(typed: string): string {
+  return typed.slice(partStart(typed)).trim()
+}
+
+/** The field with the address being typed made the one chosen, ready for the next. */
+export function complete(typed: string, chosen: Address): string {
+  const before = typed.slice(0, partStart(typed)).trimEnd()
+  return `${before ? `${before} ` : ''}${writeAddresses([chosen])}, `
+}

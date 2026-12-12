@@ -163,6 +163,11 @@ CREATE TABLE calendar_kept (
 ALTER TABLE bodies ADD COLUMN invitation TEXT NOT NULL DEFAULT '';
 UPDATE bodies SET parts_known = 0;
 `,
+	// 8: what Gmail made of a message's authentication (SPF, DKIM, DMARC), for the sender
+	// checks. Messages kept before this step don't say, and show no warning.
+	`
+ALTER TABLE messages ADD COLUMN auth TEXT NOT NULL DEFAULT '';
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

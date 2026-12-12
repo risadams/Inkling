@@ -88,6 +88,7 @@ func (m *message) header() store.Header {
 		To:         addressList(m.Payload.header("To")),
 		Cc:         addressList(m.Payload.header("Cc")),
 		ReplyTo:    addressList(m.Payload.header("Reply-To")),
+		Auth:       authOf(m.Payload.header("Authentication-Results")),
 	}
 	if from := addressList(m.Payload.header("From")); len(from) > 0 {
 		h.From = from[0]

@@ -404,7 +404,10 @@
         <button class="who" class:big={open === m.id} aria-expanded={open === m.id} onclick={() => (open = m.id)}>
           <span class="avatar" aria-hidden="true" style:--hue={hue(m.from)}>{initial(m.from)}</span>
           <span class="names">
-            <span class="from" title={m.from.email}>{#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}{person(m.from)}</span>
+            <span class="from" title={m.from.email}>{#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}{person(m.from)}{#if m.warnings?.length && open !== m.id}<span
+                  class="flag"
+                  title="The sender may not be who they seem"><Icon name="spam" size={14} /><span class="visually-hidden">, the sender may not be who they seem</span></span
+                >{/if}</span>
             {#if open === m.id}
               <span class="mono addresses">{m.from.email}{#if m.to?.length} · to {people(m.to)}{/if}{#if m.cc?.length} · cc {people(m.cc)}{/if}</span>
             {/if}
@@ -413,6 +416,14 @@
         </button>
         {#if open === m.id}
           <div class="details">
+            {#if m.warnings?.length}
+              <div class="sender-check" role="note" aria-label="Sender check">
+                <Icon name="spam" />
+                <div>
+                  {#each m.warnings as w (w)}<p>{w}</p>{/each}
+                </div>
+              </div>
+            {/if}
             {#if m.blocked}
               <div class="blocked" role="note">
                 <Icon name="image" />
@@ -688,6 +699,30 @@
     padding: 0 0 12px;
     font-size: 13px;
     color: var(--ink-mute);
+  }
+  .sender-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid var(--rose);
+    color: var(--ink);
+    font-size: 14px;
+  }
+  .sender-check :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--rose);
+  }
+  .sender-check p {
+    margin: 0;
+  }
+  .flag {
+    display: inline-flex;
+    margin-left: 6px;
+    vertical-align: -2px;
+    color: var(--rose);
   }
   .blocked {
     display: flex;

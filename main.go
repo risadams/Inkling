@@ -75,6 +75,10 @@ func main() {
 		func() ([]string, error) {
 			return app.Dialog.OpenFile().SetTitle("Attach files").CanChooseFiles(true).PromptForMultipleSelection()
 		},
+		func() (string, error) {
+			return app.Dialog.OpenFile().SetTitle("Add events from a file").CanChooseFiles(true).
+				AddFilter("Calendar files (*.ics)", "*.ics").PromptForSingleSelection()
+		},
 		notices)
 
 	// A message being written, or a conversation being read, can have a window of its own

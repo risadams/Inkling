@@ -159,6 +159,7 @@ type rig struct {
 	frames   Framer
 	saveAs   func(string) (string, error)
 	pick     func() ([]string, error)
+	pickICS  func() (string, error)
 	openFile func(string) error
 	notify   func(email string, arrived []store.Header)
 }
@@ -189,12 +190,13 @@ func (r *rig) service(t *testing.T) *Service {
 			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
 			return nil
 		},
-		Now:       func() time.Time { return accounttest.Now },
-		Frames:    r.frames,
-		SaveAs:    r.saveAs,
-		OpenFile:  r.openFile,
-		PickFiles: r.pick,
-		Notify:    r.notify,
+		Now:              func() time.Time { return accounttest.Now },
+		Frames:           r.frames,
+		SaveAs:           r.saveAs,
+		OpenFile:         r.openFile,
+		PickFiles:        r.pick,
+		PickCalendarFile: r.pickICS,
+		Notify:           r.notify,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

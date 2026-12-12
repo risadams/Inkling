@@ -52,3 +52,55 @@ test('makes time out of office, declining invitations, on the account’s own ca
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('says where the account works, for a whole day or a time', async ({ page, open, errors, outside }) => {
+  const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2)
+  const ymd = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+  const nextYmd = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`
+  let n = 0
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({ read: now.toISOString(), problem: '', calendars, events: [] }),
+    'accounts.CreateEvent': (_: string, calendarId: string, d: { summary: string; start: string; end: string; allDay: boolean; kind: string; workingAt: string; place: string }) => ({
+      id: `wl${++n}`, calendarId, summary: d.summary, start: d.start, end: d.end, allDay: d.allDay, location: '', notes: '', status: 'confirmed', repeats: false, series: '', meeting: '',
+      organiser: me, guests: [], response: '', reminders: [], ownReminders: false, uid: '', kind: d.kind, autoDecline: false, declineMessage: '', workingAt: d.workingAt, place: d.place,
+    }),
+  })
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+
+  // A whole day at home: one day only, named for where it is, with nothing to invite or decline.
+  await page.getByRole('button', { name: 'New event' }).click()
+  let form = page.getByRole('form', { name: 'New event' })
+  await form.getByRole('radiogroup', { name: 'Kind' }).getByRole('radio', { name: 'Working location' }).check()
+  await expect(form.getByRole('combobox', { name: 'Calendar' })).toHaveValue('user@example.com')
+  await expect(form.getByLabel('All day')).toBeChecked()
+  for (const gone of ['Until', 'Guests', 'Where', 'Decline invitations for this time']) await expect(form.getByLabel(gone, { exact: true })).toHaveCount(0)
+  await expect(form.getByRole('group', { name: 'Reminders' })).toHaveCount(0)
+  await expect(form.getByRole('radiogroup', { name: 'Working from' }).getByRole('radio', { name: 'Home' })).toBeChecked()
+  await form.getByLabel('Day', { exact: true }).fill(ymd)
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+
+  // A morning somewhere else, which needs saying where.
+  await page.getByRole('button', { name: 'New event' }).click()
+  form = page.getByRole('form', { name: 'New event' })
+  await form.getByRole('radiogroup', { name: 'Kind' }).getByRole('radio', { name: 'Working location' }).check()
+  await form.getByRole('radiogroup', { name: 'Working from' }).getByRole('radio', { name: 'Somewhere else' }).check()
+  await form.getByLabel('All day').uncheck()
+  await form.getByLabel('Day', { exact: true }).fill(ymd)
+  await form.getByLabel('Starts').fill('09:00')
+  await form.getByLabel('Ends').fill('12:00')
+  await form.getByLabel('Where', { exact: true }).fill(' Library ')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+
+  const made = backend.calls.filter(([m]) => m === 'accounts.CreateEvent')
+  expect(made).toHaveLength(2)
+  expect(made[0][2]).toBe('user@example.com')
+  expect(made[0][3]).toMatchObject({ summary: 'Home', allDay: true, start: ymd, end: nextYmd, guests: [], meeting: false, kind: 'workingLocation', workingAt: 'homeOffice', place: '', autoDecline: false, location: '' })
+  expect(made[1][3]).toMatchObject({ summary: 'Library', allDay: false, kind: 'workingLocation', workingAt: 'customLocation', place: 'Library' })
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

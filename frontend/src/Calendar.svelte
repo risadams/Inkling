@@ -333,7 +333,7 @@
         start: from.toISOString(), end: to.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         guests: (e.guests ?? []).filter((g) => !g.self).map((g) => g.email), meeting: !!e.meeting,
         reminders: e.ownReminders ? (e.reminders ?? []) : [], ownReminders: e.ownReminders, repeat: '',
-        kind: e.kind, autoDecline: e.autoDecline, declineMessage: e.declineMessage,
+        kind: e.kind, autoDecline: e.autoDecline, declineMessage: e.declineMessage, workingAt: e.workingAt, place: e.place,
       })
     } catch (error) {
       dragFailed = `Couldn't move ${e.summary || 'the event'}: ${reason(error)}`

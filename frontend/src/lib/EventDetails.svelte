@@ -142,7 +142,13 @@
 <dl>
   {#if event.kind}
     <dt>Kind</dt>
-    <dd>{event.kind === 'outOfOffice' ? 'Out of office' : 'Focus time'}{event.autoDecline ? ', declining invitations' : ''}</dd>
+    {#if event.kind === 'workingLocation'}
+      <dd>Working location</dd>
+      <dt>Working from</dt>
+      <dd>{event.workingAt === 'homeOffice' ? 'Home' : event.place || (event.workingAt === 'officeLocation' ? 'An office' : 'Somewhere else')}</dd>
+    {:else}
+      <dd>{event.kind === 'outOfOffice' ? 'Out of office' : 'Focus time'}{event.autoDecline ? ', declining invitations' : ''}</dd>
+    {/if}
     {#if event.autoDecline && event.declineMessage}<dt>Says</dt><dd>{event.declineMessage}</dd>{/if}
   {/if}
   {#if event.location}<dt>Where</dt><dd>{event.location}</dd>{/if}

@@ -108,20 +108,33 @@ type Event struct {
 	// UID is its iCalendar UID, which invitations to it by email give; every time of a
 	// repeating event has its series'.
 	UID string `json:"uid"`
-	// Kind is what sort of time it is, when it is no ordinary event: OutOfOffice or
-	// FocusTime; "" for an event. Such a time may decline the invitations for it, with a
-	// message.
+	// Kind is what sort of time it is, when it is no ordinary event: OutOfOffice, FocusTime
+	// or WorkingLocation; "" for an event. Time out of office or for focus may decline the
+	// invitations for it, with a message.
 	Kind           string `json:"kind"`
 	AutoDecline    bool   `json:"autoDecline"`
 	DeclineMessage string `json:"declineMessage"`
+	// WorkingAt is, for a working location, where: AtHome, AtOffice or AtPlace; Place names
+	// the office or the place, if it is named.
+	WorkingAt string `json:"workingAt"`
+	Place     string `json:"place"`
 }
 
 // The sorts of time Google keeps besides events, which only a calendar's owner can make, on
-// their own calendar: away from work, or busy with work of their own. Either can decline the
-// invitations that come for its time.
+// their own calendar: away from work, busy with work of their own, or working from somewhere.
+// Time away or for focus can decline the invitations that come for its time.
 const (
-	OutOfOffice = "outOfOffice"
-	FocusTime   = "focusTime"
+	OutOfOffice     = "outOfOffice"
+	FocusTime       = "focusTime"
+	WorkingLocation = "workingLocation"
+)
+
+// Where a working location says the account works, as Google names it: at home, at an office,
+// or at some other place.
+const (
+	AtHome   = "homeOffice"
+	AtOffice = "officeLocation"
+	AtPlace  = "customLocation"
 )
 
 // RemindersOf are the minutes before an event starts that it reminds of it on screen: its
@@ -233,6 +246,15 @@ type event struct {
 		AutoDeclineMode string `json:"autoDeclineMode"`
 		DeclineMessage  string `json:"declineMessage"`
 	} `json:"focusTimeProperties"`
+	Working *struct {
+		Type           string `json:"type"`
+		CustomLocation *struct {
+			Label string `json:"label"`
+		} `json:"customLocation"`
+		OfficeLocation *struct {
+			Label string `json:"label"`
+		} `json:"officeLocation"`
+	} `json:"workingLocationProperties"`
 	Organizer person `json:"organizer"`
 	Attendees []struct {
 		person
@@ -308,6 +330,14 @@ func (e event) read(calendarID string) Event {
 		if p != nil {
 			out.AutoDecline = p.AutoDeclineMode != "" && p.AutoDeclineMode != "declineNone"
 			out.DeclineMessage = p.DeclineMessage
+		}
+	}
+	if w := e.Working; e.EventType == WorkingLocation && w != nil {
+		out.Kind, out.WorkingAt = WorkingLocation, w.Type
+		if w.Type == AtOffice && w.OfficeLocation != nil {
+			out.Place = w.OfficeLocation.Label
+		} else if w.Type == AtPlace && w.CustomLocation != nil {
+			out.Place = w.CustomLocation.Label
 		}
 	}
 	// Left out, or useDefault, they are the calendar's; useDefault false with no overrides is
@@ -485,15 +515,20 @@ type Draft struct {
 	// Repeat is how it repeats, as an iCalendar RRULE line ("RRULE:FREQ=WEEKLY;BYDAY=MO"); ""
 	// for once. It is for an event made, or changed while it doesn't repeat.
 	Repeat string `json:"repeat"`
-	// Kind makes it time out of office or for focus (OutOfOffice, FocusTime) rather than an
-	// event: only on the account's own calendar, for a time, and with nobody invited. Google
-	// lets only some accounts make them, as their organisation allows. A kind is set when the
-	// time is made, and kept as it is changed.
+	// Kind makes it time out of office, for focus or a working location (OutOfOffice,
+	// FocusTime, WorkingLocation) rather than an event: only on the account's own calendar,
+	// and with nobody invited. Time out of office or for focus is for a time; a working
+	// location may be for one whole day. Google lets only some accounts make them, as their
+	// organisation allows. A kind is set when the time is made, and kept as it is changed.
 	Kind string `json:"kind"`
 	// AutoDecline declines, for time out of office or for focus, the invitations that come for
 	// its time, with DeclineMessage if there is one.
 	AutoDecline    bool   `json:"autoDecline"`
 	DeclineMessage string `json:"declineMessage"`
+	// WorkingAt is where a working location says the account works (AtHome, AtOffice,
+	// AtPlace); Place names the office or the place, and may be left out for an office.
+	WorkingAt string `json:"workingAt"`
+	Place     string `json:"place"`
 }
 
 // mostReminders and longestReminder are as many reminders as Google lets an event have, and
@@ -555,8 +590,32 @@ func (n Draft) Check() error {
 		if n.AllDay || len(n.Guests) > 0 || n.Meeting {
 			return errors.New("time out of office or for focus is for a time, with nobody invited and no call")
 		}
+	case WorkingLocation:
+		if len(n.Guests) > 0 || n.Meeting || n.AutoDecline {
+			return errors.New("a working location has nobody invited, no call, and declines nothing")
+		}
+		// Google lets a working location of whole days be one day only.
+		if n.AllDay {
+			s, _ := time.Parse(time.DateOnly, n.Start)
+			e, _ := time.Parse(time.DateOnly, n.End)
+			if !e.Equal(s.AddDate(0, 0, 1)) {
+				return errors.New("a working location of whole days is for one day")
+			}
+		}
+		switch n.WorkingAt {
+		case AtHome, AtOffice:
+		case AtPlace:
+			if strings.TrimSpace(n.Place) == "" {
+				return errors.New("a working location somewhere else needs that place's name")
+			}
+		default:
+			return fmt.Errorf("not a working location: %q", n.WorkingAt)
+		}
 	default:
 		return fmt.Errorf("not a kind of time: %q", n.Kind)
+	}
+	if n.Kind != WorkingLocation && (n.WorkingAt != "" || n.Place != "") {
+		return errors.New("only a working location says where the account works")
 	}
 	return nil
 }
@@ -620,7 +679,23 @@ func (n Draft) body(had []map[string]any, hasCall bool) (map[string]any, url.Val
 	if n.Repeat != "" {
 		body["recurrence"] = []string{n.Repeat}
 	}
-	if n.Kind != "" {
+	switch n.Kind {
+	case "":
+	case WorkingLocation:
+		properties := map[string]any{"type": n.WorkingAt}
+		switch n.WorkingAt {
+		case AtHome:
+			properties["homeOffice"] = map[string]any{}
+		case AtOffice:
+			properties["officeLocation"] = map[string]any{"label": strings.TrimSpace(n.Place)}
+		case AtPlace:
+			properties["customLocation"] = map[string]any{"label": strings.TrimSpace(n.Place)}
+		}
+		body["workingLocationProperties"] = properties
+		// Google asks that a working location be seen by all and leave the time free.
+		body["visibility"], body["transparency"] = "public", "transparent"
+		delete(body, "reminders")
+	default:
 		decline := "declineNone"
 		if n.AutoDecline {
 			decline = "declineOnlyNewConflictingInvitations"

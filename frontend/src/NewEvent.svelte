@@ -42,23 +42,37 @@
 
   let summary = $state(old?.summary ?? '')
   let calendarId = $state(old?.calendarId ?? '')
-  // An event, or time out of office or for focus: Google's own kinds, only for a time on the
-  // account's own calendar, with nobody invited, and declining invitations for it if asked to.
-  // A kind is chosen as it is made, and kept.
+  // An event, or time out of office, for focus or a working location: Google's own kinds,
+  // only on the account's own calendar, with nobody invited. Time away or for focus is for a
+  // time, and declines invitations for it if asked to; a working location is for a time or
+  // one whole day, and says where. A kind is chosen as it is made, and kept.
   let kind = $state(old?.kind ?? '')
   let autoDecline = $state(old?.autoDecline ?? false)
   let declineMessage = $state(old?.declineMessage ?? '')
+  let workingAt = $state(old?.workingAt || 'homeOffice')
+  let place = $state(old?.place ?? '')
   const KINDS = [
     { kind: '', name: 'Event' },
     { kind: 'outOfOffice', name: 'Out of office' },
     { kind: 'focusTime', name: 'Focus time' },
+    { kind: 'workingLocation', name: 'Working location' },
   ]
+  const PLACES = [
+    { at: 'homeOffice', name: 'Home' },
+    { at: 'officeLocation', name: 'An office' },
+    { at: 'customLocation', name: 'Somewhere else' },
+  ]
+  const working = $derived(kind === 'workingLocation')
   const primary = $derived(calendars.find((c) => c.primary))
   $effect.pre(() => {
     if (!kind) return
-    allDay = false
+    // A working location is most often for the day; the others are for a time.
+    if (!old) allDay = kind === 'workingLocation'
+    else if (kind !== 'workingLocation') allDay = false
     if (primary && !old) calendarId = primary.id
   })
+  // What a working location is called, when the user gives it no title: where it is.
+  const placeTitle = () => (workingAt === 'homeOffice' ? 'Home' : place.trim() || (workingAt === 'officeLocation' ? 'Office' : ''))
   let allDay = $state(old?.allDay ?? false)
   // svelte-ignore state_referenced_locally
   const dragged = at
@@ -153,9 +167,14 @@
     failed = ''
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
     let start: string | null, end: string | null
+    if (working && workingAt === 'customLocation' && !place.trim()) {
+      failed = 'Say where.'
+      return
+    }
     if (allDay) {
       start = date
-      const last = until && until >= date ? until : date
+      // A working location of whole days is for one day.
+      const last = !working && until && until >= date ? until : date
       const [y, m, d] = last.split('-').map(Number)
       end = dateText(addDays(new Date(y, m - 1, d), 1))
     } else {
@@ -177,9 +196,10 @@
       return
     }
     const draft = {
-      summary: summary.trim(), location: location.trim(), notes, allDay, start: start!, end: end!, timeZone: zone,
+      summary: summary.trim() || (working ? placeTitle() : ''), location: working ? '' : location.trim(), notes, allDay, start: start!, end: end!, timeZone: zone,
       guests: kind ? [] : addresses(guests), meeting: kind ? false : meeting,
-      kind, autoDecline: !!kind && autoDecline, declineMessage: kind && autoDecline ? declineMessage.trim() : '',
+      kind, autoDecline: !!kind && !working && autoDecline, declineMessage: kind && !working && autoDecline ? declineMessage.trim() : '',
+      workingAt: working ? workingAt : '', place: working && workingAt !== 'homeOffice' ? place.trim() : '',
       ownReminders, reminders: ownReminders ? reminders : [],
       repeat: canRepeat && repeat !== 'same' ? rule(repeat, startDay, ends, allDay) : '',
     }
@@ -215,16 +235,29 @@
       <label class="check"><input type="radio" name="kind" value={k.kind} bind:group={kind} disabled={!!old || (k.kind !== '' && !primary)} /> {k.name}</label>
     {/each}
   </div>
-  <label class="wide">Title <input required bind:value={summary} /></label>
+  {#if working}
+    <div class="kinds wide" role="radiogroup" aria-label="Working from">
+      <span>Working from</span>
+      {#each PLACES as p (p.at)}
+        <label class="check"><input type="radio" name="working" value={p.at} bind:group={workingAt} /> {p.name}</label>
+      {/each}
+    </div>
+    {#if workingAt !== 'homeOffice'}
+      <label class="wide">{workingAt === 'officeLocation' ? 'Which office' : 'Where'} <input bind:value={place} required={workingAt === 'customLocation'} placeholder={workingAt === 'officeLocation' ? 'Optional' : ''} /></label>
+    {/if}
+    <label class="wide">Title <input bind:value={summary} placeholder={placeTitle() || 'Optional'} /></label>
+  {:else}
+    <label class="wide">Title <input required bind:value={summary} /></label>
+  {/if}
   <label>Calendar
     <select bind:value={calendarId} disabled={!!old || !!kind}>
       {#each calendars as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
     </select>
   </label>
-  {#if !kind}<label class="check"><input type="checkbox" bind:checked={allDay} /> All day</label>{/if}
-  <label>{allDay ? 'From' : 'Day'} <input type="date" required bind:value={date} /></label>
+  {#if !kind || working}<label class="check"><input type="checkbox" bind:checked={allDay} /> All day</label>{/if}
+  <label>{allDay && !working ? 'From' : 'Day'} <input type="date" required bind:value={date} /></label>
   {#if allDay}
-    <label>Until <input type="date" bind:value={until} min={date} /></label>
+    {#if !working}<label>Until <input type="date" bind:value={until} min={date} /></label>{/if}
   {:else}
     <label>Starts <input type="time" required bind:value={from} /></label>
     <label>Ends{endsLater ? ` (${endsLater} day${endsLater > 1 ? 's' : ''} later)` : ''} <input type="time" required bind:value={to} /></label>
@@ -272,8 +305,10 @@
     {/if}
   </fieldset>
   {/if}
-  <label class="wide">Where <input bind:value={location} /></label>
-  {#if kind}
+  {#if !working}<label class="wide">Where <input bind:value={location} /></label>{/if}
+  {#if working}
+    <p class="meta small wide">Google lets only some accounts say where they work, as their organisation allows.</p>
+  {:else if kind}
     <label class="check wide"><input type="checkbox" bind:checked={autoDecline} /> Decline invitations for this time</label>
     {#if autoDecline}<label class="wide">With the message <input bind:value={declineMessage} placeholder="Optional" /></label>{/if}
     <p class="meta small wide">Google lets only some accounts make {kind === 'outOfOffice' ? 'out of office' : 'focus'} time, as their organisation allows.</p>

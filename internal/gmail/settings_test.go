@@ -34,6 +34,13 @@ func TestTheAddressesTheAccountSendsAs(t *testing.T) {
 			t.Errorf("identity %d: %+v, want %s <%s>", i, id, want.Name, want.Email)
 		}
 	}
+	// The signature comes as plain text: Gmail's HTML, its line break and its entity read.
+	if want := account.Identities[0].Name + "\nWritten in Inkling's tests"; got[0].Signature != want {
+		t.Errorf("the signature is %q, want %q", got[0].Signature, want)
+	}
+	if got[1].Signature != "" {
+		t.Errorf("an address without one has the signature %q", got[1].Signature)
+	}
 	if fake.Units() != gmailtest.CostSendAs {
 		t.Errorf("spent %d units", fake.Units())
 	}

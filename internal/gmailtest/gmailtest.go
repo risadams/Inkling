@@ -617,6 +617,9 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 			entry := map[string]any{"sendAsEmail": id.Email, "displayName": id.Name, "isDefault": i == 0, "isPrimary": i == 0}
 			if i > 0 {
 				entry["verificationStatus"] = "accepted"
+			} else {
+				// The sign-in address has a signature, in HTML as Gmail keeps it.
+				entry["signature"] = "<div dir=\"ltr\"><b>" + html.EscapeString(id.Name) + "</b><br>Written in Inkling&#39;s tests</div>"
 			}
 			list = append(list, entry)
 		}

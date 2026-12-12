@@ -1523,3 +1523,46 @@ test('previews a picture over the conversation, and only pictures', async ({ pag
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test("signs a new message and a reply with Gmail's signature, swaps it with the sender, and saves nothing by itself", async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [
+      { email: 'user@example.com', name: 'User', default: true, primary: true, verified: true, signature: 'User\nWritten with care' },
+      { email: 'team@example.org', name: 'Team', default: false, primary: false, verified: true, signature: '' },
+    ],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.Open': () => [
+      { id: 'm1', from: { name: 'Sam', email: 'sam@example.net' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Lunch', unread: false, starred: false, draft: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Reply': () => ({
+      from: { name: 'User', email: 'user@example.com' }, to: [{ name: 'Sam', email: 'sam@example.net' }], cc: [], bcc: [],
+      subject: 'Re: Lunch', text: '\n\nOn Thursday, Sam wrote:\n> Noon?\n', inReplyTo: '<m1@example.net>', references: [], threadId: 't1', draftId: '',
+    }),
+  })
+
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  const message = compose.getByLabel('Message')
+  await expect(message).toHaveValue('\n\n-- \nUser\nWritten with care')
+  // From the other address, which has none, it goes; back again, it comes back.
+  await compose.getByLabel('From').selectOption('team@example.org')
+  await expect(message).toHaveValue('')
+  await compose.getByLabel('From').selectOption('user@example.com')
+  await expect(message).toHaveValue('\n\n-- \nUser\nWritten with care')
+  // Signing isn't writing: nothing is saved for it.
+  await page.waitForTimeout(2500)
+  expect(backend.calls.filter(([m]) => m === 'accounts.SaveDraft')).toEqual([])
+  await compose.getByRole('button', { name: 'Close' }).click()
+
+  // A reply has it above what it quotes.
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('listitem').first().click()
+  await page.getByRole('button', { name: 'Reply', exact: true }).first().click()
+  await expect(page.getByRole('article', { name: 'Reply' }).getByLabel('Message')).toHaveValue('\n\n-- \nUser\nWritten with care\n\nOn Thursday, Sam wrote:\n> Noon?\n')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

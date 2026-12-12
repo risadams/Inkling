@@ -10,6 +10,7 @@
   import { untrack } from 'svelte'
   import { fileSize, reason } from './lib/accounts'
   import { readAddresses, writeAddresses } from './lib/addresses'
+  import { resigned, signed } from './lib/signature'
 
   let { account, draft, close, sent }: { account: string; draft: Draft; close: () => void; sent: () => void } = $props()
 
@@ -74,8 +75,31 @@
     }
   }
   const written = $derived(JSON.stringify([from, to, cc, bcc, subject, text, files.map((f) => f.id)]))
-  const first = untrack(() => written)
-  let lastSaved = first
+  // What is written when nothing has been: a draft starts saving once it differs.
+  let untouched = $state(untrack(() => written))
+  let lastSaved = untrack(() => untouched)
+
+  // Gmail's signature for the address it is from: put into a new message, a reply or a
+  // forward, and swapped when the address changes. A draft opened again has its own. Putting
+  // it in isn't writing: by itself it saves no draft.
+  const signatureOf = (email: string) => identities.find((i) => i.email === email)?.signature ?? ''
+  let signedAs: string | undefined
+  $effect(() => {
+    const now = from
+    if (identities.length === 0 || signedAs === now) return
+    untrack(() => {
+      // The first time, the address has only just been filled in: that isn't writing either.
+      const wasUntouched =
+        signedAs === undefined ? text === start.text && subject === start.subject && to === writeAddresses(start.to) : written === untouched
+      if (signedAs === undefined) {
+        if (!start.draftId) text = signed(text, signatureOf(now))
+      } else {
+        text = resigned(text, signatureOf(signedAs), signatureOf(now), start.draftId ? undefined : start.text)
+      }
+      signedAs = now
+      if (wasUntouched) untouched = lastSaved = written
+    })
+  })
   let saves: Promise<void> = Promise.resolve()
 
   // Saves one at a time, so a draft is never made twice.
@@ -97,7 +121,7 @@
     return saves
   }
   $effect(() => {
-    if (written === first) return
+    if (written === untouched) return
     const timer = setTimeout(() => void save(), 2000)
     return () => clearTimeout(timer)
   })

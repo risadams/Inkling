@@ -60,15 +60,16 @@ type Gmail struct {
 	threads map[string][]int // a conversation's messages, oldest first
 
 	mu          sync.Mutex
-	pictures    map[string]pictured // messages given pictures by a test
-	invitations map[string]string   // iCalendar messages carry, by ID, as a test gave it
-	fetched     []string            // the attachments asked for, in order
-	sent        []Sent              // what was sent, in order
-	unverified  []string            // send-as addresses Gmail hasn't verified
-	replyTo     map[string]string   // Reply-To headers a test gave messages
-	authResults map[string]string   // Authentication-Results headers a test gave messages
-	uploads     int                 // messages that came by the upload endpoint
-	saved       map[string]Sent     // drafts saved through the API, by draft ID
+	pictures    map[string]pictured  // messages given pictures by a test
+	invitations map[string]string    // iCalendar messages carry, by ID, as a test gave it
+	fetched     []string             // the attachments asked for, in order
+	sent        []Sent               // what was sent, in order
+	unverified  []string             // send-as addresses Gmail hasn't verified
+	replyTo     map[string]string    // Reply-To headers a test gave messages
+	authResults map[string]string    // Authentication-Results headers a test gave messages
+	unsubscribe map[string][2]string // List-Unsubscribe and List-Unsubscribe-Post headers a test gave messages
+	uploads     int                  // messages that came by the upload endpoint
+	saved       map[string]Sent      // drafts saved through the API, by draft ID
 	savedSoFar  int
 	units       int
 	requests    []string
@@ -425,6 +426,9 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 	g.mu.Lock()
 	if to, ok := g.replyTo[m.ID]; ok {
 		headers = append(headers, [2]string{"Reply-To", to})
+	}
+	if u, ok := g.unsubscribe[m.ID]; ok {
+		headers = append(headers, [2]string{"List-Unsubscribe", u[0]}, [2]string{"List-Unsubscribe-Post", u[1]})
 	}
 	if results, ok := g.authResults[m.ID]; ok {
 		// Gmail's own goes on top.
@@ -907,6 +911,17 @@ func (g *Gmail) Authenticate(id, header string) {
 		g.authResults = map[string]string{}
 	}
 	g.authResults[id] = header
+}
+
+// ListUnsubscribe gives a message the headers a mailing list says to stop its mail with:
+// List-Unsubscribe, and List-Unsubscribe-Post when post isn't "".
+func (g *Gmail) ListUnsubscribe(id, header, post string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.unsubscribe == nil {
+		g.unsubscribe = map[string][2]string{}
+	}
+	g.unsubscribe[id] = [2]string{header, post}
 }
 
 // FileOf gives what the stand-in says a message's attachment n holds: as many bytes as its

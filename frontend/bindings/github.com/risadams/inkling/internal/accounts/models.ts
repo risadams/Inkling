@@ -173,6 +173,12 @@ export interface Message {
      * the user. A message the user sent has none.
      */
     "warnings": string[] | null;
+
+    /**
+     * Unsubscribe is how its sender can be asked to stop their mail, or nil when they give no
+     * way to, or the user sent it.
+     */
+    "unsubscribe": Unsubscribing | null;
 }
 
 /**
@@ -248,4 +254,21 @@ export interface Status {
      */
     "checked"?: string;
     "changed"?: string;
+}
+
+/**
+ * Unsubscribing is how a message's sender can be asked to stop their mail, as the page offers
+ * it: by an email to an address, written in To, or at a page on a host, opened in the browser.
+ * An email comes first: it goes through Gmail, and the browser tells the sender's page nothing.
+ */
+export interface Unsubscribing {
+    /**
+     * "mail" or "web"
+     */
+    "by": string;
+
+    /**
+     * the address written to, or the page's host
+     */
+    "to": string;
 }

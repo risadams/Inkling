@@ -46,6 +46,21 @@
 
   // A message's original header, every line as it came, asked of Gmail when first shown.
   let original = $state('')
+
+  // Unsubscribing, the way the sender says to: asked first, then done by Go.
+  let unsubscribing = $state('') // the message asked about
+  let unsubscribed = $state<Record<string, string>>({}) // what was done, by message
+  let unsubscribeFailed = $state('')
+  async function unsubscribe(m: { id: string; unsubscribe: { by: string; to: string } | null }) {
+    unsubscribeFailed = ''
+    try {
+      const by = await Accounts.Unsubscribe(account, threadID, m.id)
+      unsubscribed[m.id] = by === 'web' ? `The page at ${m.unsubscribe?.to} is open in your browser.` : `Asked ${m.unsubscribe?.to} to stop sending.`
+      unsubscribing = ''
+    } catch (error) {
+      unsubscribeFailed = reason(error)
+    }
+  }
   let originals = $state<Record<string, Line[] | string>>({})
   async function showOriginal(messageID: string) {
     if (original === messageID) {
@@ -469,8 +484,26 @@
                 <button class="plain" onclick={() => startReply(m.id, true)}>Reply all</button>
                 <button class="plain" onclick={() => startForward(m.id)}>Forward<Icon name="forward" size={14} /></button>
               {/if}
-              <button class="plain headers-toggle" aria-expanded={original === m.id} onclick={() => showOriginal(m.id)}>Original headers</button>
+              {#if m.unsubscribe && !unsubscribed[m.id]}
+                <button class="plain unsubscribe" aria-expanded={unsubscribing === m.id} onclick={() => (unsubscribing = unsubscribing === m.id ? '' : m.id)}>Unsubscribe</button>
+              {/if}
+              <button class="plain headers-toggle" class:alone={!!m.unsubscribe && !unsubscribed[m.id]} aria-expanded={original === m.id} onclick={() => showOriginal(m.id)}>Original headers</button>
             </div>
+            {#if unsubscribing === m.id && m.unsubscribe}
+              <div class="unsubscribing" role="group" aria-label="Unsubscribe">
+                <p>
+                  {#if m.unsubscribe.by === 'mail'}
+                    Inkling sends {m.unsubscribe.to} an email from your address, asking to stop.
+                  {:else}
+                    The sender's page at {m.unsubscribe.to} opens in your browser, to stop their mail there.
+                  {/if}
+                </p>
+                <button class="quiet" onclick={() => void unsubscribe(m)}>Unsubscribe</button>
+                <button class="link" onclick={() => (unsubscribing = '')}>Cancel</button>
+                {#if unsubscribeFailed}<p class="problem" role="alert">{unsubscribeFailed}</p>{/if}
+              </div>
+            {/if}
+            {#if unsubscribed[m.id]}<p class="meta" role="status">{unsubscribed[m.id]}</p>{/if}
             {#if original === m.id}
               {@const lines = originals[m.id]}
               <section class="original" aria-label="Original headers">
@@ -518,6 +551,26 @@
     font-size: 1rem;
   }
   .invitation .meta {
+    margin: 0;
+  }
+  .unsubscribe {
+    margin-left: auto;
+  }
+  .headers-toggle.alone {
+    margin-left: 0;
+  }
+  .unsubscribing {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--paper-warm);
+    font-size: 14px;
+  }
+  .unsubscribing p {
+    flex-basis: 100%;
     margin: 0;
   }
   .headers-toggle {

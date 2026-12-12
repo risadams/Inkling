@@ -356,6 +356,15 @@ export function Tabs(name: string): $CancellablePromise<$models.Folder[] | null>
 }
 
 /**
+ * Unsubscribe asks a message's sender to stop their mail, the way its header says to: an
+ * email to the address it gives, from the address the message came to (100 units), or else
+ * its page, opened in the browser. It says which it did: "mail" or "web".
+ */
+export function Unsubscribe(name: string, threadID: string, messageID: string): $CancellablePromise<string> {
+    return $Call.ByID(3098664500, name, threadID, messageID);
+}
+
+/**
  * UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
  * says; one that doesn't repeat may be made to. Google tells the guests; the event is kept as changed at once.
  */

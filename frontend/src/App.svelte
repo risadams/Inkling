@@ -4,6 +4,7 @@
   import type { State } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import ClientSetup from './ClientSetup.svelte'
   import ComposeWindow from './ComposeWindow.svelte'
+  import ReadWindow from './ReadWindow.svelte'
   import Mailbox from './Mailbox.svelte'
   import Mark from './lib/Mark.svelte'
   import { busy, reason } from './lib/accounts'
@@ -13,6 +14,8 @@
 
   // A window Go opened for a message being written (internal/windows) shows only that.
   const composeToken = location.hash.startsWith('#compose=') ? location.hash.slice('#compose='.length) : ''
+  // And one for a conversation being read.
+  const readToken = location.hash.startsWith('#read=') ? location.hash.slice('#read='.length) : ''
 
   let known = $state<State | null>(null)
   let failed = $state('')
@@ -26,7 +29,7 @@
       failed = reason(error)
     }
   }
-  if (!composeToken) void refresh()
+  if (!composeToken && !readToken) void refresh()
 
   const accounts = $derived(known?.accounts ?? [])
 
@@ -42,6 +45,8 @@
 <div class="app">
   {#if composeToken}
     <ComposeWindow token={composeToken} />
+  {:else if readToken}
+    <ReadWindow token={readToken} />
   {:else if known?.client && !editing && !failed}
     <Mailbox {accounts} {version} changed={() => void refresh()} editClient={() => (editing = true)} />
   {:else}

@@ -62,6 +62,14 @@ export function CleanPaste(page: string): $CancellablePromise<string> {
 }
 
 /**
+ * CloseView forgets the frames of the conversation a view shows, once the view is closed: a
+ * window of its own (OpenIn).
+ */
+export function CloseView(view: string): $CancellablePromise<void> {
+    return $Call.ByID(3037100084, view);
+}
+
+/**
  * CreateEvent makes an event in one of the account's calendars, one the user may write to.
  * Google invites the guests; the event is kept at once, and the calendars read again.
  */
@@ -191,6 +199,15 @@ export function Open(name: string, threadID: string): $CancellablePromise<$model
  */
 export function OpenAttachment(name: string, threadID: string, messageID: string, n: number): $CancellablePromise<void> {
     return $Call.ByID(2473667098, name, threadID, messageID, n);
+}
+
+/**
+ * OpenIn opens a conversation as Open does, in one view of several: a window of its own shows
+ * one, by a name of its own, and opening a conversation in one view closes the frames of the
+ * one before in that view alone. The main window's view is "".
+ */
+export function OpenIn(name: string, threadID: string, view: string): $CancellablePromise<$models.Message[] | null> {
+    return $Call.ByID(339529092, name, threadID, view);
 }
 
 /**

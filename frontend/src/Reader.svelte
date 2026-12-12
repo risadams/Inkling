@@ -8,6 +8,7 @@
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import type { Line } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
+  import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
   import Icon from './lib/Icon.svelte'
@@ -30,11 +31,15 @@
     reply,
     folder = 'INBOX',
     labels = [],
+    view = '',
   }: {
     account: string
     threadID: string
     folder?: string
     labels?: Folder[]
+    // view is the window of its own the conversation is read in (internal/windows), or "" in
+    // the mailbox, which can open it in one.
+    view?: string
     close: () => void
     opened: () => void
     acted: (action: string, thread: string) => void
@@ -258,7 +263,7 @@
     let current = true
     loading = true
     failed = ''
-    Accounts.Open(opening.name, opening.thread).then(
+    ;(view ? Accounts.OpenIn(opening.name, opening.thread, view) : Accounts.Open(opening.name, opening.thread)).then(
       (list) => {
         if (!current) return
         messages = list ?? []
@@ -280,14 +285,29 @@
   })
 
   // A link clicked in a message: Go holds it, and opens it only once the user agrees here.
+  // Every window hears of the click, and the one showing the message it was clicked in asks.
   let link = $state<Link | null>(null)
   let linkFailed = $state('')
   $effect(() =>
     Events.On(LINK_EVENT, (event: { data: unknown }) => {
+      const click = event.data as { frame?: unknown; address?: unknown } | null
+      if (!click || typeof click.address !== 'string' || !messages.some((m) => m.frame !== '' && m.frame === click.frame)) return
       linkFailed = ''
-      link = typeof event.data === 'string' ? describe(event.data) : null
+      link = describe(click.address)
     }),
   )
+
+  // The conversation in a window of its own, beside the mailbox.
+  async function popOut() {
+    failed = ''
+    try {
+      await Windows.Read(account, threadID, messages[0]?.subject ?? '', folder)
+    } catch (error) {
+      failed = reason(error)
+      return
+    }
+    close()
+  }
   async function follow() {
     if (!link) return
     const address = link.address
@@ -344,7 +364,10 @@
       <button class="ib star" title={starred ? 'Starred' : 'Star'} aria-label={starred ? 'Starred' : 'Star'} disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}><Icon name="star" /></button>
       <button class="ib" title="Mark unread" aria-label="Mark unread" disabled={acting} onclick={() => act('unread')}><Icon name="mail" /></button>
     {/if}
-    <button class="ib close" title="Close" aria-label="Close" onclick={close}><Icon name="close" /></button>
+    {#if !view}
+      <button class="ib open-window" title="Open in a window of its own" aria-label="Open in a window of its own" onclick={() => void popOut()}><Icon name="window" /></button>
+    {/if}
+    <button class="ib close" class:after={!view} title="Close" aria-label="Close" onclick={close}><Icon name="close" /></button>
   </div>
   <header>
     <h2 id="reading-heading">{loading ? 'Opening…' : subject}</h2>
@@ -624,8 +647,12 @@
     margin: 0 6px;
     background: var(--edge);
   }
-  .close {
+  .close,
+  .open-window {
     margin-left: auto;
+  }
+  .close.after {
+    margin-left: 0;
   }
   .star[aria-pressed='true'] {
     color: var(--ochre);

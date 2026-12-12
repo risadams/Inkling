@@ -16,21 +16,21 @@ var ErrNotClicked = errors.New("that link wasn't the one clicked")
 // Service is what the page asks. Make one with New.
 type Service struct {
 	open func(address string) error
-	tell func(address string)
+	tell func(frame, address string)
 
 	mu      sync.Mutex
 	pending string
 }
 
 // New makes the service. open opens an address in the user's browser; tell lets the page know
-// a link was clicked, with its address.
-func New(open func(address string) error, tell func(address string)) *Service {
+// a link was clicked, with the frame it was clicked in and its address.
+func New(open func(address string) error, tell func(frame, address string)) *Service {
 	return &Service{open: open, tell: tell}
 }
 
-// Clicked is called by the frames when a link in a message is clicked. It is a function, not a
-// method, so that the page can't call it.
-func Clicked(s *Service, address string) {
+// Clicked is called by the frames when a link in a message is clicked, in the frame given. It is
+// a function, not a method, so that the page can't call it.
+func Clicked(s *Service, frame, address string) {
 	if !Followable(address) {
 		return
 	}
@@ -38,7 +38,7 @@ func Clicked(s *Service, address string) {
 	s.pending = address
 	s.mu.Unlock()
 	if s.tell != nil {
-		s.tell(address)
+		s.tell(frame, address)
 	}
 }
 

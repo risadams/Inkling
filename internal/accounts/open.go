@@ -85,6 +85,13 @@ func invitation(ctx context.Context, db *store.Store, uid string, now time.Time)
 // from Gmail first, as the user's own work, and kept. The frames of the conversation opened
 // before it are closed.
 func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, error) {
+	return s.OpenIn(ctx, name, threadID, "")
+}
+
+// OpenIn opens a conversation as Open does, in one view of several: a window of its own shows
+// one, by a name of its own, and opening a conversation in one view closes the frames of the
+// one before in that view alone. The main window's view is "".
+func (s *Service) OpenIn(ctx context.Context, name, threadID, view string) ([]Message, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -142,8 +149,11 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 		messages = append(messages, m)
 	}
 	s.mu.Lock()
-	before := s.shown
-	s.shown = shown
+	if s.shown == nil {
+		s.shown = map[string][]string{}
+	}
+	before := s.shown[view]
+	s.shown[view] = shown
 	s.mu.Unlock()
 	for _, address := range before {
 		s.o.Frames.Close(address)
@@ -152,6 +162,18 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 		return nil, err
 	}
 	return messages, nil
+}
+
+// CloseView forgets the frames of the conversation a view shows, once the view is closed: a
+// window of its own (OpenIn).
+func (s *Service) CloseView(view string) {
+	s.mu.Lock()
+	before := s.shown[view]
+	delete(s.shown, view)
+	s.mu.Unlock()
+	for _, address := range before {
+		s.o.Frames.Close(address)
+	}
 }
 
 // markRead marks an opened conversation read, as Gmail does. Messages keep Unread as they

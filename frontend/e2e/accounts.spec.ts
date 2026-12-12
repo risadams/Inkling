@@ -253,8 +253,15 @@ test('a link clicked in a message opens only once the user agrees', async ({ pag
   const reading = page.getByRole('article')
   await expect(reading.locator('iframe')).toHaveCount(1)
   // As Go does when a link in the frame is clicked (internal/links).
-  const click = (address: string) =>
-    page.evaluate((data) => (window as unknown as { _wails: { dispatchWailsEvent(e: object): void } })._wails.dispatchWailsEvent({ name: 'inkling:link', data }), address)
+  // Every window hears of it, with the frame it was clicked in.
+  const frame = await reading.locator('iframe').getAttribute('src')
+  const dispatch = (data: unknown) =>
+    page.evaluate((data) => (window as unknown as { _wails: { dispatchWailsEvent(e: object): void } })._wails.dispatchWailsEvent({ name: 'inkling:link', data }), data)
+  const click = (address: string) => dispatch({ frame, address })
+
+  // One clicked in another window's frame is that window's to ask about.
+  await dispatch({ frame: '/inkling/frame/' + 'f'.repeat(32), address: 'https://example.com/elsewhere' })
+  await expect(reading.getByRole('alertdialog')).toHaveCount(0)
 
   // A host written to pass for another shows as the browser will reach it.
   await click('https://ex\u0430mple.com/sign-in')

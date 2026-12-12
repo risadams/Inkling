@@ -140,6 +140,11 @@
   {/if}
 {/if}
 <dl>
+  {#if event.kind}
+    <dt>Kind</dt>
+    <dd>{event.kind === 'outOfOffice' ? 'Out of office' : 'Focus time'}{event.autoDecline ? ', declining invitations' : ''}</dd>
+    {#if event.autoDecline && event.declineMessage}<dt>Says</dt><dd>{event.declineMessage}</dd>{/if}
+  {/if}
   {#if event.location}<dt>Where</dt><dd>{event.location}</dd>{/if}
   {#if event.meeting}
     <dt>Video call</dt>

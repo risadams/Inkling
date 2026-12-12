@@ -112,6 +112,21 @@ export interface Draft {
      * for once. It is for an event made, or changed while it doesn't repeat.
      */
     "repeat": string;
+
+    /**
+     * Kind makes it time out of office or for focus (OutOfOffice, FocusTime) rather than an
+     * event: only on the account's own calendar, for a time, and with nobody invited. Google
+     * lets only some accounts make them, as their organisation allows. A kind is set when the
+     * time is made, and kept as it is changed.
+     */
+    "kind": string;
+
+    /**
+     * AutoDecline declines, for time out of office or for focus, the invitations that come for
+     * its time, with DeclineMessage if there is one.
+     */
+    "autoDecline": boolean;
+    "declineMessage": string;
 }
 
 /**
@@ -184,6 +199,15 @@ export interface Event {
      * repeating event has its series'.
      */
     "uid": string;
+
+    /**
+     * Kind is what sort of time it is, when it is no ordinary event: OutOfOffice or
+     * FocusTime; "" for an event. Such a time may decline the invitations for it, with a
+     * message.
+     */
+    "kind": string;
+    "autoDecline": boolean;
+    "declineMessage": string;
 }
 
 /**

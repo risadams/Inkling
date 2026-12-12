@@ -154,7 +154,7 @@
         break
       }
       case 'c':
-        composing = blank()
+        startCompose(blank())
         break
       case 'x': {
         const c = inbox[at]
@@ -178,8 +178,65 @@
     e.preventDefault()
   }
   const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [] })
-  function wasSent() {
+  // A message sent is held a while first, so it can be taken back: how long is a setting,
+  // kept on this computer. One held when Inkling closes stays in Drafts, unsent.
+  const HOLDS = [0, 5, 10, 20, 30]
+  const keptHold = Number(localStorage.getItem('inkling.send.hold') ?? 10)
+  let holdFor = $state(HOLDS.includes(keptHold) ? keptHold : 10)
+  $effect(() => localStorage.setItem('inkling.send.hold', String(holdFor)))
+  // The account the composer writes in when it isn't the one shown, and why a message came back.
+  let composingIn = $state('')
+  let composeProblem = $state('')
+  let held = $state<{ account: string; draft: Draft; left: number } | null>(null)
+  let holdTimer: ReturnType<typeof setInterval> | undefined
+
+  function holdSend(account: string, draft: Draft) {
+    if (held) void sendHeld() // one held already goes now
+    closeCompose()
+    held = { account, draft, left: holdFor }
+    holdTimer = setInterval(() => {
+      if (held && --held.left <= 0) void sendHeld()
+    }, 1000)
+  }
+  async function sendHeld() {
+    const h = held
+    if (!h) return
+    clearInterval(holdTimer)
+    held = null
+    try {
+      await Accounts.Send(h.account, h.draft)
+    } catch (error) {
+      reopen(h, `Not sent: ${reason(error)}`)
+      return
+    }
+    wasSent()
+  }
+  function undoSend() {
+    const h = held
+    if (!h) return
+    clearInterval(holdTimer)
+    held = null
+    reopen(h, '')
+  }
+  function reopen(h: { account: string; draft: Draft }, problem: string) {
+    composingIn = h.account === here ? '' : h.account
+    composeProblem = problem
+    composing = h.draft
+  }
+  function startCompose(d: Draft) {
+    composingIn = ''
+    composeProblem = ''
+    composing = d
+  }
+  function closeCompose() {
     composing = null
+    composingIn = ''
+    composeProblem = ''
+  }
+
+  function wasSent(draft?: Draft) {
+    if (draft) return holdSend(composingIn || here, draft)
+    closeCompose()
     clearTimeout(doneTimer)
     done = null
     sentNote = true
@@ -594,7 +651,7 @@
 
         <div class="side">
           <div class="side-action">
-            <button class="ink" disabled={!selected} onclick={() => ((composing = blank()), (settingsOpen = false))}><Icon name="pen" size={18} />Compose</button>
+            <button class="ink" disabled={!selected} onclick={() => (startCompose(blank()), (settingsOpen = false))}><Icon name="pen" size={18} />Compose</button>
           </div>
           {#if shared}
             <div class="account">
@@ -714,6 +771,16 @@
             </div>
           {/each}
           <div class="settings-account">
+            <h2 class="meta">Sending</h2>
+            <label class="small"
+              >Hold a message before it goes, to take it back:
+              <select bind:value={holdFor}>
+                {#each HOLDS as n (n)}<option value={n}>{n ? `${n} seconds` : 'Off'}</option>{/each}
+              </select></label
+            >
+            <p class="small">A message held when Inkling closes stays in Drafts, unsent.</p>
+          </div>
+          <div class="settings-account">
             <h2 class="meta">Google client</h2>
             <p class="small">Inkling signs in to Google through a client of your own.</p>
             <div class="actions"><button class="quiet" onclick={editClient}>Change the Google client…</button></div>
@@ -747,7 +814,12 @@
           {#if gmailFailed}
             <p class="done small" role="status">Gmail's search didn't answer: {gmailFailed} What is kept here is shown.</p>
           {/if}
-          {#if sentNote}
+          {#if held}
+            <p class="done" role="status">
+              Sending in {held.left} s. <button class="link" onclick={undoSend}>Undo</button>
+              <button class="link" onclick={() => void sendHeld()}>Send now</button>
+            </p>
+          {:else if sentNote}
             <p class="done" role="status">Sent.</p>
           {/if}
           {#if done}
@@ -801,14 +873,14 @@
         </section>
         {#if selected && composing}
           {#key composing}
-            <Compose account={here} draft={composing} close={() => (composing = null)} sent={wasSent} />
+            <Compose account={composingIn || here} draft={composing} close={closeCompose} sent={wasSent} hold={holdFor} problem={composeProblem} />
           {/key}
         {:else if selected && reading}
           {#key here}
             <Reader account={here} threadID={reading} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
-            }} acted={(action, thread) => acted(here, thread, action)} reply={(d) => (composing = d)} />
+            }} acted={(action, thread) => acted(here, thread, action)} reply={startCompose} />
           {/key}
         {/if}
       {/if}

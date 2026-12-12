@@ -77,6 +77,30 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 	return Agenda{Calendars: cals, Events: events}, nil
 }
 
+// SearchEvents finds the account's kept events with every word of words in their title,
+// place, notes or people: those to come first, then those past; a repeating event once. It
+// reads only this computer, so it finds what the account keeps, around today.
+func (s *Service) SearchEvents(ctx context.Context, name, words string) ([]calendar.Event, error) {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return nil, fmt.Errorf("there is no account %q", name)
+	}
+	db := y.database()
+	if db == nil {
+		return []calendar.Event{}, nil
+	}
+	found, err := db.SearchEvents(ctx, words, s.o.Now(), eventsFound)
+	if found == nil {
+		found = []calendar.Event{}
+	}
+	return found, err
+}
+
+// eventsFound is the most events a search gives.
+const eventsFound = 50
+
 // readCalendars reads the account's calendars, and the events between from and to of those
 // the user shows, every calendar at once, by when they start.
 func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error) {

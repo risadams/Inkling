@@ -1,10 +1,13 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/risadams/inkling/internal/calendar"
@@ -245,4 +248,85 @@ func (s *Store) DeleteEvent(ctx context.Context, calendarID, id string, every bo
 	}
 	_, err := s.db.ExecContext(ctx, query, calendarID, id)
 	return err
+}
+
+// SearchEvents finds kept events with every word of words in their title, place, notes,
+// organiser or guests, case ignored: those still to end first, soonest first, then those
+// past, latest first. A repeating event is found once, at its next time, or its last if all
+// are past. At most limit; none for no words.
+func (s *Store) SearchEvents(ctx context.Context, words string, now time.Time, limit int) ([]calendar.Event, error) {
+	wanted := strings.Fields(strings.ToLower(words))
+	if len(wanted) == 0 || limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT data, starts, ends FROM events`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	type found struct {
+		e            calendar.Event
+		starts, ends int64
+	}
+	var all []found
+	for rows.Next() {
+		var data string
+		var f found
+		if err := rows.Scan(&data, &f.starts, &f.ends); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(data), &f.e); err != nil {
+			return nil, err
+		}
+		if matches(f.e, wanted) {
+			all = append(all, f)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	at := now.Unix()
+	slices.SortFunc(all, func(a, b found) int {
+		aPast, bPast := a.ends <= at, b.ends <= at
+		switch {
+		case aPast != bPast:
+			if aPast {
+				return 1
+			}
+			return -1
+		case aPast:
+			return cmp.Compare(b.starts, a.starts)
+		}
+		return cmp.Compare(a.starts, b.starts)
+	})
+	var events []calendar.Event
+	series := map[string]bool{}
+	for _, f := range all {
+		if len(events) == limit {
+			break
+		}
+		if f.e.Series != "" {
+			if series[f.e.CalendarID+"\n"+f.e.Series] {
+				continue
+			}
+			series[f.e.CalendarID+"\n"+f.e.Series] = true
+		}
+		events = append(events, f.e)
+	}
+	return events, nil
+}
+
+// matches says whether every word is in one of the event's words to search.
+func matches(e calendar.Event, wanted []string) bool {
+	fields := []string{e.Summary, e.Location, e.Notes, e.Organiser.Name, e.Organiser.Email}
+	for _, g := range e.Guests {
+		fields = append(fields, g.Name, g.Email)
+	}
+	text := strings.ToLower(strings.Join(fields, "\n"))
+	for _, w := range wanted {
+		if !strings.Contains(text, w) {
+			return false
+		}
+	}
+	return true
 }

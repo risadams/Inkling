@@ -151,3 +151,63 @@ func TestKeepingTheCalendars(t *testing.T) {
 		t.Errorf("kept again: %+v", got)
 	}
 }
+
+func TestSearchingTheKeptEvents(t *testing.T) {
+	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
+	ctx := t.Context()
+	day := func(d int, h int) time.Time { return time.Date(2027, 1, d, h, 0, 0, 0, time.UTC) }
+	at := func(t time.Time) string { return t.Format(time.RFC3339) }
+	weekly := func(id string, d int) calendar.Event {
+		return calendar.Event{ID: id, CalendarID: "main", Summary: "Team standup", Repeats: true, Series: "standup", Start: at(day(d, 9)), End: at(day(d, 10))}
+	}
+	k := Calendars{
+		Calendars: []calendar.Calendar{{ID: "main", Name: "Mine", Primary: true, Shown: true}},
+		Events: []calendar.Event{
+			{ID: "dentist", CalendarID: "main", Summary: "Dentist", Location: "Harbour Street", Start: at(day(20, 9)), End: at(day(20, 10))},
+			{ID: "lunch", CalendarID: "main", Summary: "Lunch", Guests: []calendar.Guest{{Person: calendar.Person{Name: "Robin Example", Email: "robin@example.org"}}}, Start: at(day(12, 12)), End: at(day(12, 13))},
+			{ID: "review", CalendarID: "main", Summary: "Plan review", Notes: "Bring the harbour drawings", Start: at(day(3, 15)), End: at(day(3, 16))},
+			{ID: "retro", CalendarID: "main", Summary: "Retro", Organiser: calendar.Person{Email: "robin@example.org"}, Start: at(day(2, 15)), End: at(day(2, 16))},
+			weekly("standup_1", 4), weekly("standup_2", 11), weekly("standup_3", 18),
+			// Going on now: still to end, so it comes before those to come.
+			{ID: "trip", CalendarID: "main", Summary: "Trip", Location: "The harbour", AllDay: true, Start: "2027-01-09", End: "2027-01-11"},
+		},
+		From: day(1, 0), To: day(31, 0), Read: day(1, 0),
+	}
+	if err := s.KeepCalendars(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	now := day(10, 8)
+	ids := func(words string, limit int) string {
+		t.Helper()
+		found, err := s.SearchEvents(ctx, words, now, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, e := range found {
+			got = append(got, e.ID)
+		}
+		return strings.Join(got, " ")
+	}
+	for _, c := range []struct {
+		words string
+		limit int
+		want  string
+	}{
+		// Place, notes and title, case ignored: still to end soonest first, then past latest first.
+		{"HARBOUR", 50, "trip dentist review"},
+		{"robin", 50, "lunch retro"},                 // a guest and an organiser, by name or address
+		{"example.org lunch", 50, "lunch"},           // every word
+		{"standup", 50, "standup_2"},                 // once, at its next time
+		{"harbour", 2, "trip dentist"},               // at most the limit
+		{"   ", 50, ""}, {"nothing like it", 50, ""}, // none
+	} {
+		if got := ids(c.words, c.limit); got != c.want {
+			t.Errorf("SearchEvents(%q) = %q, want %q", c.words, got, c.want)
+		}
+	}
+	// A series all past is found at its last time.
+	if found, err := s.SearchEvents(ctx, "standup", day(25, 0), 50); err != nil || len(found) != 1 || found[0].ID != "standup_3" {
+		t.Errorf("a past series: %v, %v", found, err)
+	}
+}

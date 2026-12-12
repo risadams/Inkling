@@ -172,6 +172,47 @@
     return weeks
   })
   const initials = $derived(daysOf(weekOf(new Date())).map((d) => weekday.format(d).slice(0, 1)))
+
+  // Events found by words, in every account read, from what this computer keeps: those to
+  // come first, soonest first, then those past, latest first. In place of the days while
+  // there are words to look for.
+  let words = $state('')
+  let found = $state<Shown[] | null>(null)
+  let searchFailed = $state('')
+  $effect(() => {
+    const looking = words.trim()
+    const reading = names
+    if (!looking) {
+      found = null
+      searchFailed = ''
+      return
+    }
+    let current = true
+    const timer = setTimeout(() => {
+      Promise.all(reading.map((n) => Accounts.SearchEvents(n, looking).then((list) => (list ?? []).map((e): Shown => ({ ...e, account: n })))))
+        .then((lists) => {
+          if (!current) return
+          const at = Date.now()
+          const past = (e: Shown) => +span(e).end <= at
+          found = lists.flat().sort((a, b) => Number(past(a)) - Number(past(b)) || (past(a) ? +span(b).start - +span(a).start : +span(a).start - +span(b).start))
+          searchFailed = ''
+        })
+        .catch((error: unknown) => {
+          if (current) searchFailed = reason(error)
+        })
+    }, 200)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  })
+  const foundDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  // An event found, shown on its day and opened.
+  function goTo(e: Shown) {
+    words = ''
+    shownDay = midnight(span(e).start)
+    queueMicrotask(() => (opened = keyOf(e)))
+  }
 </script>
 
 <nav class="side" aria-label="Calendar accounts">
@@ -220,6 +261,12 @@
       <button class="ib" aria-label="Next {unit}" title="Next {unit}" onclick={() => (shownDay = step(view, shownDay, 1))}><Icon name="right" /></button>
     </div>
     <h2 id="calendar-heading">{viewTitle(view, shownDay)}</h2>
+    <div class="find">
+      <Icon name="search" />
+      <input type="search" aria-label="Search events" placeholder="Search events" bind:value={words} onkeydown={(e) => {
+          if (e.key === 'Escape') words = ''
+        }} />
+    </div>
     <span class="views" role="group" aria-label="View">
       {#each VIEWS as v (v.view)}
         <button aria-pressed={view === v.view} onclick={() => (view = v.view)}>{v.name}</button>
@@ -250,7 +297,28 @@
   {#if loading && !loaded}
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
-  {#if hourly}
+  {#if words.trim()}
+    <section class="found" aria-label="Events found" aria-busy={found === null}>
+      {#if searchFailed}
+        <p class="problem" role="alert">Couldn't search the events: {searchFailed}</p>
+      {:else if found && found.length === 0}
+        <p class="none meta">No event kept here has “{words.trim()}”. The events kept on this computer are those around today.</p>
+      {:else if found}
+        <ul>
+          {#each found as e (keyOf(e))}
+            <li class:past={+span(e).end <= +now}>
+              <button onclick={() => goTo(e)}>
+                <span class="bar" style:background={colourOf(e)}></span>
+                <span class="when mono">{foundDay.format(span(e).start)}<br />{hours(e, midnight(span(e).start))}</span>
+                <span class="what">{e.summary || '(No title)'}{#if e.location}<span class="place">{` · ${e.location}`}</span>{/if}</span>
+                {#if names.length > 1}<span class="meta acct">{emailOf(e.account)}</span>{/if}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {:else if hourly}
     <div class="week" class:stale={loading} role="group" aria-label={view === 'day' ? 'Day' : 'Week'} style:--columns={days.length} style:--clocks={secondZone ? 2 : 1}>
       <div class="heads">
         {#if secondZone}
@@ -372,7 +440,7 @@
     {/each}
   </ol>
   {/if}
-  {#if openedEvent && view !== 'agenda'}
+  {#if openedEvent && !words.trim()}
     {@const said = answer(openedEvent.response)}
     <aside class="opened" aria-label="Event">
       <header>
@@ -554,8 +622,77 @@
   .tentative .what {
     font-style: italic;
   }
-  .views {
+  .find {
     margin-left: auto;
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: var(--ink-mute);
+  }
+  .find > :global(.icon) {
+    position: absolute;
+    left: 10px;
+  }
+  .find input {
+    width: 220px;
+    padding-left: 32px;
+  }
+  .found {
+    flex: 1;
+    overflow: auto;
+    padding: 8px 16px 24px;
+  }
+  .found ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .found button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 8px;
+    border: 0;
+    border-bottom: 1px solid var(--edge);
+    border-radius: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+  }
+  .found button:hover {
+    background: var(--paper-warm);
+  }
+  .found .past {
+    opacity: 0.65;
+  }
+  .found .bar {
+    flex: none;
+    align-self: stretch;
+    width: 4px;
+    border-radius: 2px;
+  }
+  .found .when {
+    flex: none;
+    width: 140px;
+    font-size: 12px;
+    color: var(--ink-mute);
+  }
+  .found .what {
+    flex: 1;
+    min-width: 0;
+  }
+  .found .place {
+    color: var(--ink-mute);
+  }
+  .found .acct {
+    flex: none;
+    font-size: 12px;
+  }
+  .views {
+    margin-left: 8px;
     display: inline-flex;
     gap: 2px;
   }

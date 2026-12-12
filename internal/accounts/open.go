@@ -158,7 +158,7 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 				}
 			}
 			m.Warnings = senders.Check(h.From, h.Auth, writesTo)
-			m.Unsubscribe = unsubscribing(h.Unsubscribe)
+			m.Unsubscribe = unsubscribing(h.Unsubscribe, h.Auth)
 		}
 		if b := bodies[i]; b != nil {
 			b, images := s.inlineImages(ctx, y, db, b)

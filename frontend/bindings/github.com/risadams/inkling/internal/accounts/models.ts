@@ -278,12 +278,17 @@ export interface Status {
 
 /**
  * Unsubscribing is how a message's sender can be asked to stop their mail, as the page offers
- * it: by an email to an address, written in To, or at a page on a host, opened in the browser.
- * An email comes first: it goes through Gmail, and the browser tells the sender's page nothing.
+ * it: in one click, a request Inkling makes to the sender's page (RFC 8058, ADR 0011); by an
+ * email to an address, written in To; or at a page on a host, opened in the browser.
+ * 
+ * One click comes first, when the sender offers it, its page is over HTTPS, and Gmail
+ * confirmed the message came from them: it tells the sender nothing but that, as Gmail's own
+ * button does. Then an email, which goes through Gmail, and the browser tells the sender's
+ * page nothing.
  */
 export interface Unsubscribing {
     /**
-     * "mail" or "web"
+     * "oneclick", "mail" or "web"
      */
     "by": string;
 

@@ -44,6 +44,7 @@ First the maintainer, then a small circle, then open source under Apache-2.0. Un
 | Network | One door: only Go makes requests, and only to a short list of hosts | [0008](adr/0008-one-door-to-the-network.md) |
 | Calendar | Google Calendar through its API, polled, kept whole on disk | [0009](adr/0009-calendars-through-the-google-api.md) |
 | Platforms | Windows and macOS first; Linux at the public release | [0010](adr/0010-platforms.md) |
+| Unsubscribe | One click (RFC 8058) through the door, for senders Gmail vouches for: one fixed POST, nothing else | [0011](adr/0011-one-click-unsubscribe.md) |
 | Frontend | Svelte 5, TypeScript and Vite, as in Git Revenge; ProseMirror for the composer, to be confirmed in a spike | none yet |
 
 ### Backend

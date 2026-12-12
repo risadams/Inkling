@@ -52,6 +52,7 @@ type world struct {
 	mu     sync.Mutex
 	dialed []string       // every address a connection was opened to
 	asked  []http.Request // every request that arrived
+	posted []string       // what each POST sent
 }
 
 func newWorld(t *testing.T) *world {
@@ -127,8 +128,15 @@ func certificate(t *testing.T, authority *x509.Certificate, authorityKey *ecdsa.
 // with as many bytes as it is asked for, /slow never finishes, and anything else is answered
 // with a word and a cookie to keep.
 func (w *world) answer(rw http.ResponseWriter, req *http.Request) {
+	var sent []byte
+	if req.Method == http.MethodPost {
+		sent, _ = io.ReadAll(req.Body)
+	}
 	w.mu.Lock()
 	w.asked = append(w.asked, *req.Clone(context.Background()))
+	if req.Method == http.MethodPost {
+		w.posted = append(w.posted, string(sent))
+	}
 	w.mu.Unlock()
 
 	switch req.URL.Path {
@@ -143,6 +151,8 @@ func (w *world) answer(rw http.ResponseWriter, req *http.Request) {
 		case <-req.Context().Done():
 		case <-time.After(10 * time.Second):
 		}
+	case "/refuse":
+		http.Error(rw, "no", http.StatusBadRequest)
 	case "/big":
 		size, _ := strconv.Atoi(req.URL.Query().Get("bytes"))
 		if req.URL.Query().Get("says") != "" {

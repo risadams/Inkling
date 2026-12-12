@@ -3,8 +3,9 @@
 // Every request Inkling makes goes out through a Door, and a Door lets a request out only to
 // a host on its list: Google's, for signing in and for mail and calendars, and GitHub's, for
 // the update check. The list is in this file, so adding a host is a change anyone can
-// review. The pictures in a message are the one thing fetched from anywhere else, and only
-// once the user has allowed them, under rules of their own (ADR 0007).
+// review. Two things go anywhere else, each under rules of its own: the pictures in a message,
+// once the user has allowed them (ADR 0007), and the one request that unsubscribes from a
+// mailing list in one click, when the user asks (ADR 0011, OneClick).
 //
 // Nothing else in Inkling opens a connection. A test in internal/houserules reads the source
 // and fails if another package tries to. A release build also shuts the client that every Go
@@ -139,9 +140,10 @@ func (d *Door) Images(allowed func(host string) bool) *http.Client {
 
 // gate is what every request through a Door passes, each redirect included.
 type gate struct {
-	door    *Door
-	images  bool                   // whether this is the way out for pictures
-	allowed func(host string) bool // for pictures: the hosts the user has allowed
+	door     *Door
+	images   bool                   // whether this is the way out for pictures
+	allowed  func(host string) bool // for pictures: the hosts the user has allowed
+	oneClick bool                   // whether this is the way out for unsubscribing (OneClick)
 }
 
 func (g gate) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -152,6 +154,9 @@ func (g gate) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, refused
 	}
 	out := req.Clone(req.Context())
+	if g.oneClick {
+		return g.door.unsubscribe(out)
+	}
 	if !g.images {
 		if out.Header.Get("User-Agent") == "" {
 			out.Header.Set("User-Agent", g.door.agent)
@@ -206,6 +211,9 @@ func (g gate) check(req *http.Request) error {
 		return refuse("the request is addressed to one host and asks for another, " + req.Host)
 	case host == "":
 		return refuse("the address names no host")
+	}
+	if g.oneClick {
+		return checkOneClick(req, refuse)
 	}
 	if !g.images {
 		if !slices.ContainsFunc(destinations, func(d destination) bool { return d.host == host }) {

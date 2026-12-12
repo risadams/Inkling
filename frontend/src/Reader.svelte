@@ -64,7 +64,8 @@
     unsubscribeFailed = ''
     try {
       const by = await Accounts.Unsubscribe(account, threadID, m.id)
-      unsubscribed[m.id] = by === 'web' ? `The page at ${m.unsubscribe?.to} is open in your browser.` : `Asked ${m.unsubscribe?.to} to stop sending.`
+      unsubscribed[m.id] =
+        by === 'web' ? `The page at ${m.unsubscribe?.to} is open in your browser.` : by === 'oneclick' ? `Unsubscribed: ${m.unsubscribe?.to} took the request.` : `Asked ${m.unsubscribe?.to} to stop sending.`
       unsubscribing = ''
     } catch (error) {
       unsubscribeFailed = reason(error)
@@ -526,7 +527,9 @@
             {#if unsubscribing === m.id && m.unsubscribe}
               <div class="unsubscribing" role="group" aria-label="Unsubscribe">
                 <p>
-                  {#if m.unsubscribe.by === 'mail'}
+                  {#if m.unsubscribe.by === 'oneclick'}
+                    Inkling asks {m.unsubscribe.to} to stop, in one request that says nothing about you, as the sender's mail offers.
+                  {:else if m.unsubscribe.by === 'mail'}
                     Inkling sends {m.unsubscribe.to} an email from your address, asking to stop.
                   {:else}
                     The sender's page at {m.unsubscribe.to} opens in your browser, to stop their mail there.

@@ -45,6 +45,7 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		OpenFile:         openFile,
 		PickFiles:        pick,
 		PickCalendarFile: pickCalendar,
+		OneClick:         way.OneClick,
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.
 		Notify: func(email string, arrived []store.Header) {

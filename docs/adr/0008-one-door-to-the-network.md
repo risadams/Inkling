@@ -16,6 +16,7 @@ A desktop app built on a webview has two ways out to the network: the Go process
   - Google's sign-in and API hosts, for the accounts the user added.
   - GitHub's API, for the update check.
   - Image hosts the user has allowed ([ADR 0007](0007-remote-content.md)).
+  - A sender's unsubscribe page, for one request when the user asks to unsubscribe in one click ([ADR 0011](0011-one-click-unsubscribe.md)).
 - **A test fails if anything else is contacted.**
 - **The only thing Inkling listens for is the browser coming back from sign-in** ([ADR 0003](0003-bring-your-own-oauth-clients.md)). It listens on 127.0.0.1 alone, at a port the system picks, only while a sign-in waits, and takes one answer, from a request addressed to that host and port.
 - **The update check is the only request Inkling makes on its own.** It runs at start-up and when asked, carries nothing but the app's version, and can be turned off. There is no auto-update.

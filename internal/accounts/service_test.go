@@ -160,6 +160,7 @@ type rig struct {
 	saveAs   func(string) (string, error)
 	pick     func() ([]string, error)
 	pickICS  func() (string, error)
+	oneClick func(ctx context.Context, address string) error
 	openFile func(string) error
 	notify   func(email string, arrived []store.Header)
 }
@@ -196,6 +197,7 @@ func (r *rig) service(t *testing.T) *Service {
 		OpenFile:         r.openFile,
 		PickFiles:        r.pick,
 		PickCalendarFile: r.pickICS,
+		OneClick:         r.oneClick,
 		Notify:           r.notify,
 	})
 	if err := s.start(t.Context()); err != nil {

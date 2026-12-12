@@ -17,7 +17,7 @@ const most = 5000
 // repeats it: a meeting at nine stays at nine when the clocks change. An event of whole days
 // starts at midnight UTC on each of its days, as accounttest holds them.
 //
-// It knows the rules accounttest writes: weekly on some days, every week or every other;
+// It knows the rules accounttest writes, and daily ones as Inkling makes: weekly on some days, every week or every other;
 // monthly on a day of the month or on the first, second… or last weekday of it; yearly; each
 // until a date or for a number of times, and with dates left out.
 func Starts(e accounttest.Event, loc *time.Location, before time.Time) []time.Time {
@@ -55,6 +55,12 @@ func Starts(e accounttest.Event, loc *time.Location, before time.Time) []time.Ti
 	}
 
 	switch r.freq {
+	case "DAILY":
+		for k := 0; k < most*r.interval; k += r.interval {
+			if !next(day.AddDate(0, 0, k)) {
+				return out
+			}
+		}
 	case "WEEKLY":
 		if len(r.days) == 0 {
 			r.days = []weekday{{day: day.Weekday()}}

@@ -77,6 +77,19 @@ export interface Draft {
      * whether Google makes it a video call
      */
     "meeting": boolean;
+
+    /**
+     * Reminders are how many minutes before it starts to remind on screen, when OwnReminders
+     * is set, an empty list then meaning none; without, its calendar's are its.
+     */
+    "reminders": number[] | null;
+    "ownReminders": boolean;
+
+    /**
+     * Repeat is how it repeats, as an iCalendar RRULE line ("RRULE:FREQ=WEEKLY;BYDAY=MO"); ""
+     * for once. It is for an event made, or changed while it doesn't repeat.
+     */
+    "repeat": string;
 }
 
 /**

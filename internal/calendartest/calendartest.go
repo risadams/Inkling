@@ -34,15 +34,16 @@ const base = "/calendar/v3"
 type Calendar struct {
 	account *accounttest.Account
 
-	mu       sync.Mutex
-	requests []string
-	refuse   []int                          // the statuses to answer the next requests with
-	unshown  map[string]bool                // calendars the user doesn't show, by ID
-	answers  map[string]given               // what the account answered invitations, by the event's ID: one time, or a whole series
-	made     map[string][]accounttest.Event // events made through the API, by calendar
-	edits    map[string]map[string]any      // what the organiser changed of events, by ID
-	deleted  map[string]bool                // events deleted, by ID: one time, or a series
-	given    int                            // answers given so far
+	mu        sync.Mutex
+	requests  []string
+	refuse    []int                          // the statuses to answer the next requests with
+	unshown   map[string]bool                // calendars the user doesn't show, by ID
+	answers   map[string]given               // what the account answered invitations, by the event's ID: one time, or a whole series
+	made      map[string][]accounttest.Event // events made through the API, by calendar
+	edits     map[string]map[string]any      // what the organiser changed of events, by ID
+	reminders map[string]any                 // how events made or changed here remind, by ID
+	deleted   map[string]bool                // events deleted, by ID: one time, or a series
+	given     int                            // answers given so far
 }
 
 // New serves account's calendars.
@@ -254,6 +255,11 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 		reminders["overrides"] = overrides
 	}
 	j["reminders"] = reminders
+	c.mu.Lock()
+	if r, ok := c.reminders[e.ID]; ok {
+		j["reminders"] = r // as it was made, or changed while it doesn't repeat
+	}
+	c.mu.Unlock()
 	var in instance
 	if e.AllDay {
 		days := int(e.End.Sub(e.Start).Hours()/24 + 0.5)
@@ -493,6 +499,7 @@ func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Respons
 // edit takes the organiser's change to an event.
 func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any, q url.Values) *http.Response {
 	change := map[string]any{}
+	var repeat []string
 	for k, v := range body {
 		switch k {
 		case "summary", "location", "description", "start", "end":
@@ -518,6 +525,20 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 			if q.Get("conferenceDataVersion") == "1" {
 				change["hangoutLink"] = "https://meet.example/edited-" + id
 			}
+		case "reminders":
+			change[k] = v
+		case "recurrence":
+			// Only an event that doesn't repeat is made to here.
+			var lines []string
+			raw, _ := json.Marshal(v)
+			_ = json.Unmarshal(raw, &lines)
+			if in.json["recurringEventId"] != nil || in.json["recurrence"] != nil {
+				return problem(http.StatusBadRequest, "badRequest", "calendartest doesn't change how a series repeats")
+			}
+			if p := repeatable(lines); p != nil {
+				return p
+			}
+			repeat = lines
 		default:
 			return problem(http.StatusBadRequest, "badRequest", "calendartest doesn't change "+k)
 		}
@@ -550,8 +571,69 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 		prior[k] = v
 	}
 	c.edits[id] = prior
+	if repeat != nil {
+		// Made to repeat: what was changed of it is now its series', every time.
+		c.repeat(calendarID, id, repeat, prior)
+		delete(c.edits, id)
+	}
 	c.mu.Unlock()
 	return c.event(calendarID, id)
+}
+
+// repeat makes an event that happened once repeat, with the changes made to it taken into the
+// event itself. c.mu is held.
+func (c *Calendar) repeat(calendarID, id string, lines []string, changed map[string]any) {
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
+	var e *accounttest.Event
+	if j := slices.IndexFunc(c.account.Calendars[i].Events, func(e accounttest.Event) bool { return e.ID == id }); j >= 0 {
+		e = &c.account.Calendars[i].Events[j]
+	} else if j := slices.IndexFunc(c.made[calendarID], func(e accounttest.Event) bool { return e.ID == id }); j >= 0 {
+		e = &c.made[calendarID][j]
+	} else {
+		return
+	}
+	e.Recurrence = lines
+	text := func(k string, to *string) {
+		if v, ok := changed[k].(string); ok {
+			*to = v
+		}
+	}
+	text("summary", &e.Summary)
+	text("location", &e.Location)
+	text("description", &e.Description)
+	loc, err := time.LoadLocation(c.account.Calendars[i].TimeZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	if v, ok := changed["start"]; ok {
+		e.Start = when(v, loc)
+	}
+	if v, ok := changed["end"]; ok {
+		e.End = when(v, loc)
+	}
+	if r, ok := changed["reminders"]; ok {
+		c.remind(id, r)
+	}
+}
+
+// remind keeps how an event made or changed here reminds, as it was sent. c.mu is held.
+func (c *Calendar) remind(id string, reminders any) {
+	if c.reminders == nil {
+		c.reminders = map[string]any{}
+	}
+	c.reminders[id] = reminders
+}
+
+// repeatable answers as Google does to a way to repeat calendartest can't follow: nil if it
+// can.
+func repeatable(lines []string) *http.Response {
+	for _, line := range lines {
+		rule, ok := strings.CutPrefix(line, "RRULE:")
+		if !ok || !slices.ContainsFunc([]string{"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}, func(f string) bool { return strings.Contains(rule, "FREQ="+f) }) {
+			return problem(http.StatusBadRequest, "invalid", "Invalid recurrence rule.")
+		}
+	}
+	return nil
 }
 
 // delete deletes an event, as Google does: the organiser's, one time or a whole series.
@@ -644,12 +726,17 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 				RequestID string `json:"requestId"`
 			} `json:"createRequest"`
 		} `json:"conferenceData"`
+		Reminders  map[string]any `json:"reminders"`
+		Recurrence []string       `json:"recurrence"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
 		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
 	}
 	self := accounttest.Address{Email: c.account.Email}
-	e := accounttest.Event{Summary: body.Summary, Location: body.Location, Description: body.Description, Status: "confirmed", Organiser: self}
+	e := accounttest.Event{Summary: body.Summary, Location: body.Location, Description: body.Description, Status: "confirmed", Organiser: self, Recurrence: body.Recurrence}
+	if problem := repeatable(body.Recurrence); problem != nil {
+		return problem
+	}
 	var err1, err2 error
 	if body.Start.Date != "" {
 		e.AllDay = true
@@ -682,6 +769,9 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 		e.Meeting = fmt.Sprintf("https://meet.example/made-%d", n)
 	}
 	c.made[calendarID] = append(c.made[calendarID], e)
+	if body.Reminders != nil {
+		c.remind(e.ID, body.Reminders)
+	}
 	c.mu.Unlock()
 	loc, _ := time.LoadLocation(cal.TimeZone)
 	return answer(c.instance(e, e.Start, loc).json)

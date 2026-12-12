@@ -308,7 +308,7 @@ export function State(): $CancellablePromise<$models.State> {
 
 /**
  * UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
- * says. Google tells the guests; the event is kept as changed at once.
+ * says; one that doesn't repeat may be made to. Google tells the guests; the event is kept as changed at once.
  */
 export function UpdateEvent(name: string, calendarID: string, eventID: string, d: calendar$0.Draft): $CancellablePromise<calendar$0.Event> {
     return $Call.ByID(2672048782, name, calendarID, eventID, d);

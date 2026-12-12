@@ -65,6 +65,11 @@ export default defineConfig({
     port: Number(process.env.WAILS_VITE_PORT) || 9245,
     strictPort: true,
   },
+  build: {
+    // Vite writes a small file into the page as a data: address. The page's policy takes fonts
+    // only from the app's own files (contentPolicy.ts), so fonts stay files, however small.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
   plugins: [svelte(), wails('./bindings'), pagePolicy(), licenceRecord()],
   test: {
     // Unit tests live beside the code. e2e/ holds the browser tests, which are Playwright's.

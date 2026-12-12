@@ -239,7 +239,7 @@
                 </button>
               </li>
             {/each}
-            {#if sameDay(day, now)}<li class="now-line" style:top="{nowAt * 100}%" aria-hidden="true"></li>{/if}
+            {#if sameDay(day, now)}<li class="now-line" style:top="{nowAt * 100}%" aria-hidden="true"><span class="here">you are here</span></li>{/if}
           </ol>
         {/each}
       </div>
@@ -628,6 +628,18 @@
     height: 2px;
     background: var(--rose);
     z-index: 1;
+  }
+  .here {
+    position: absolute;
+    right: 8px;
+    bottom: 4px;
+    font-family: var(--hand);
+    font-size: 20px;
+    line-height: 1.1;
+    color: var(--teal);
+    transform: rotate(-2deg);
+    white-space: nowrap;
+    pointer-events: none;
   }
   .now-line::before {
     content: '';

@@ -1,7 +1,7 @@
 /* Inkling's look, from the brand canvas: paper and ink, with rose for the main action and teal
-   and plum for the first two accounts. The canvas sets type in Fraunces, Caveat and JetBrains
-   Mono. None is bundled yet, and nothing is fetched (ADR 0008), so each falls back to the
-   system's own until they ship inside the app. */
+   and plum for the first two accounts. The type is the canvas's, carried inside the app (see
+   main.ts): Fraunces for text, JetBrains Mono for figures and small capitals, and Caveat for the
+   odd note in hand. */
 :root {
   color-scheme: light dark;
   --paper: #faf6ef;
@@ -17,9 +17,11 @@
   --plum: #6b3a6e;
   --ochre: #c48a1e;
   --rule: rgba(26, 22, 20, 0.1);
-  --serif: 'Fraunces', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --serif: 'Fraunces Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --hand: 'Caveat Variable', 'Segoe Script', cursive;
   font-family: var(--serif);
+  font-optical-sizing: auto;
   font-size: 14px;
   line-height: 1.4;
   background: var(--paper);
@@ -45,6 +47,15 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Headings in Fraunces' softer, wonkier cut, as on the canvas. */
+h1,
+h2,
+h3 {
+  font-variation-settings:
+    'SOFT' 50,
+    'WONK' 1;
 }
 
 body {

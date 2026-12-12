@@ -45,7 +45,7 @@ type Calendar struct {
 	deleted   map[string]bool                // events deleted, by ID: one time, or a series
 	given     int                            // answers given so far
 	busy      map[string][]Busy              // when people other than the account are busy, by address
-	kinds     map[string]madeKind            // events made as time out of office or for focus, by ID
+	kinds     map[string]madeKind            // events made as time out of office, for focus or a working location, by ID
 }
 
 // madeKind is the sort of time an event was made as, besides an event, and whether it declines
@@ -53,6 +53,7 @@ type Calendar struct {
 type madeKind struct {
 	kind, message string
 	decline       bool
+	working       map[string]any // a working location's properties, as made
 }
 
 // Busy is a time someone is busy, for freebusy.query.
@@ -348,7 +349,10 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 	c.mu.Lock()
 	k, isKind := c.kinds[e.ID]
 	c.mu.Unlock()
-	if isKind {
+	if isKind && k.kind == "workingLocation" {
+		j["eventType"], j["workingLocationProperties"] = k.kind, k.working
+		j["visibility"], j["transparency"] = "public", "transparent"
+	} else if isKind {
 		j["eventType"] = k.kind
 		mode := "declineNone"
 		if k.decline {
@@ -636,7 +640,7 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 			if q.Get("conferenceDataVersion") == "1" {
 				change["hangoutLink"] = "https://meet.example/edited-" + id
 			}
-		case "reminders", "outOfOfficeProperties", "focusTimeProperties":
+		case "reminders", "outOfOfficeProperties", "focusTimeProperties", "workingLocationProperties":
 			if k != "reminders" && in.json["eventType"] != strings.TrimSuffix(k, "Properties") {
 				return problem(http.StatusBadRequest, "invalid", k+" is only for an event of that type")
 			}
@@ -657,6 +661,12 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 				return p
 			}
 			repeat = lines
+		case "visibility", "transparency":
+			// A working location stays as Google asks: seen by all, leaving the time free.
+			want := map[string]string{"visibility": "public", "transparency": "transparent"}[k]
+			if in.json["eventType"] == "workingLocation" && v != want {
+				return problem(http.StatusBadRequest, "invalid", "a working location is "+want)
+			}
 		default:
 			return problem(http.StatusBadRequest, "badRequest", "calendartest doesn't change "+k)
 		}
@@ -901,6 +911,9 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 		EventType   string         `json:"eventType"`
 		OutOfOffice *declining     `json:"outOfOfficeProperties"`
 		FocusTime   *declining     `json:"focusTimeProperties"`
+		Working     map[string]any `json:"workingLocationProperties"`
+		Visibility  string         `json:"visibility"`
+		Transparent string         `json:"transparency"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
 		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
@@ -915,12 +928,22 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 		if !cal.Primary || body.Start.Date != "" || len(body.Attendees) > 0 {
 			return problem(http.StatusBadRequest, "invalid", "an event of type "+kind+" is only for a time on the primary calendar, with no attendees")
 		}
+	case "workingLocation":
+		// Only on the primary calendar, with nobody invited; seen by all and leaving the time
+		// free; of whole days, one day only; and saying where.
+		oneDay := body.Start.Date == "" || body.End.Date == nextDay(body.Start.Date)
+		if !cal.Primary || len(body.Attendees) > 0 || !oneDay || body.Visibility != "public" || body.Transparent != "transparent" {
+			return problem(http.StatusBadRequest, "invalid", "a working location is only on the primary calendar, public and transparent, with no attendees, for a time or one day")
+		}
+		if t, _ := body.Working["type"].(string); t != "homeOffice" && t != "officeLocation" && t != "customLocation" || body.Working[t] == nil {
+			return problem(http.StatusBadRequest, "invalid", "workingLocationProperties needs a type, and its details")
+		}
 	default:
 		return problem(http.StatusBadRequest, "invalid", "no such event type: "+kind)
 	}
 	self := accounttest.Address{Email: c.account.Email}
 	e := accounttest.Event{Summary: body.Summary, Location: body.Location, Description: body.Description, Status: "confirmed", Organiser: self, Recurrence: body.Recurrence}
-	made := madeKind{kind: kind}
+	made := madeKind{kind: kind, working: body.Working}
 	p := body.OutOfOffice
 	if kind == "focusTime" {
 		p = body.FocusTime
@@ -975,4 +998,13 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 	c.mu.Unlock()
 	// The event itself, a series as a series.
 	return c.event(calendarID, e.ID)
+}
+
+// nextDay is the day after a day written as an all-day event's is, or "" if it isn't one.
+func nextDay(day string) string {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return ""
+	}
+	return d.AddDate(0, 0, 1).Format(time.DateOnly)
 }

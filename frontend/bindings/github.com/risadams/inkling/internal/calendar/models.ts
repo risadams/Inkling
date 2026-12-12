@@ -114,10 +114,11 @@ export interface Draft {
     "repeat": string;
 
     /**
-     * Kind makes it time out of office or for focus (OutOfOffice, FocusTime) rather than an
-     * event: only on the account's own calendar, for a time, and with nobody invited. Google
-     * lets only some accounts make them, as their organisation allows. A kind is set when the
-     * time is made, and kept as it is changed.
+     * Kind makes it time out of office, for focus or a working location (OutOfOffice,
+     * FocusTime, WorkingLocation) rather than an event: only on the account's own calendar,
+     * and with nobody invited. Time out of office or for focus is for a time; a working
+     * location may be for one whole day. Google lets only some accounts make them, as their
+     * organisation allows. A kind is set when the time is made, and kept as it is changed.
      */
     "kind": string;
 
@@ -127,6 +128,13 @@ export interface Draft {
      */
     "autoDecline": boolean;
     "declineMessage": string;
+
+    /**
+     * WorkingAt is where a working location says the account works (AtHome, AtOffice,
+     * AtPlace); Place names the office or the place, and may be left out for an office.
+     */
+    "workingAt": string;
+    "place": string;
 }
 
 /**
@@ -201,13 +209,20 @@ export interface Event {
     "uid": string;
 
     /**
-     * Kind is what sort of time it is, when it is no ordinary event: OutOfOffice or
-     * FocusTime; "" for an event. Such a time may decline the invitations for it, with a
-     * message.
+     * Kind is what sort of time it is, when it is no ordinary event: OutOfOffice, FocusTime
+     * or WorkingLocation; "" for an event. Time out of office or for focus may decline the
+     * invitations for it, with a message.
      */
     "kind": string;
     "autoDecline": boolean;
     "declineMessage": string;
+
+    /**
+     * WorkingAt is, for a working location, where: AtHome, AtOffice or AtPlace; Place names
+     * the office or the place, if it is named.
+     */
+    "workingAt": string;
+    "place": string;
 }
 
 /**

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"log"
 	"os"
@@ -23,6 +24,7 @@ import (
 	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/links"
 	"github.com/risadams/inkling/internal/mailto"
+	"github.com/risadams/inkling/internal/printing"
 	"github.com/risadams/inkling/internal/shell"
 	"github.com/risadams/inkling/internal/windows"
 )
@@ -124,6 +126,11 @@ func main() {
 			application.NewService(clicked),
 			application.NewService(composeWindows),
 			application.NewService(defaultmail.New()),
+			application.NewService(printing.New(
+				func(ctx context.Context, account, threadID, messageID string) (string, error) {
+					return accounts.Printable(ctx, accountService, account, threadID, messageID)
+				},
+				openPrint(func() *application.App { return app }, accountService))),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

@@ -116,25 +116,9 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 	if db == nil {
 		return nil, fmt.Errorf("the account %q isn't open yet", name)
 	}
-	headers, bodies, err := db.Conversation(ctx, threadID)
+	headers, bodies, err := s.whole(ctx, y, db, threadID, messageID)
 	if err != nil {
 		return nil, err
-	}
-	if len(headers) == 0 {
-		return nil, fmt.Errorf("there is no conversation %q", threadID)
-	}
-	// A body missing, or kept before its attachments were: the whole conversation again.
-	if slices.ContainsFunc(bodies, func(b *store.Body) bool { return b == nil || !b.PartsKnown }) {
-		if headers, bodies, err = s.fetchConversation(ctx, y, db, threadID); err != nil {
-			return nil, err
-		}
-	}
-	if messageID != "" {
-		i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
-		if i < 0 {
-			return nil, fmt.Errorf("there is no message %q in that conversation", messageID)
-		}
-		headers, bodies = headers[i:i+1], bodies[i:i+1]
 	}
 
 	messages := make([]Message, 0, len(headers))
@@ -183,6 +167,31 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 		return nil, err
 	}
 	return messages, nil
+}
+
+// whole reads a conversation with every body, fetching it again from Gmail if a body is
+// missing or was kept before its attachments were; or the one message of it messageID names.
+func (s *Service) whole(ctx context.Context, y *syncing, db *store.Store, threadID, messageID string) ([]store.Header, []*store.Body, error) {
+	headers, bodies, err := db.Conversation(ctx, threadID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(headers) == 0 {
+		return nil, nil, fmt.Errorf("there is no conversation %q", threadID)
+	}
+	if slices.ContainsFunc(bodies, func(b *store.Body) bool { return b == nil || !b.PartsKnown }) {
+		if headers, bodies, err = s.fetchConversation(ctx, y, db, threadID); err != nil {
+			return nil, nil, err
+		}
+	}
+	if messageID != "" {
+		i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
+		if i < 0 {
+			return nil, nil, fmt.Errorf("there is no message %q in that conversation", messageID)
+		}
+		headers, bodies = headers[i:i+1], bodies[i:i+1]
+	}
+	return headers, bodies, nil
 }
 
 // CloseView forgets the frames of the conversation a view shows, once the view is closed: a

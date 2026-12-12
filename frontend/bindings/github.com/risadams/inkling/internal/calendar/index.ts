@@ -3,6 +3,7 @@
 
 export type {
     Calendar,
+    Draft,
     Event,
     Guest,
     Person

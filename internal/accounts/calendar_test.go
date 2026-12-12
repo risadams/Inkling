@@ -416,3 +416,63 @@ func TestAnsweringEveryTime(t *testing.T) {
 		}
 	})
 }
+
+func TestMakingAnEventFromTheCalendar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		agenda, _ := s.Agenda(t.Context(), a.Name, accounttest.Now.Format(time.RFC3339), accounttest.Now.AddDate(0, 0, 7).Format(time.RFC3339))
+		var mine, theirs string
+		for _, c := range agenda.Calendars {
+			if c.Primary {
+				mine = c.ID
+			}
+			if c.Access == "reader" {
+				theirs = c.ID
+			}
+		}
+
+		start := accounttest.Now.Add(48 * time.Hour).Truncate(time.Hour)
+		d := calendar.Draft{Summary: "Dentist", Start: start.Format(time.RFC3339), End: start.Add(time.Hour).Format(time.RFC3339), TimeZone: "UTC"}
+		made, err := s.CreateEvent(t.Context(), a.Name, mine, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Kept at once, before the calendars are read again; and still there after.
+		shows := func() bool {
+			agenda, _ := s.Agenda(t.Context(), a.Name, accounttest.Now.Format(time.RFC3339), accounttest.Now.AddDate(0, 0, 7).Format(time.RFC3339))
+			return slices.ContainsFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == made.ID && e.Summary == "Dentist" })
+		}
+		if !shows() {
+			t.Error("the event made isn't shown at once")
+		}
+		synctest.Wait()
+		if !shows() {
+			t.Error("the event made isn't shown after reading the calendars again")
+		}
+
+		asked := len(r.google.calendar.Requests())
+		for _, bad := range []struct{ cal string }{{theirs}, {"elsewhere"}} {
+			if _, err := s.CreateEvent(t.Context(), a.Name, bad.cal, d); err == nil {
+				t.Errorf("made in %q", bad.cal)
+			}
+		}
+		d.End = start.Add(-time.Hour).Format(time.RFC3339)
+		if _, err := s.CreateEvent(t.Context(), a.Name, mine, d); err == nil {
+			t.Error("made an event that ends before it starts")
+		}
+		if n := len(r.google.calendar.Requests()); n != asked {
+			t.Errorf("%d requests for events that can't be made", n-asked)
+		}
+	})
+}

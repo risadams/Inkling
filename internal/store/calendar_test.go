@@ -104,6 +104,25 @@ func TestKeepingTheCalendars(t *testing.T) {
 		}
 	}
 
+	// One event put: kept, and found by its time; again, changed; in a calendar not kept, not.
+	put := calendar.Event{ID: "new", CalendarID: "team", Summary: "New", Start: at(day(7, 9)), End: at(day(7, 10))}
+	if err := s.PutEvent(ctx, put); err != nil {
+		t.Fatal(err)
+	}
+	put.Summary = "Renamed"
+	if err := s.PutEvent(ctx, put); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := s.CalendarsBetween(ctx, day(7, 0), day(8, 0), here); len(got.Events) != 1 || got.Events[0].Summary != "Renamed" {
+		t.Errorf("put: %+v", got.Events)
+	}
+	if err := s.PutEvent(ctx, calendar.Event{ID: "x", CalendarID: "elsewhere", Start: at(day(7, 9)), End: at(day(7, 10))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Event(ctx, "elsewhere", "x"); ok {
+		t.Error("an event of a calendar that isn't kept was kept")
+	}
+
 	// Kept again, it is all replaced: a calendar gone, and its events with it.
 	k.Calendars, k.Events = cals[:1], k.Events[:1]
 	if err := s.KeepCalendars(ctx, k); err != nil {

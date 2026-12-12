@@ -1049,3 +1049,84 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('makes an event', async ({ page, open, errors, outside }) => {
+  const now = new Date()
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
+  const thursday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 3)
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const me = { name: '', email: 'user@example.com', self: true }
+  const events: object[] = []
+  let refuse = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: '', problem: '',
+      calendars: [
+        { id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' },
+        { id: 'family@group.calendar.example', name: 'Family', colour: '#9a9cff', primary: false, access: 'writer', shown: true, timeZone: 'Europe/London' },
+        { id: 'holidays@group.v.calendar.example', name: 'Holidays', colour: '#c2c2c2', primary: false, access: 'reader', shown: true, timeZone: 'Europe/London' },
+      ],
+      events,
+    }),
+    'accounts.CreateEvent': (_name: unknown, calendarId: unknown, d: unknown) => {
+      if (refuse) throw new Error('Google is busy')
+      const draft = d as { summary: string; start: string; end: string; allDay: boolean; location: string }
+      const made = { id: 'new1', calendarId, summary: draft.summary, start: draft.start, end: draft.end, allDay: draft.allDay, location: draft.location, notes: '', status: 'confirmed', repeats: false, series: '', meeting: 'https://meet.example/new', organiser: me, guests: [], response: '' }
+      events.push(made)
+      return made
+    },
+  })
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('button', { name: 'New event' }).click()
+  const form = page.getByRole('form', { name: 'New event' })
+  // Only the calendars the user may write to, the main one chosen.
+  await expect(form.getByRole('combobox', { name: 'Calendar' }).locator('option')).toHaveText(['Work', 'Family'])
+  await expect(form.getByRole('combobox', { name: 'Calendar' })).toHaveValue('user@example.com')
+
+  await form.getByLabel('Title').fill('Dentist')
+  await form.getByRole('combobox', { name: 'Calendar' }).selectOption('Family')
+  await form.getByLabel('Day', { exact: true }).fill(ymd(thursday))
+  await form.getByLabel('Starts').fill('14:00')
+  await form.getByLabel('Ends').fill('13:00')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form.getByRole('alert')).toHaveText('It ends before it starts.')
+
+  await form.getByLabel('Ends').fill('15:30')
+  await form.getByLabel('Where').fill('High Street')
+  await form.getByLabel('Guests').fill('sam@example.com, kim@example.com')
+  await expect(form).toContainText('Google will email the invitations.')
+  await form.getByRole('checkbox', { name: 'Add a Google Meet call' }).check()
+  refuse = true
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form.getByRole('alert')).toContainText('Google is busy')
+  refuse = false
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+
+  const call = backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)!
+  const draft = call[3] as { start: string; end: string; timeZone: string; guests: string[]; meeting: boolean; summary: string; allDay: boolean }
+  expect(call.slice(0, 3)).toEqual(['accounts.CreateEvent', 'a0123456789', 'family@group.calendar.example'])
+  expect(new Date(draft.start).getTime()).toBe(new Date(thursday.getFullYear(), thursday.getMonth(), thursday.getDate(), 14).getTime())
+  expect(new Date(draft.end).getTime() - new Date(draft.start).getTime()).toBe(90 * 60_000)
+  expect(draft).toMatchObject({ summary: 'Dentist', allDay: false, guests: ['sam@example.com', 'kim@example.com'], meeting: true, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+
+  // Shown in its week, and opened.
+  const opened = page.getByRole('complementary', { name: 'Event' })
+  await expect(opened.getByRole('heading', { name: 'Dentist' })).toBeVisible()
+  await expect(opened).toContainText('High Street')
+
+  // A day off: whole days, to the day after the last.
+  await page.getByRole('button', { name: 'New event' }).click()
+  await form.getByLabel('Title').fill('Away')
+  await form.getByRole('checkbox', { name: 'All day' }).check()
+  await form.getByLabel('From', { exact: true }).fill(ymd(thursday))
+  await form.getByLabel('Until').fill(ymd(new Date(thursday.getFullYear(), thursday.getMonth(), thursday.getDate() + 1)))
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  const away = backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)![3] as { start: string; end: string; allDay: boolean }
+  expect(away).toMatchObject({ allDay: true, start: ymd(thursday), end: ymd(new Date(thursday.getFullYear(), thursday.getMonth(), thursday.getDate() + 2)) })
+  expect(errors.filter((e) => !e.includes('Google is busy'))).toEqual([])
+  expect(outside).toEqual([])
+})

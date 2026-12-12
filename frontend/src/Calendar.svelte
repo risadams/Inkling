@@ -5,6 +5,8 @@
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import { addDays, answer, daysOf, hours, isoRange, midnight, on, place, sameDay, weekOf, weekText } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
+  import NewEvent from './NewEvent.svelte'
+  import { span } from './lib/calendar'
   import { reason, when } from './lib/accounts'
 
   let { account }: { account: string } = $props()
@@ -18,6 +20,10 @@
 
   // The week shown, read when it changes, and again every half a minute for what the
   // account has read since: from this computer, which costs nothing.
+  // A new event being written, and the calendars it can go in.
+  let creating = $state(false)
+  const writable = $derived((agenda?.calendars ?? []).filter((c) => c.access === 'owner' || c.access === 'writer'))
+
   // Bumped to read the week again at once, as after answering an invitation.
   let reread = $state(0)
   $effect(() => {
@@ -99,6 +105,7 @@
       <button class="quiet" onclick={() => (monday = addDays(monday, -7))}>Previous week</button>
       <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
       <button class="quiet" onclick={() => (monday = addDays(monday, 7))}>Next week</button>
+      {#if writable.length > 0}<button class="quiet" aria-expanded={creating} onclick={() => (creating = !creating)}>New event</button>{/if}
       <span class="views">
         <button class="quiet" aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
         <button class="quiet" aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
@@ -111,6 +118,14 @@
     <p class="problem" role="alert">Couldn't read the calendar again: {agenda.problem}. Shown as read {when(agenda.read)}.</p>
   {:else if agenda?.read}
     <p class="meta read">Read from Google: {when(agenda.read)}</p>
+  {/if}
+  {#if creating}
+    <NewEvent {account} calendars={writable} day={sameDay(monday, weekOf(new Date())) ? new Date() : monday} close={() => (creating = false)} made={(e) => {
+        creating = false
+        monday = weekOf(span(e).start)
+        reread++
+        queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
+      }} />
   {/if}
   {#if shown.length > 0}
     <ul class="legend" aria-label="Calendars">

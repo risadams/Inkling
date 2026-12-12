@@ -12,6 +12,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as calendar$0 from "../calendar/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as compose$0 from "../compose/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -48,6 +51,14 @@ export function Agenda(name: string, $from: string, to: string): $CancellablePro
  */
 export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
     return $Call.ByID(3599331387, name);
+}
+
+/**
+ * CreateEvent makes an event in one of the account's calendars, one the user may write to.
+ * Google invites the guests; the event is kept at once, and the calendars read again.
+ */
+export function CreateEvent(name: string, calendarID: string, d: calendar$0.Draft): $CancellablePromise<calendar$0.Event> {
+    return $Call.ByID(2782801329, name, calendarID, d);
 }
 
 /**

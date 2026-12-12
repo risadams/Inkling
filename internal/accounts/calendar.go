@@ -179,9 +179,10 @@ func (s *Service) Join(ctx context.Context, name, calendarID, eventID string) er
 	return s.o.Open(e.Meeting)
 }
 
-// Respond answers the invitation to an event: accepted, tentative or declined. Google tells the
-// organiser; then the kept event shows the answer at once, and the calendars are read again.
-func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, response string) error {
+// Respond answers the invitation to an event: accepted, tentative or declined; with every, to
+// every time of the repeating event it is one time of. Google tells the organiser; then the
+// kept events show the answer at once, and the calendars are read again.
+func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, response string, every bool) error {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -194,14 +195,29 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 	if p == nil {
 		return errors.New("the account isn't connected yet")
 	}
-	if err := p.Respond(ctx, calendarID, eventID, response); err != nil {
+	db := y.database()
+	answering := eventID
+	if every {
+		if db == nil {
+			return fmt.Errorf("the account %q isn't open yet", name)
+		}
+		e, ok, err := db.Event(ctx, calendarID, eventID)
+		if err != nil {
+			return err
+		}
+		if !ok || e.Series == "" {
+			return errors.New("that event doesn't repeat, as kept here, so there is no series to answer")
+		}
+		answering = e.Series
+	}
+	if err := p.Respond(ctx, calendarID, answering, response); err != nil {
 		if errors.Is(err, calendar.ErrNotInvited) {
 			return errors.New("you aren't invited to that event, so there's nothing to answer")
 		}
 		return err
 	}
-	if db := y.database(); db != nil {
-		if err := db.SetResponse(ctx, calendarID, eventID, response); err != nil {
+	if db != nil {
+		if err := db.SetResponse(ctx, calendarID, answering, response, every); err != nil {
 			return err
 		}
 	}

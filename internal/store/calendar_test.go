@@ -73,10 +73,10 @@ func TestKeepingTheCalendars(t *testing.T) {
 	if err := s.KeepCalendars(ctx, k); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetResponse(ctx, "team", "both", "declined"); err != nil {
+	if err := s.SetResponse(ctx, "team", "both", "declined", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetResponse(ctx, "team", "nothing", "declined"); err != nil {
+	if err := s.SetResponse(ctx, "team", "nothing", "declined", false); err != nil {
 		t.Errorf("an event not kept: %v", err)
 	}
 	e, _, _ := s.Event(ctx, "team", "both")
@@ -85,6 +85,23 @@ func TestKeepingTheCalendars(t *testing.T) {
 	}
 	if mine, _, _ := s.Event(ctx, "main", "both"); mine.Response != "" {
 		t.Errorf("the same ID in another calendar was answered too: %+v", mine)
+	}
+
+	// Every time of a repeating event, and nothing else.
+	weekly := func(id string, d int) calendar.Event {
+		return calendar.Event{ID: id, CalendarID: "main", Series: "w", Repeats: true, Start: at(day(d, 8)), End: at(day(d, 9)), Response: "needsAction"}
+	}
+	k.Events = append(k.Events, weekly("w_1", 5), weekly("w_2", 12), calendar.Event{ID: "w", CalendarID: "team", Series: "", Start: at(day(6, 8)), End: at(day(6, 9)), Response: "needsAction"})
+	if err := s.KeepCalendars(ctx, k); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetResponse(ctx, "main", "w", "tentative", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct{ cal, id, response string }{{"main", "w_1", "tentative"}, {"main", "w_2", "tentative"}, {"team", "w", "needsAction"}, {"main", "late", ""}} {
+		if e, _, _ := s.Event(ctx, want.cal, want.id); e.Response != want.response {
+			t.Errorf("%s %s answered %q, want %q", want.cal, want.id, e.Response, want.response)
+		}
 	}
 
 	// Kept again, it is all replaced: a calendar gone, and its events with it.

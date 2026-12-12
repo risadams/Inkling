@@ -91,6 +91,7 @@ type Event struct {
 	AllDay    bool    `json:"allDay"`
 	Status    string  `json:"status"`    // confirmed or tentative
 	Repeats   bool    `json:"repeats"`   // one time of a repeating event
+	Series    string  `json:"series"`    // the repeating event it is one time of, by its ID; "" if it doesn't repeat
 	Meeting   string  `json:"meeting"`   // the link to its video call, if it has one
 	Organiser Person  `json:"organiser"` // whose event it is
 	Guests    []Guest `json:"guests"`    // everyone invited, the account among them; none when nobody is
@@ -228,7 +229,7 @@ func (p *Provider) Events(ctx context.Context, calendarID string, from, to time.
 func (e event) read(calendarID string) Event {
 	out := Event{
 		ID: e.ID, CalendarID: calendarID, Summary: e.Summary, Location: e.Location, Notes: e.Description,
-		Status: e.Status, Repeats: e.Recurring != "", Meeting: e.HangoutLink,
+		Status: e.Status, Repeats: e.Recurring != "", Series: e.Recurring, Meeting: e.HangoutLink,
 		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
 	}
 	if e.Start.DateTime == "" {

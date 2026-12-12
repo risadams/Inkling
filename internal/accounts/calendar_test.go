@@ -290,7 +290,7 @@ func TestAnsweringFromTheCalendar(t *testing.T) {
 			t.Fatal("no unanswered invitation, or no event of the account's own")
 		}
 		reads := len(r.google.calendar.Requests())
-		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "accepted"); err != nil {
+		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "accepted", false); err != nil {
 			t.Fatal(err)
 		}
 		// Shown at once, before the calendars are read again.
@@ -313,17 +313,106 @@ func TestAnsweringFromTheCalendar(t *testing.T) {
 			t.Errorf("read again, the event shows %+v", agenda.Events[i])
 		}
 
-		if err := s.Respond(t.Context(), a.Name, alone.CalendarID, alone.ID, "accepted"); err == nil || !strings.Contains(err.Error(), "aren't invited") {
+		if err := s.Respond(t.Context(), a.Name, alone.CalendarID, alone.ID, "accepted", false); err == nil || !strings.Contains(err.Error(), "aren't invited") {
 			t.Errorf("an event nobody is invited to: %v", err)
 		}
 		// Google refusing: nothing kept changes.
 		r.google.calendar.Refuse(http.StatusInternalServerError)
-		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "declined"); err == nil {
+		if err := s.Respond(t.Context(), a.Name, invited.CalendarID, invited.ID, "declined", false); err == nil {
 			t.Error("Google refused, and the answer was taken")
 		}
 		agenda, _ = s.Agenda(t.Context(), a.Name, window[0], window[1])
 		if agenda.Events[i].Response != "accepted" {
 			t.Errorf("after Google refused: %+v", agenda.Events[i])
+		}
+	})
+}
+
+func TestAnsweringEveryTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+
+		from := accounttest.Now.AddDate(0, 0, -30)
+		window := [2]string{from.Format(time.RFC3339), from.AddDate(0, 0, 100).Format(time.RFC3339)}
+		agenda, _ := s.Agenda(t.Context(), a.Name, window[0], window[1])
+		// A repeating invitation kept more than once, and an event that doesn't repeat.
+		times := map[string][]calendar.Event{}
+		var single calendar.Event
+		for _, e := range agenda.Events {
+			if e.Series != "" && e.Response != "" {
+				times[e.Series] = append(times[e.Series], e)
+			}
+			if e.Series == "" && single.ID == "" {
+				single = e
+			}
+		}
+		var series []calendar.Event
+		for _, ts := range times {
+			if len(ts) > len(series) {
+				series = ts
+			}
+		}
+		if len(series) < 3 || single.ID == "" {
+			t.Fatalf("no invitation that repeats three times or more in the window (%d), or none that doesn't repeat", len(series))
+		}
+		answers := func() map[string]string {
+			agenda, err := s.Agenda(t.Context(), a.Name, window[0], window[1])
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := map[string]string{}
+			for _, e := range agenda.Events {
+				if e.Series == series[0].Series && e.CalendarID == series[0].CalendarID {
+					out[e.ID] = e.Response
+				}
+			}
+			return out
+		}
+		check := func(when string, want func(id string) string) {
+			t.Helper()
+			for id, got := range answers() {
+				if got != want(id) {
+					t.Errorf("%s: %s answered %q, want %q", when, id, got, want(id))
+				}
+			}
+		}
+
+		if err := s.Respond(t.Context(), a.Name, series[1].CalendarID, series[1].ID, "declined", true); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.google.calendar.Answers(); got[series[0].Series] != "declined" || len(got) != 1 {
+			t.Errorf("Google holds %v, want the series declined", got)
+		}
+		every := func(string) string { return "declined" }
+		check("at once", every)
+		synctest.Wait()
+		check("read again", every)
+
+		// Then one time, differently: that time alone.
+		if err := s.Respond(t.Context(), a.Name, series[2].CalendarID, series[2].ID, "accepted", false); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		check("one time answered", func(id string) string {
+			if id == series[2].ID {
+				return "accepted"
+			}
+			return "declined"
+		})
+
+		if err := s.Respond(t.Context(), a.Name, single.CalendarID, single.ID, "accepted", true); err == nil || !strings.Contains(err.Error(), "doesn't repeat") {
+			t.Errorf("every time of an event that doesn't repeat: %v", err)
 		}
 	})
 }

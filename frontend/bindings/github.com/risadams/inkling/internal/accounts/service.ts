@@ -168,11 +168,12 @@ export function Reply(name: string, threadID: string, messageID: string, all: bo
 }
 
 /**
- * Respond answers the invitation to an event: accepted, tentative or declined. Google tells the
- * organiser; then the kept event shows the answer at once, and the calendars are read again.
+ * Respond answers the invitation to an event: accepted, tentative or declined; with every, to
+ * every time of the repeating event it is one time of. Google tells the organiser; then the
+ * kept events show the answer at once, and the calendars are read again.
  */
-export function Respond(name: string, calendarID: string, eventID: string, response: string): $CancellablePromise<void> {
-    return $Call.ByID(1242736, name, calendarID, eventID, response);
+export function Respond(name: string, calendarID: string, eventID: string, response: string, every: boolean): $CancellablePromise<void> {
+    return $Call.ByID(1242736, name, calendarID, eventID, response, every);
 }
 
 /**

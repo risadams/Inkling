@@ -71,6 +71,11 @@ export interface Event {
     "repeats": boolean;
 
     /**
+     * the repeating event it is one time of, by its ID; "" if it doesn't repeat
+     */
+    "series": string;
+
+    /**
      * the link to its video call, if it has one
      */
     "meeting": string;

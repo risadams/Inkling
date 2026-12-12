@@ -7,6 +7,7 @@
   // Accounts and settings.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -14,7 +15,7 @@
   import Compose from './Compose.svelte'
   import Calendar from './Calendar.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import { INKS, busy, count, initial, merged, quotaShare, reason, seconds, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
+  import { INKS, busy, count, initial, merged, union, quotaShare, reason, seconds, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import Mark from './lib/Mark.svelte'
@@ -240,6 +241,40 @@
     const timer = setTimeout(() => (searched = typed), 250)
     return () => clearTimeout(timer)
   })
+
+  // What Gmail's own search found, by account and what was searched, so each is asked once.
+  // The store answers at once; Gmail is asked when the typing has stopped a little longer, and
+  // what it finds that the store didn't have is added.
+  const fromGmail = $state<Record<string, Conversation[] | string>>({})
+  let askingGmail = $state(0)
+  async function askGmail(names: string[], finding: string) {
+    const asks = names.filter((n) => fromGmail[`${n}\n${finding}`] === undefined)
+    if (asks.length === 0) return
+    askingGmail++
+    await Promise.all(
+      asks.map(async (n) => {
+        try {
+          fromGmail[`${n}\n${finding}`] = (await Accounts.SearchGmail(n, finding, 50)) ?? []
+        } catch (error) {
+          fromGmail[`${n}\n${finding}`] = reason(error)
+        }
+      }),
+    )
+    askingGmail--
+    if (selected && searched === finding) void loadInbox(selected.name)
+  }
+  $effect(() => {
+    const finding = searched
+    if (!finding || !selected) return
+    const names = shared ? accounts.map((a) => a.name) : [selected.name]
+    const timer = setTimeout(() => void askGmail(names, finding), 600)
+    return () => clearTimeout(timer)
+  })
+  const gmailFailed = $derived(
+    searched
+      ? (Object.entries(fromGmail).find(([key, v]) => key.endsWith(`\n${searched}`) && typeof v === 'string')?.[1] as string | undefined)
+      : undefined,
+  )
   function clearSearch() {
     query = ''
     searched = ''
@@ -311,7 +346,10 @@
       const limit = Math.max(100, untrack(() => inbox.length))
       const lists = await Promise.all(
         names.map(async (n) => {
-          if (finding) return [n, (await Accounts.Search(n, finding, 200)) ?? []] as const
+          if (finding) {
+            const gmail = fromGmail[`${n}\n${finding}`]
+            return [n, union((await Accounts.Search(n, finding, 200)) ?? [], Array.isArray(gmail) ? gmail : [])] as const
+          }
           const listing = await Accounts.List(n, all ? 'INBOX' : shown, '', limit)
           if (!all) next = still() ? listing.next : next
           return [n, listing.conversations ?? []] as const
@@ -689,7 +727,7 @@
             {/if}
             <div class="titles">
               <h1 id="inbox-heading">{searched ? 'Search' : shared ? 'Shared inbox' : folderName}</h1>
-              {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {shared ? `${accounts.length} accounts` : selected.email}</span>{/if}
+              {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {shared ? `${accounts.length} accounts` : selected.email}{searched && askingGmail ? ' · asking Gmail' : ''}</span>{/if}
             </div>
           </header>
           {#if picked.size > 0}
@@ -706,6 +744,9 @@
               <button class="plain" onclick={() => picked.clear()}>Clear</button>
             </div>
           {/if}
+          {#if gmailFailed}
+            <p class="done small" role="status">Gmail's search didn't answer: {gmailFailed} What is kept here is shown.</p>
+          {/if}
           {#if sentNote}
             <p class="done" role="status">Sent.</p>
           {/if}
@@ -717,7 +758,7 @@
           {:else if inboxFailed}
             <p class="problem empty" role="alert">{inboxFailed}</p>
           {:else if inbox.length === 0 && searched}
-            <p class="empty">Nothing found for “{searched}”. Older mail is searched by its subject and people only: its text isn't kept.</p>
+            <p class="empty">{askingGmail ? `Nothing here for “${searched}”. Asking Gmail…` : `Nothing found for “${searched}”, here or in Gmail.`}</p>
           {:else if inbox.length === 0}
             {@const where = shared ? 'the shared inbox' : folderName}
             <p class="empty">{(shared ? accounts.some(busy) : busy(selected)) ? `Fetching ${where}…` : `Nothing in ${where}.`}</p>

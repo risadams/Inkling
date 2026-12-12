@@ -427,6 +427,9 @@ test('searches mail, and goes back to the folder when cleared', async ({ page, o
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1), conversation(2)]),
     'accounts.Search': (_name: unknown, typed: unknown) => (typed === 'invoice' ? [conversation(9, { Subject: 'Invoice 42' })] : []),
+    // Gmail's own search finds an older one the store doesn't keep, and the newer one again.
+    'accounts.SearchGmail': (_name: unknown, typed: unknown) =>
+      typed === 'invoice' ? [conversation(9, { Subject: 'Invoice 42, as Gmail has it' }), conversation(0, { ThreadID: 'old', Subject: 'Invoice 7', Newest: new Date(2024, 0, 5).toISOString() })] : [],
   })
   const list = page.getByRole('list', { name: 'Conversations' })
   await expect(list.getByRole('listitem')).toHaveCount(2)
@@ -434,14 +437,17 @@ test('searches mail, and goes back to the folder when cleared', async ({ page, o
 
   await box.fill('invoice')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Search')
-  await expect(list.getByRole('listitem')).toHaveCount(1)
   await expect(list).toContainText('Invoice 42')
   expect(backend.calls).toContainEqual(['accounts.Search', 'a0123456789', 'invoice', 200])
   // Typed letter by letter, it is searched once the typing stops, not for each letter.
   expect(backend.calls.filter(([m]) => m === 'accounts.Search').length).toBeLessThan(3)
+  // Then Gmail adds what the store doesn't have, once; the store's own row stands.
+  await expect(list.getByRole('listitem')).toHaveText([/Invoice 42$|Invoice 42\s/, /Invoice 7/])
+  await expect(list).not.toContainText('as Gmail has it')
+  expect(backend.calls.filter(([m]) => m === 'accounts.SearchGmail')).toEqual([['accounts.SearchGmail', 'a0123456789', 'invoice', 50]])
 
   await box.fill('nothing like it')
-  await expect(page.getByText('Nothing found for “nothing like it”.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Nothing found for “nothing like it”, here or in Gmail.')).toBeVisible()
 
   await box.press('Escape')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Inbox')
@@ -1453,4 +1459,18 @@ test('does what is typed in the command palette', async ({ page, open, errors })
   await box.press('Escape')
   await expect(palette).toHaveCount(0)
   expect(errors).toEqual([])
+})
+
+test("says so when Gmail's search doesn't answer, and shows what is kept", async ({ page, open }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Search': () => [conversation(9, { Subject: 'Invoice 42' })],
+    'accounts.SearchGmail': () => {
+      throw new Error('Google is busy.')
+    },
+  })
+  await page.getByRole('searchbox', { name: 'Search mail' }).fill('invoice')
+  await expect(page.getByRole('status').filter({ hasText: "Gmail's search didn't answer" })).toContainText('Google is busy. What is kept here is shown.')
+  await expect(page.getByRole('list', { name: 'Conversations' })).toContainText('Invoice 42')
 })

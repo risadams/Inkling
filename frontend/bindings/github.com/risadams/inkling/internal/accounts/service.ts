@@ -252,6 +252,17 @@ export function Search(name: string, typed: string, limit: number): $Cancellable
 }
 
 /**
+ * SearchGmail asks Gmail's own search for what was typed, in Gmail's syntax, and gives the
+ * conversations it picks, newest first: at most limit, up to 100. Messages the store doesn't
+ * keep yet are fetched without their bodies and kept, so the conversations can be listed and
+ * opened. The page asks this after the store's own search has answered: it costs a list (5
+ * units) and the headers of what is new (20 units each).
+ */
+export function SearchGmail(name: string, typed: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
+    return $Call.ByID(1447198171, name, typed, limit);
+}
+
+/**
  * Send sends a draft from one of the account's addresses (100 units), then asks for the
  * account's changes, so the message shows in Sent and its conversation.
  */

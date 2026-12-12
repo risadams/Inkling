@@ -176,6 +176,55 @@ func (s *Service) storeOf(name string) (*store.Store, error) {
 	return y.database(), nil
 }
 
+// SearchGmail asks Gmail's own search for what was typed, in Gmail's syntax, and gives the
+// conversations it picks, newest first: at most limit, up to 100. Messages the store doesn't
+// keep yet are fetched without their bodies and kept, so the conversations can be listed and
+// opened. The page asks this after the store's own search has answered: it costs a list (5
+// units) and the headers of what is new (20 units each).
+func (s *Service) SearchGmail(ctx context.Context, name, typed string, limit int) ([]store.Conversation, error) {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return []store.Conversation{}, nil
+	}
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return []store.Conversation{}, err
+	}
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return nil, err
+	}
+	user := quota.WithPriority(ctx, quota.Foreground)
+	refs, err := provider.Find(user, typed, min(max(limit, 1), 100))
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(refs))
+	threads := make([]string, 0, len(refs))
+	for _, r := range refs {
+		ids = append(ids, r.ID)
+		threads = append(threads, r.ThreadID)
+	}
+	missing, err := db.Missing(ctx, ids, false)
+	if err != nil {
+		return nil, err
+	}
+	if len(missing) > 0 {
+		headers, err := provider.Headers(user, missing)
+		if err != nil {
+			return nil, err
+		}
+		if err := db.PutHeaders(ctx, headers); err != nil {
+			return nil, err
+		}
+	}
+	found, err := db.Threads(ctx, threads)
+	if found == nil {
+		found = []store.Conversation{}
+	}
+	return found, err
+}
+
 // Search finds an account's conversations by the words typed, newest first: in subjects, in
 // who wrote and was written to, and in the text of messages whose bodies are kept (the last
 // month, by default). At most limit, up to 200. Words are matched as they begin, so "inv"

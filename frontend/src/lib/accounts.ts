@@ -122,6 +122,21 @@ export function merged(lists: readonly (readonly [account: string, conversations
   return all.map(({ c }) => c)
 }
 
+/**
+ * One account's conversations from two searches, the store's and Gmail's, each once, newest
+ * first. Where both have one, the store's row stands: it is the newer reading.
+ */
+export function union(here: readonly Conversation[], gmail: readonly Conversation[]): Conversation[] {
+  const kept = new Set(here.map((c) => c.ThreadID))
+  const more: Conversation[] = []
+  for (const c of gmail) {
+    if (kept.has(c.ThreadID)) continue
+    kept.add(c.ThreadID)
+    more.push(c)
+  }
+  return [...here, ...more].sort((a, b) => Date.parse(b.Newest) - Date.parse(a.Newest))
+}
+
 /** What a rail's round button shows for an account: the first letter of its address. */
 export function initial(email: string): string {
   return (email.trim()[0] ?? '?').toUpperCase()

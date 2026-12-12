@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -304,6 +305,36 @@ func (s *Store) Search(ctx context.Context, typed string, limit int) ([]Conversa
 			return nil, err
 		}
 		found[i].Newest = time.UnixMilli(newest).UTC()
+	}
+	return found, nil
+}
+
+// Threads makes a row of the list for each conversation named, by Gmail's ID, in the order
+// given. One the store doesn't keep is left out, and so is one named twice after the first.
+func (s *Store) Threads(ctx context.Context, ids []string) ([]Conversation, error) {
+	var threads [][2]int64
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		var t [2]int64
+		err := s.db.QueryRowContext(ctx, `SELECT thread, newest FROM threads WHERE id = ?`, id).Scan(&t[0], &t[1])
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		threads = append(threads, t)
+	}
+	found, err := s.summarise(ctx, threads)
+	if err != nil {
+		return nil, err
+	}
+	for i := range found {
+		found[i].Newest = time.UnixMilli(threads[i][1]).UTC()
 	}
 	return found, nil
 }

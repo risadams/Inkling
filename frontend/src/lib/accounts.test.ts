@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { busy, count, fileSize, looksLikeClientID, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
+import { busy, count, fileSize, initial, looksLikeClientID, merged, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
 
 const status = (over: Partial<Status>): Status => ({
   name: 'a1',
@@ -87,5 +87,47 @@ describe('fileSize', () => {
     expect(fileSize(12_400)).toBe('12 KB')
     expect(fileSize(3_400_000)).toBe('3.4 MB')
     expect(fileSize(25_000_000)).toBe('25 MB')
+  })
+})
+
+describe('merged', () => {
+  const c = (id: string, newest: string) => ({ ThreadID: id, Newest: newest, Subject: id, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false })
+
+  it('lists every account newest first, each with its account', () => {
+    const list = merged([
+      ['a', [c('a2', '2026-12-11T10:00:00Z'), c('a1', '2026-12-09T10:00:00Z')]],
+      ['b', [c('b1', '2026-12-10T10:00:00Z')]],
+    ])
+    expect(list.map((x) => [x.account, x.ThreadID])).toEqual([
+      ['a', 'a2'],
+      ['b', 'b1'],
+      ['a', 'a1'],
+    ])
+  })
+
+  it('puts the account listed first first when two came at once', () => {
+    const at = '2026-12-11T10:00:00Z'
+    expect(merged([['b', [c('x', at)]], ['a', [c('x', at)]]]).map((x) => x.account)).toEqual(['b', 'a'])
+    expect(merged([['a', [c('x', at)]], ['b', [c('x', at)]]]).map((x) => x.account)).toEqual(['a', 'b'])
+  })
+
+  it("keeps one account's list in its own order", () => {
+    const list = merged([['a', [c('old', '2026-12-01T10:00:00Z'), c('new', '2026-12-11T10:00:00Z')]]])
+    expect(list.map((x) => [x.account, x.ThreadID])).toEqual([
+      ['a', 'old'],
+      ['a', 'new'],
+    ])
+  })
+
+  it('is empty with no accounts', () => {
+    expect(merged([])).toEqual([])
+  })
+})
+
+describe('initial', () => {
+  it('is the first letter of the address, in capitals', () => {
+    expect(initial('you@example.org')).toBe('Y')
+    expect(initial('  ada@example.com')).toBe('A')
+    expect(initial('')).toBe('?')
   })
 })

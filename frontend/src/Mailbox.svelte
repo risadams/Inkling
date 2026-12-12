@@ -1,19 +1,19 @@
 <script lang="ts">
   // The shell, as on the brand canvas: a bar along the top to switch between mail and the
-  // calendar and to search, the accounts and their folders down the side, the selected
+  // calendar and to search; down the side a rail of the accounts, with the shared inbox above
+  // them, and the chosen account's folders beside it; the selected
   // folder's conversations beside them, the one open beside those, and a line of status along
   // the bottom. The accounts' workings (sync figures, what Google allows, removing) are under
   // Accounts and settings.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-  import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import { untrack } from 'svelte'
   import Reader from './Reader.svelte'
   import Compose from './Compose.svelte'
   import Calendar from './Calendar.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import { INKS, busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
+  import { INKS, busy, count, initial, merged, quotaShare, reason, seconds, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import Mark from './lib/Mark.svelte'
@@ -29,6 +29,10 @@
 
   let chosen = $state('')
   const selected = $derived(accounts.find((a) => a.name === chosen) ?? accounts[0])
+  const inkOf = (name: string) => inks[Math.max(0, accounts.findIndex((a) => a.name === name)) % inks.length]
+
+  // Whether the shared inbox is shown: every account's inbox in one list, newest first.
+  let shared = $state(false)
 
   // Signing in waits on the browser. The call can be cancelled, which stops the wait.
   let signing = $state<CancellablePromise<Status> | null>(null)
@@ -93,8 +97,16 @@
     setTimeout(changed, 1500)
   }
 
-  // The conversation being read, by its thread ID; "" for none.
+  // The conversation being read, by its thread ID; "" for none. And the account it came to,
+  // which in the shared inbox needn't be the one chosen.
   let reading = $state('')
+  let readingIn = $state('')
+  function read(c: Listed) {
+    reading = c.ThreadID
+    readingIn = c.account
+  }
+  // The account a reply or an action goes out from: the open conversation's.
+  const here = $derived(reading && readingIn ? readingIn : (selected?.name ?? ''))
 
   // The message being written, in place of the conversation; null for none.
   let composing = $state<Draft | null>(null)
@@ -121,12 +133,12 @@
       e.preventDefault()
       return
     }
-    const at = inbox.findIndex((c) => c.ThreadID === (reading || lastRead))
+    const at = inbox.findIndex((c) => c.ThreadID === (reading || lastRead) && (!reading || c.account === readingIn))
     switch (key) {
       case 'j':
       case 'k': {
         const next = key === 'j' ? (at < 0 ? 0 : at + 1) : at - 1
-        if (next >= 0 && next < inbox.length) reading = inbox[next].ThreadID
+        if (next >= 0 && next < inbox.length) read(inbox[next])
         break
       }
       case 'c':
@@ -144,13 +156,13 @@
     e.preventDefault()
   }
   const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [] })
-  function wasSent(account: string) {
+  function wasSent() {
     composing = null
     clearTimeout(doneTimer)
     done = null
     sentNote = true
     setTimeout(() => (sentNote = false), 5000)
-    void loadInbox(account)
+    if (selected) void loadInbox(selected.name)
     changed()
   }
   let sentNote = $state(false)
@@ -159,7 +171,7 @@
   let done = $state<{ text: string; account: string; thread: string; undo: string } | null>(null)
   let doneTimer: ReturnType<typeof setTimeout> | undefined
   function acted(account: string, thread: string, action: string) {
-    void loadInbox(account)
+    if (selected) void loadInbox(selected.name)
     changed()
     // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
     // or the bin, it has left the folder shown.
@@ -185,13 +197,16 @@
     } catch (error) {
       inboxFailed = reason(error)
     }
-    void loadInbox(account)
+    if (selected) void loadInbox(selected.name)
     changed()
   }
 
-  // The folder shown, by its label's ID, and the account's folders with their counts.
+  // The folder shown, by its label's ID, and each account's folders with their counts.
   let folder = $state('INBOX')
-  let folders = $state<Folder[]>([])
+  let foldersOf = $state<Record<string, Folder[]>>({})
+  const folders = $derived((selected && foldersOf[selected.name]) ?? [])
+  const unreadOf = (name: string) => foldersOf[name]?.find((f) => f.id === 'INBOX')?.unread ?? 0
+  const unreadAll = $derived(accounts.reduce((n, a) => n + unreadOf(a.name), 0))
   const folderName = $derived(folders.find((f) => f.id === folder)?.name ?? 'Inbox')
 
   // What is typed in the search box, and what was searched for: the list shows what that
@@ -208,43 +223,54 @@
     searched = ''
   }
 
-  let inbox = $state<Conversation[]>([])
+  let inbox = $state<Listed[]>([])
   // Where the next page of the folder begins; "" when all of it is shown.
   let next = $state('')
   let more = $state(false)
   let inboxFailed = $state('')
   let inboxOf = ''
 
+  // The list for the account chosen, or for all of them in the shared inbox. `name` is the
+  // account chosen when the read began; a read for one no longer shown is dropped.
   async function loadInbox(name: string) {
     const shown = folder
     const finding = searched
-    if (finding) {
-      try {
-        const found = (await Accounts.Search(name, finding, 200)) ?? []
-        if (selected?.name === name && searched === finding) {
-          inbox = found
-          next = ''
-          inboxFailed = ''
-          inboxOf = `${name}\nsearch\n${finding}`
-        }
-      } catch (error) {
-        inboxFailed = reason(error)
-      }
-      return
-    }
+    const all = shared
+    const names = all ? accounts.map((a) => a.name) : [name]
+    const key = all ? `shared\n${finding}` : finding ? `${name}\nsearch\n${finding}` : `${name}\n${shown}`
+    const still = () => selected?.name === name && shared === all && searched === finding && (all || finding || folder === shown)
+    void loadFolders(names)
     try {
       // Read again, as many as are shown, so a page the user asked for stays. Untracked: the
       // list read in an effect mustn't make the effect depend on what it reads.
-      const [listing, all] = await Promise.all([Accounts.List(name, shown, '', Math.max(100, untrack(() => inbox.length))), Accounts.Folders(name)])
-      if (selected?.name === name && folder === shown && !searched) {
-        inbox = listing.conversations ?? []
-        next = listing.next
-        folders = all ?? []
+      const limit = Math.max(100, untrack(() => inbox.length))
+      const lists = await Promise.all(
+        names.map(async (n) => {
+          if (finding) return [n, (await Accounts.Search(n, finding, 200)) ?? []] as const
+          const listing = await Accounts.List(n, all ? 'INBOX' : shown, '', limit)
+          if (!all) next = still() ? listing.next : next
+          return [n, listing.conversations ?? []] as const
+        }),
+      )
+      if (still()) {
+        inbox = merged(lists)
+        if (all || finding) next = ''
         inboxFailed = ''
-        inboxOf = `${name}\n${shown}`
+        inboxOf = key
       }
     } catch (error) {
       inboxFailed = reason(error)
+    }
+  }
+
+  // Each account's folders, for its unread count on the rail and its folders down the side.
+  async function loadFolders(names: string[]) {
+    for (const n of new Set([...names, ...accounts.map((a) => a.name)])) {
+      try {
+        foldersOf[n] = (await Accounts.Folders(n)) ?? []
+      } catch {
+        // The list says what went wrong; a count left as it was is no harm.
+      }
     }
   }
 
@@ -255,7 +281,7 @@
       const listing = await Accounts.List(name, shown, next, 100)
       if (selected?.name === name && folder === shown) {
         const have = new Set(inbox.map((c) => c.ThreadID))
-        inbox = [...inbox, ...(listing.conversations ?? []).filter((c) => !have.has(c.ThreadID))]
+        inbox = [...inbox, ...merged([[name, (listing.conversations ?? []).filter((c) => !have.has(c.ThreadID))]])]
         next = listing.next
       }
     } catch (error) {
@@ -279,6 +305,9 @@
   }
   function pick(name: string) {
     chosen = name
+    shared = false
+    calendarOpen = false
+    settingsOpen = false
     reading = ''
     folder = 'INBOX'
     clearSearch()
@@ -286,6 +315,15 @@
 
   const FOLDER_ICONS: Record<string, IconName> = { INBOX: 'inbox', STARRED: 'star', DRAFT: 'draft', SENT: 'sent', SPAM: 'spam', TRASH: 'trash' }
   const folderIcon = (f: Folder): IconName => FOLDER_ICONS[f.id] ?? 'tag'
+
+  function showShared() {
+    shared = true
+    calendarOpen = false
+    settingsOpen = false
+    reading = ''
+    folder = 'INBOX'
+    clearSearch()
+  }
 
   function showFolder(id: string) {
     calendarOpen = false
@@ -304,19 +342,21 @@
   // every few seconds while one runs.
   $effect(() => {
     const name = selected?.name
-    const shown = searched ? `search\n${searched}` : folder
-    void selected?.stage
-    void selected?.changed
+    const key = shared ? `shared\n${searched}` : searched ? `${name}\nsearch\n${searched}` : `${name}\n${folder}`
+    for (const a of accounts) {
+      void a.stage
+      void a.changed
+    }
     if (!name) {
       inbox = []
       return
     }
-    if (inboxOf !== `${name}\n${shown}`) {
+    if (inboxOf !== key) {
       inbox = []
       next = ''
     }
     void loadInbox(name)
-    if (!selected || !busy(selected)) return
+    if (!accounts.some(busy)) return
     const timer = setInterval(() => void loadInbox(name), 5000)
     return () => clearInterval(timer)
   })
@@ -375,54 +415,94 @@
     {#if selected && calendarOpen}
       {#key selected.name}<Calendar account={selected.name} {accounts} {pick} />{/key}
     {:else}
-      <nav class="side" aria-label="Accounts">
-        <div class="side-action">
-          <button class="ink" disabled={!selected} onclick={() => ((composing = blank()), (settingsOpen = false))}><Icon name="pen" size={18} />Compose</button>
+      <nav class="sidebar" aria-label="Accounts">
+        <div class="rail">
+          {#if accounts.length > 1}
+            <button class="rail-button shared" aria-label="Shared inbox{unreadAll ? `, ${count(unreadAll)} unread` : ''}" title="Shared inbox" aria-current={shared && !settingsOpen ? 'true' : undefined} onclick={showShared}
+              ><Icon name="inbox" size={18} />{#if unreadAll}<span class="badge rose" aria-hidden="true">{count(unreadAll)}</span>{/if}</button
+            >
+            <span class="rail-rule" aria-hidden="true"></span>
+          {/if}
+          {#each accounts as account, i (account.name)}
+            {@const unread = unreadOf(account.name)}
+            <button
+              class="rail-button person"
+              aria-label="{account.email}{unread ? `, ${count(unread)} unread` : ''}"
+              title={account.email}
+              aria-current={!shared && account.name === selected?.name ? 'true' : undefined}
+              style:--ink-of={inks[i % inks.length]}
+              onclick={() => pick(account.name)}
+              >{initial(account.email)}{#if unread}<span class="badge" aria-hidden="true">{count(unread)}</span>{/if}</button
+            >
+          {/each}
+          {#if accounts.length > 0}
+            <button class="rail-button add-account" aria-label="Add account" title="Add account" disabled={signing !== null} onclick={() => signIn()}><Icon name="plus" size={18} /></button>
+          {/if}
         </div>
-        {#each accounts as account, i (account.name)}
-          {@const current = account.name === selected?.name}
-          <div class="account" class:current>
-            <button class="account-head pick" aria-current={current ? 'true' : undefined} onclick={() => pick(account.name)}>
-              <span class="meta email ellipsis" style:color={inks[i % inks.length]}>{account.email}</span>
-            </button>
-            <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
-            {#if busy(account)}
-              <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
-                <span style:width="{syncDone(account) * 100}%"></span>
-              </div>
-              <span class="stage mono">Quota {quotaShare(account.quota)}% in the last minute</span>
-            {/if}
-            {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
-            {#if account.needsSignIn}
-              <button class="quiet again" onclick={() => signIn(account.email)} disabled={signing !== null}>Sign in again</button>
-            {/if}
-            {#if current && folders.length > 0}
-              <ul class="folders" aria-label="Folders">
-                {#each folders as f (f.id)}
-                  {@const open = !settingsOpen && f.id === folder && !searched}
+
+        <div class="side">
+          <div class="side-action">
+            <button class="ink" disabled={!selected} onclick={() => ((composing = blank()), (settingsOpen = false))}><Icon name="pen" size={18} />Compose</button>
+          </div>
+          {#if shared}
+            <div class="account">
+              <h2 class="pane-title">Shared inbox</h2>
+              <span class="stage">Every inbox, newest first</span>
+              <ul class="everyone" aria-label="Accounts in the shared inbox">
+                {#each accounts as account, i (account.name)}
                   <li>
-                    <button class="row" aria-current={open ? 'true' : undefined} title={f.name} style:padding-left="{12 + depth(f) * 14}px" onclick={() => showFolder(f.id)}
-                      ><span class="folder-icon" style:color={f.system ? undefined : inks[i % inks.length]}><Icon name={folderIcon(f)} size={14} /></span><span class="label">{f.system ? f.name : f.name.split('/').at(-1)}</span
-                      >{#if f.unread}<span class="count" class:strong={f.id === 'INBOX'}><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
+                    <button class="row" onclick={() => pick(account.name)}
+                      ><span class="ink-dot" style:background={inks[i % inks.length]} aria-hidden="true"></span><span class="label mono small-mono ellipsis" style:color={inks[i % inks.length]}>{account.email}</span
+                      >{#if unreadOf(account.name)}<span class="count"><span class="visually-hidden">, unread:</span> {count(unreadOf(account.name))}</span>{/if}</button
                     >
+                    <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
                   </li>
                 {/each}
               </ul>
-            {/if}
-          </div>
-        {/each}
-        {#if removeFailed}<p class="problem small pad" role="alert">{removeFailed}</p>{/if}
-
-        <div class="add">
-          {#if signing}
-            <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
-            <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
-          {:else if accounts.length === 0}
-            <button class="primary" onclick={() => signIn()}>Sign in with Google</button>
-          {:else}
-            <button class="row" onclick={() => signIn()}><Icon name="plus" size={14} /><span class="label">Add account</span></button>
+            </div>
+          {:else if selected}
+            {@const i = accounts.indexOf(selected)}
+            <div class="account">
+              <h2 class="pane-title email ellipsis" style:color={inks[i % inks.length]} title={selected.email}>{selected.email}</h2>
+              <span class="stage" class:problem={selected.problem}>{stageText(selected)}</span>
+              {#if busy(selected)}
+                <div class="bar" role="progressbar" aria-label="Sync of {selected.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(selected) * 100)}>
+                  <span style:width="{syncDone(selected) * 100}%"></span>
+                </div>
+                <span class="stage mono">Quota {quotaShare(selected.quota)}% in the last minute</span>
+              {/if}
+              {#if selected.problem}<p class="problem small">{selected.problem}</p>{/if}
+              {#if selected.needsSignIn}
+                <button class="quiet again" onclick={() => signIn(selected.email)} disabled={signing !== null}>Sign in again</button>
+              {/if}
+              {#if folders.length > 0}
+                <ul class="folders" aria-label="Folders">
+                  {#each folders as f, at (f.id)}
+                    {@const open = !settingsOpen && f.id === folder && !searched}
+                    <li class:labels-start={!f.system && (at === 0 || folders[at - 1].system)}>
+                      <button class="row" aria-current={open ? 'true' : undefined} title={f.name} style:padding-left="{10 + depth(f) * 20}px" onclick={() => showFolder(f.id)}
+                        ><span class="folder-icon" style:color={f.system ? undefined : inks[i % inks.length]}><Icon name={folderIcon(f)} size={16} /></span><span class="label">{f.system ? f.name : f.name.split('/').at(-1)}</span
+                        >{#if f.unread}<span class="count"><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
+                      >
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+            </div>
           {/if}
-          {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
+          {#if removeFailed}<p class="problem small pad" role="alert">{removeFailed}</p>{/if}
+
+          {#if signing || accounts.length === 0 || signingFailed}
+            <div class="add">
+              {#if signing}
+                <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
+                <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
+              {:else if accounts.length === 0}
+                <button class="primary" onclick={() => signIn()}>Sign in with Google</button>
+              {/if}
+              {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
+            </div>
+          {/if}
         </div>
       </nav>
 
@@ -491,8 +571,8 @@
         <section class="list" aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
           <header class="pane-head">
             <div class="titles">
-              <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
-              {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>{/if}
+              <h1 id="inbox-heading">{searched ? 'Search' : shared ? 'Shared inbox' : folderName}</h1>
+              {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {shared ? `${accounts.length} accounts` : selected.email}</span>{/if}
             </div>
           </header>
           {#if sentNote}
@@ -508,12 +588,14 @@
           {:else if inbox.length === 0 && searched}
             <p class="empty">Nothing found for “{searched}”. Older mail is searched by its subject and people only: its text isn't kept.</p>
           {:else if inbox.length === 0}
-            <p class="empty">{busy(selected) ? `Fetching ${folderName}…` : `Nothing in ${folderName}.`}</p>
+            {@const where = shared ? 'the shared inbox' : folderName}
+            <p class="empty">{(shared ? accounts.some(busy) : busy(selected)) ? `Fetching ${where}…` : `Nothing in ${where}.`}</p>
           {:else}
             <ul aria-label="Conversations">
-              {#each inbox as c (c.ThreadID)}
-                <li class:unread={c.Unread} class:current={reading === c.ThreadID}>
-                  <button class="open" aria-current={reading === c.ThreadID ? 'true' : undefined} onclick={() => (reading = c.ThreadID)}>
+              {#each inbox as c (`${c.account}\n${c.ThreadID}`)}
+                {@const isOpen = reading === c.ThreadID && readingIn === c.account}
+                <li class:unread={c.Unread} class:current={isOpen}>
+                  <button class="open" aria-current={isOpen ? 'true' : undefined} onclick={() => read(c)}>
                     <div class="line">
                       {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
                       <span class="who">{writers(c.From)}</span>
@@ -521,25 +603,31 @@
                       <span class="mono date">{#if c.Attachments}<span class="clip" role="img" aria-label="Has an attachment" title="Has an attachment"><Icon name="clip" size={13} /></span>{/if}{when(c.Newest)}</span>
                     </div>
                     <div class="subject">{c.Subject || '(no subject)'}</div>
+                    {#if shared}
+                      {@const email = accounts.find((a) => a.name === c.account)?.email ?? ''}
+                      <div class="came-to"><span class="ink-dot" style:background={inkOf(c.account)} aria-hidden="true"></span><span class="mono" style:color={inkOf(c.account)}><span class="visually-hidden">To&#32;</span>{email}</span></div>
+                    {/if}
                     <div class="snippet">{c.Snippet}</div>
                   </button>
                 </li>
               {/each}
             </ul>
             {#if next}
-              <button class="quiet more" disabled={more} onclick={() => selected && showMore(selected.name)}>{more ? 'Loading…' : 'Show more'}</button>
+              <button class="quiet more" disabled={more} onclick={() => selected && !shared && showMore(selected.name)}>{more ? 'Loading…' : 'Show more'}</button>
             {/if}
           {/if}
         </section>
         {#if selected && composing}
           {#key composing}
-            <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
+            <Compose account={here} draft={composing} close={() => (composing = null)} sent={wasSent} />
           {/key}
         {:else if selected && reading}
-          <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
-            void loadInbox(selected.name)
-            changed()
-          }} acted={(action, thread) => acted(selected.name, thread, action)} reply={(d) => (composing = d)} />
+          {#key here}
+            <Reader account={here} threadID={reading} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
+              void loadInbox(selected.name)
+              changed()
+            }} acted={(action, thread) => acted(here, thread, action)} reply={(d) => (composing = d)} />
+          {/key}
         {/if}
       {/if}
     {/if}
@@ -687,39 +775,114 @@
     min-height: 0;
     display: flex;
   }
+  /* Down the side: a rail of the accounts, and the chosen one's folders beside it. */
+  .sidebar {
+    flex: none;
+    display: flex;
+    min-height: 0;
+  }
+  .rail {
+    flex: none;
+    width: 60px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    overflow-y: auto;
+    background: var(--paper-deep);
+    border-right: 1px solid var(--edge);
+  }
+  .rail-button {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ink-of);
+    color: var(--paper);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .rail-button.shared {
+    --ink-of: var(--rose);
+    border-radius: 12px;
+    background: var(--paper);
+    color: var(--rose);
+  }
+  .rail-button[aria-current='true'] {
+    box-shadow:
+      0 0 0 3px var(--paper-deep),
+      0 0 0 5px var(--ink-of);
+  }
+  .rail-button:hover:not([aria-current='true'], :disabled) {
+    box-shadow:
+      0 0 0 3px var(--paper-deep),
+      0 0 0 4px var(--edge);
+  }
+  .rail-button.add-account {
+    margin-top: auto;
+    background: none;
+    border: 1.5px dashed var(--ink-mute);
+    color: var(--ink-soft);
+  }
+  .rail-button.add-account:disabled {
+    opacity: 0.5;
+  }
+  .badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--paper);
+    font: 500 10px/18px var(--mono);
+  }
+  .badge.rose {
+    background: var(--rose);
+  }
+  .rail-rule {
+    width: 28px;
+    border-top: 1px dashed var(--edge);
+  }
   .account {
     display: flex;
     flex-direction: column;
   }
-  .pick {
-    width: 100%;
-    border: 0;
-    background: none;
-    text-align: left;
-  }
-  .pick .email {
+  .pane-title {
+    margin: 4px 20px 0;
+    font-size: 19px;
     font-weight: 500;
-    text-transform: none;
-    letter-spacing: 0.02em;
-  }
-  .account:not(.current) .pick:hover .email {
-    text-decoration: underline;
+    line-height: 1.3;
+    font-variation-settings:
+      'SOFT' 50,
+      'WONK' 1;
   }
   .stage {
-    padding: 0 14px 4px;
+    padding: 0 20px 4px;
     font-size: 12px;
     color: var(--ink-mute);
   }
+  .account > .stage {
+    padding-bottom: 10px;
+  }
   .account .problem,
   .again {
-    margin: 2px 14px 6px;
+    margin: 2px 20px 6px;
   }
   .again {
     align-self: flex-start;
   }
   .bar {
     height: 4px;
-    margin: 2px 14px 6px;
+    margin: 2px 20px 6px;
     border-radius: 3px 6px 4px 5px;
     background: var(--paper-deep);
     overflow: hidden;
@@ -730,17 +893,57 @@
     background: var(--rose);
     transition: width 0.4s;
   }
-  .folders {
+  .folders,
+  .everyone {
     margin: 0;
-    padding: 0;
+    padding: 0 10px 10px;
     list-style: none;
+  }
+  .side .row {
+    min-height: 38px;
+    gap: 12px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .folders .row[aria-current='true'] {
+    background: var(--teal);
+    color: var(--paper);
+  }
+  .folders .row[aria-current='true'] .count,
+  .folders .row[aria-current='true'] .folder-icon {
+    color: inherit;
+  }
+  .labels-start {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed var(--rule);
   }
   .folder-icon {
     display: flex;
   }
-  .count.strong {
-    font-weight: 500;
-    color: var(--ink);
+  .everyone .row {
+    gap: 8px;
+  }
+  .small-mono {
+    font-size: 12px;
+  }
+  .everyone .stage {
+    display: block;
+    padding: 0 10px 6px 26px;
+  }
+  .ink-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+  .came-to {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+    font-size: 11px;
   }
   .add {
     margin-top: auto;
@@ -749,10 +952,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-  }
-  .add .row {
-    min-height: 36px;
-    color: var(--ink-mute);
   }
   .add .primary,
   .add .quiet,

@@ -298,6 +298,11 @@ export interface Status {
      */
     "checked"?: string;
     "changed"?: string;
+
+    /**
+     * People says whether whom to write to is also suggested from Google (ADR 0012).
+     */
+    "people": boolean;
 }
 
 /**

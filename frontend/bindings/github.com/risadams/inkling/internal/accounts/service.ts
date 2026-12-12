@@ -195,6 +195,16 @@ export function Forward(name: string, threadID: string, messageID: string): $Can
 }
 
 /**
+ * FromGoogle suggests whom to write to from the account's Google Contacts, then its
+ * organisation's directory, by the start of a name or an address: at most limit of them,
+ * each address once. It finds nobody unless suggestions from Google are on, and asks Google
+ * nothing for fewer than two letters. Nothing found is kept.
+ */
+export function FromGoogle(name: string, typed: string, limit: number): $CancellablePromise<store$0.Person[] | null> {
+    return $Call.ByID(1226126240, name, typed, limit);
+}
+
+/**
  * Identities lists the addresses an account sends as, the default first, as Gmail has them
  * (1 unit, then kept for the launch).
  */
@@ -531,6 +541,17 @@ export function SnoozedUntil(name: string, threadID: string): $CancellablePromis
  */
 export function State(): $CancellablePromise<$models.State> {
     return $Call.ByID(1564551460);
+}
+
+/**
+ * SuggestFromGoogle turns suggesting whom to write to from the account's Google Contacts and
+ * directory on or off (ADR 0012). Turning it on signs the account in again, through the
+ * browser, asking for those permissions too. Turning it off stops Inkling asking; the
+ * permission stays with Google until the account signs in again or the user takes it away
+ * in their Google Account.
+ */
+export function SuggestFromGoogle(name: string, on: boolean): $CancellablePromise<$models.Status> {
+    return $Call.ByID(240972628, name, on);
 }
 
 /**

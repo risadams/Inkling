@@ -290,3 +290,22 @@ func TestRefreshingAndRevoking(t *testing.T) {
 		t.Errorf("refreshing with another client: %v, after %d requests", err, len(g.requests)-before)
 	}
 }
+
+func TestAskingForMoreThanUsual(t *testing.T) {
+	g := newGoogle()
+	f, _ := g.flow(g.agrees)
+	f.Extra = []string{Contacts, Directory}
+	r, err := f.Run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Grant.Has(Contacts) || !r.Grant.Has(Directory) || !r.Grant.Has(GmailModify) || len(r.Missing) != 0 {
+		t.Errorf("got %+v", r)
+	}
+	if asked := strings.Fields(g.opened[0].Get("scope")); len(asked) != len(Scopes)+2 {
+		t.Errorf("asked for %q", asked)
+	}
+	if strings.Contains(strings.Join(Scopes, " "), "contacts") {
+		t.Error("every sign-in asks for the contacts")
+	}
+}

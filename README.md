@@ -51,6 +51,8 @@ wails3 build
 
 The build stops if your `wails3` isn't the pinned version, and says how to install the one that is.
 
+On Windows, `./run-dev.ps1` checks the tools, makes a development build and launches it. `-Restart` quits a running Inkling first, because a second copy would only bring the first one's window back. `-Dev` runs `wails3 dev` instead, and `-NoLaunch` only builds.
+
 Closing the window doesn't stop the app. It stays in the tray, which on macOS is the menu bar, and you stop it with Quit Inkling in the tray icon's menu. Only one Inkling runs at a time: starting it again brings back the window of the one already running.
 
 The tray icon's menu also has Send a test notification. One of the notification's buttons brings the window back. The other is answered with a second notification, and leaves the window closed if it was closed. If the system has notifications turned off, Inkling says so. On macOS a notification needs the app to be in a bundle, which `wails3 dev` makes for itself and `wails3 package` makes as `bin/inkling.app`.

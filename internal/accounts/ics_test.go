@@ -7,6 +7,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/risadams/inkling/internal/accounttest"
 	"github.com/risadams/inkling/internal/calendar"
 )
 
@@ -75,6 +76,46 @@ func TestEventsSavedToAndReadFromFiles(t *testing.T) {
 		defer s5.stop()
 		if read, err := s5.ReadEvents(t.Context()); err != nil || read.File != "" || read.Events == nil || len(read.Events) != 0 {
 			t.Errorf("none chosen: %+v, %v", read, err)
+		}
+	})
+}
+
+func TestExportingACalendar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		chosen := filepath.Join(t.TempDir(), "work.ics")
+		var suggested []string
+		r.saveAs = func(name string) (string, error) {
+			suggested = append(suggested, name)
+			return chosen, nil
+		}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+
+		cal := account.Calendars[0]
+		path, err := s.ExportCalendar(t.Context(), a.Name, cal.ID)
+		if err != nil || path != chosen {
+			t.Fatalf("ExportCalendar = %q, %v", path, err)
+		}
+		if want := safeName(cal.Name + ".ics"); len(suggested) != 1 || suggested[0] != want {
+			t.Errorf("suggested %q, want %q", suggested, want)
+		}
+		data, err := os.ReadFile(chosen)
+		if err != nil || !strings.HasPrefix(string(data), "BEGIN:VCALENDAR\r\n") || !strings.Contains(string(data), "BEGIN:VEVENT\r\n") {
+			t.Fatalf("saved %.300q, %v", data, err)
+		}
+		if _, err := s.ExportCalendar(t.Context(), a.Name, "no-such-calendar"); err == nil {
+			t.Error("exported a calendar the account doesn't have")
 		}
 	})
 }

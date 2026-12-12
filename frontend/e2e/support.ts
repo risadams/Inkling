@@ -19,7 +19,8 @@ interface Fixtures {
   /** Errors nothing in the page caught. */
   errors: string[]
   /** Opens the page, with a backend that gives these answers. */
-  open: (answers?: Answers) => Promise<Backend>
+  /** Loads Inkling's page, at path when one is given, as a window Go opened would. */
+  open: (answers?: Answers, path?: string) => Promise<Backend>
 }
 
 export const test = base.extend<Fixtures>({
@@ -76,10 +77,10 @@ export const test = base.extend<Fixtures>({
   ],
 
   open: async ({ page }, use) => {
-    await use(async (answers = {}) => {
+    await use(async (answers = {}, path = '/') => {
       // A fresh install unless the test says otherwise: no Google client, no accounts.
       const backend = await stubBackend(page, { 'about.Version': '0.0.0-test', 'accounts.State': { client: '', accounts: [] }, 'accounts.Folders': [], ...answers })
-      await page.goto('/')
+      await page.goto(path)
       await backend.handOver()
       return backend
     })

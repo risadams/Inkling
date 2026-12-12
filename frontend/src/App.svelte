@@ -3,12 +3,16 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { State } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import ClientSetup from './ClientSetup.svelte'
+  import ComposeWindow from './ComposeWindow.svelte'
   import Mailbox from './Mailbox.svelte'
   import Mark from './lib/Mark.svelte'
   import { busy, reason } from './lib/accounts'
 
   // Asked once, when the page starts. It proves the page and the Go backend are joined up.
   const version = About.Version()
+
+  // A window Go opened for a message being written (internal/windows) shows only that.
+  const composeToken = location.hash.startsWith('#compose=') ? location.hash.slice('#compose='.length) : ''
 
   let known = $state<State | null>(null)
   let failed = $state('')
@@ -22,7 +26,7 @@
       failed = reason(error)
     }
   }
-  void refresh()
+  if (!composeToken) void refresh()
 
   const accounts = $derived(known?.accounts ?? [])
 
@@ -36,7 +40,9 @@
 </script>
 
 <div class="app">
-  {#if known?.client && !editing && !failed}
+  {#if composeToken}
+    <ComposeWindow token={composeToken} />
+  {:else if known?.client && !editing && !failed}
     <Mailbox {accounts} {version} changed={() => void refresh()} editClient={() => (editing = true)} />
   {:else}
     <header>

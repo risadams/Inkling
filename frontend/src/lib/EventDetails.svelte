@@ -24,11 +24,12 @@
   // Deleting asks first, here, and for a repeating event which times.
   let confirming = $state(false)
   let deleting = $state(false)
-  async function remove(every: boolean) {
+  async function remove(which: 'this' | 'following' | 'all') {
     deleting = true
     failed = ''
     try {
-      await Accounts.DeleteEvent(account, event.calendarId, event.id, every)
+      if (which === 'following') await Accounts.DeleteFollowing(account, event.calendarId, event.id)
+      else await Accounts.DeleteEvent(account, event.calendarId, event.id, which === 'all')
       confirming = false
       deleted()
     } catch (error) {
@@ -95,10 +96,11 @@
       <span role="group" aria-label="Delete?">
         Delete {event.series ? '' : 'this event'}{event.guests?.length ? ', and tell the guests' : ''}?
         {#if event.series}
-          <button class="quiet" disabled={deleting} onclick={() => remove(false)}>This time</button>
-          <button class="quiet" disabled={deleting} onclick={() => remove(true)}>Every time</button>
+          <button class="quiet" disabled={deleting} onclick={() => remove('this')}>This time</button>
+          <button class="quiet" disabled={deleting} onclick={() => remove('following')}>This and following</button>
+          <button class="quiet" disabled={deleting} onclick={() => remove('all')}>Every time</button>
         {:else}
-          <button class="quiet" disabled={deleting} onclick={() => remove(false)}>Delete</button>
+          <button class="quiet" disabled={deleting} onclick={() => remove('this')}>Delete</button>
         {/if}
         <button class="quiet" disabled={deleting} onclick={() => (confirming = false)}>Keep it</button>
       </span>

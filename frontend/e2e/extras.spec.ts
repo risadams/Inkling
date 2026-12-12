@@ -112,3 +112,25 @@ test('turns Tasks on in the browser from the settings', async ({ page, open, err
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('turns the colour labels of events on in the browser from the settings', async ({ page, open, errors, outside }) => {
+  let on = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', labels: on })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.ShowLabels': (_name: unknown, want: unknown) => ((on = Boolean(want)), account({ stage: 'done', labels: on })),
+  })
+  await page.getByRole('button', { name: /Accounts and settings/ }).click()
+  const box = page.getByRole('checkbox', { name: 'Show the colour labels of events' })
+  await expect(page.getByText(/Events show Google's palette colours already/)).toBeVisible()
+  await box.check()
+  await expect(box).toBeChecked()
+  await box.uncheck()
+  await expect(box).not.toBeChecked()
+  expect(backend.calls.filter(([m]) => m === 'accounts.ShowLabels')).toEqual([
+    ['accounts.ShowLabels', 'a0123456789', true],
+    ['accounts.ShowLabels', 'a0123456789', false],
+  ])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

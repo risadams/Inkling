@@ -46,6 +46,47 @@ type Calendar struct {
 	given     int                            // answers given so far
 	busy      map[string][]Busy              // when people other than the account are busy, by address
 	kinds     map[string]madeKind            // events made as time out of office, for focus or a working location, by ID
+	colours   map[string]string              // events' colours from the fixed palette, by the event's ID
+	labelled  map[string]string              // events' custom colour labels, by the event's ID
+	labels    map[string][]Label             // calendars' custom colour labels, by the calendar's ID
+}
+
+// Label is one of a calendar's custom colour labels for events.
+type Label struct{ ID, Name, Colour string }
+
+// EventPalette is Google's fixed colours for events, by their number, as colors.get gives
+// them.
+var EventPalette = map[string]string{"1": "#a4bdfc", "2": "#7ae7bf", "3": "#dbadff", "4": "#ff887c", "5": "#fbd75b",
+	"6": "#ffb878", "7": "#46d6db", "8": "#e1e1e1", "9": "#5484ed", "10": "#51b749", "11": "#dc2127"}
+
+// Colour gives an event, every time of it, a colour from the fixed palette, by its number.
+func (c *Calendar) Colour(eventID, colorID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.colours == nil {
+		c.colours = map[string]string{}
+	}
+	c.colours[eventID] = colorID
+}
+
+// Label gives an event, every time of it, one of its calendar's custom colour labels.
+func (c *Calendar) Label(eventID, labelID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.labelled == nil {
+		c.labelled = map[string]string{}
+	}
+	c.labelled[eventID] = labelID
+}
+
+// SetLabels gives a calendar its custom colour labels.
+func (c *Calendar) SetLabels(calendarID string, labels ...Label) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.labels == nil {
+		c.labels = map[string][]Label{}
+	}
+	c.labels[calendarID] = labels
 }
 
 // madeKind is the sort of time an event was made as, besides an event, and whether it declines
@@ -164,6 +205,18 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading, making events and answering invitations are served"), nil
 	}
 	switch {
+	case len(parts) == 1 && parts[0] == "colors":
+		event := map[string]any{}
+		for k, v := range EventPalette {
+			event[k] = map[string]string{"background": v, "foreground": "#1d1d1d"}
+		}
+		return answer(map[string]any{"kind": "calendar#colors", "event": event, "calendar": map[string]any{}}), nil
+	case len(parts) == 2 && parts[0] == "calendars":
+		id, err := url.PathUnescape(parts[1])
+		if err != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad calendar ID"), nil
+		}
+		return c.calendar(id), nil
 	case len(parts) == 3 && parts[0] == "users" && parts[1] == "me" && parts[2] == "calendarList":
 		return c.calendarList(q), nil
 	case len(parts) == 3 && parts[0] == "calendars" && parts[2] == "events":
@@ -180,6 +233,24 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 var palette = [...]string{"", "#ac725e", "#d06b64", "#f83a22", "#fa573c", "#ff7537", "#ffad46", "#42d692", "#16a765",
 	"#7bd148", "#b3dc6c", "#fbe983", "#fad165", "#92e1c0", "#9fe1e7", "#9fc6e7", "#4986e7", "#9a9cff", "#b99aff",
 	"#c2c2c2", "#cabdbf", "#cca6ac", "#f691b2", "#cd74e6", "#a47ae2"}
+
+// calendar answers calendars.get: a calendar with its custom colour labels.
+func (c *Calendar) calendar(id string) *http.Response {
+	for _, cal := range c.account.Calendars {
+		if cal.ID != id {
+			continue
+		}
+		c.mu.Lock()
+		labels := []map[string]string{}
+		for _, l := range c.labels[id] {
+			labels = append(labels, map[string]string{"id": l.ID, "name": l.Name, "backgroundColor": l.Colour})
+		}
+		c.mu.Unlock()
+		return answer(map[string]any{"kind": "calendar#calendar", "id": id, "summary": cal.Name, "timeZone": cal.TimeZone,
+			"labelProperties": map[string]any{"eventLabels": labels}})
+	}
+	return problem(http.StatusNotFound, "notFound", "Not Found")
+}
 
 func (c *Calendar) calendarList(q url.Values) *http.Response {
 	c.mu.Lock()
@@ -416,6 +487,12 @@ func (c *Calendar) build(e accounttest.Event, start time.Time, loc *time.Locatio
 	}
 	c.mu.Lock()
 	k, isKind := c.kinds[e.ID]
+	if colour := c.colours[e.ID]; colour != "" {
+		j["colorId"] = colour
+	}
+	if label := c.labelled[e.ID]; label != "" {
+		j["eventLabelId"] = label
+	}
 	c.mu.Unlock()
 	if isKind && k.kind == "workingLocation" {
 		j["eventType"], j["workingLocationProperties"] = k.kind, k.working

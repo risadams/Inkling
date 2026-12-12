@@ -113,7 +113,8 @@
   // Each account's calendars that Google shows, and their colours.
   const shownIn = (name: string) => (agendas[name]?.calendars ?? []).filter((c) => c.shown)
   const colours = $derived(new Map(names.flatMap((n) => shownIn(n).map((c) => [calendarKey(n, c.id), c.colour] as const))))
-  const colourOf = (e: Shown) => colours.get(calendarKey(e.account, e.calendarId)) || 'var(--teal)'
+  // An event's own colour, from its label or Google's palette, else its calendar's.
+  const colourOf = (e: Shown) => e.colour || colours.get(calendarKey(e.account, e.calendarId)) || 'var(--teal)'
   const events = $derived(
     names.flatMap((n) => (agendas[n]?.events ?? []).filter((e) => !hidden.includes(calendarKey(n, e.calendarId))).map((e): Shown => ({ ...e, account: n }))),
   )

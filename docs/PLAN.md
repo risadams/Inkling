@@ -160,7 +160,7 @@ Also agreed on 2026-12-10, with the surveys' additions included.
 - **Event notes are cleaned like mail**, and meeting links open in the browser.
 - **Reminders fire from the local copy**, so they only fire while Inkling is running. That is why closing the window keeps it in the tray.
 - **The Join button looks in three places:** Google's own conference details, then the event's location, then its notes, for links to well-known meeting services. Inkling doesn't create meetings on those services.
-- **Colours are exact for calendars and for Google's fixed palette.** An event that carries one of Google's custom labels shows its calendar's colour.
+- **Colours are exact for calendars and for Google's fixed palette.** Google's custom labels for events show once the user turns them on for an account, which asks for `calendar.calendars.readonly`. Until then a labelled event shows its palette colour, else its calendar's.
 - **"This and following" is Inkling's own work.** Google's API has no call for it, so Inkling ends the old series and starts a new one from the chosen occurrence.
 - **Subscribed calendars come through Google.** A calendar subscribed to in Google Calendar appears in Inkling like any other. Inkling doesn't fetch calendar addresses itself.
 
@@ -258,7 +258,7 @@ Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in fo
 8. **Address completion from Google Contacts and the Workspace directory.** It is an opt-in, asked for only when it is turned on. The permissions are `contacts.readonly` and `directory.readonly` ([ADR 0012](adr/0012-suggestions-from-google-contacts.md)).
 9. **Tasks.** The permission is `tasks` ([ADR 0013](adr/0013-google-tasks.md)).
 10. **Filters.** The permission is `gmail.settings.basic`, which Google classes as restricted. It bears on the verification decision in step 8.
-11. **Google's custom colour labels for events**, only if they are missed. This is a third, read-only permission.
+11. **Google's custom colour labels for events**, as an opt-in. This is a third, read-only permission, `calendar.calendars.readonly`. Every event also shows its palette colour, which needs no new permission.
 
 **4. Large enough for an ADR first.** Each needs a written design and the owner's yes before code.
 

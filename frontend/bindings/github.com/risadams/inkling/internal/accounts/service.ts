@@ -527,6 +527,15 @@ export function SendNow(name: string, draftID: string): $CancellablePromise<void
 }
 
 /**
+ * ShowLabels turns showing events' custom colour labels on or off. Turning them on signs the
+ * account in again, through the browser, asking to read the calendars' labels too; the
+ * calendars are then read again.
+ */
+export function ShowLabels(name: string, on: boolean): $CancellablePromise<$models.Status> {
+    return $Call.ByID(271167245, name, on);
+}
+
+/**
  * SignIn signs an account in through the browser, then begins its first sync and returns
  * once the first screen of its inbox can be shown. hint is the address to offer, or "". An
  * account that signs in again keeps its name and its database. Cancelling the call stops

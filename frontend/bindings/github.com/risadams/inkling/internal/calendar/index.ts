@@ -8,5 +8,6 @@ export type {
     Draft,
     Event,
     Guest,
+    Label,
     Person
 } from "./models.js";

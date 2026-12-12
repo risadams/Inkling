@@ -70,7 +70,7 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 	if p == nil {
 		return Agenda{}, errors.New("the account isn't connected yet")
 	}
-	cals, events, err := readCalendars(ctx, p, start, end)
+	cals, events, err := readCalendars(ctx, p, start, end, s.colours(ctx, y, p))
 	if err != nil {
 		return Agenda{}, err
 	}
@@ -101,9 +101,36 @@ func (s *Service) SearchEvents(ctx context.Context, name, words string) ([]calen
 // eventsFound is the most events a search gives.
 const eventsFound = 50
 
+// colouring is what events' own colours are worked out from: Google's fixed palette for
+// events, and whether the calendars' custom labels may be read.
+type colouring struct {
+	palette map[string]string
+	labels  bool
+}
+
+// colours is how an account's events are coloured: the palette is asked for once a launch,
+// and labels are read when the user turned them on and Google granted them.
+func (s *Service) colours(ctx context.Context, y *syncing, p *calendar.Provider) colouring {
+	y.mu.Lock()
+	palette, granted, name := y.palette, y.granted, y.name
+	y.mu.Unlock()
+	if palette == nil {
+		if got, err := p.Palette(ctx); err == nil {
+			palette = got
+			y.mu.Lock()
+			y.palette = got
+			y.mu.Unlock()
+		}
+	}
+	s.mu.Lock()
+	a, _ := s.book.byName(name)
+	s.mu.Unlock()
+	return colouring{palette: palette, labels: a.Labels && slices.Contains(granted, signin.CalendarLabels)}
+}
+
 // readCalendars reads the account's calendars, and the events between from and to of those
-// the user shows, every calendar at once, by when they start.
-func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error) {
+// the user shows, every calendar at once, by when they start, each with its own colour.
+func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time, paint colouring) ([]calendar.Calendar, []calendar.Event, error) {
 	cals, err := p.Calendars(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -112,6 +139,7 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 		wg     sync.WaitGroup
 		mu     sync.Mutex
 		events []calendar.Event
+		labels = map[string][]calendar.Label{}
 		failed error
 	)
 	for _, c := range cals {
@@ -120,6 +148,11 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 		}
 		wg.Go(func() {
 			got, err := p.Events(ctx, c.ID, from, to)
+			var own []calendar.Label
+			if err == nil && paint.labels {
+				// Without its labels, a calendar's labelled events show their palette colour.
+				own, _ = p.Labels(ctx, c.ID)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -129,12 +162,19 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 				return
 			}
 			events = append(events, got...)
+			if own != nil {
+				labels[c.ID] = own
+			}
 		})
 	}
 	wg.Wait()
 	if failed != nil {
 		return nil, nil, failed
 	}
+	for i := range cals {
+		cals[i].Labels = labels[cals[i].ID]
+	}
+	calendar.Paint(events, cals, paint.palette)
 	calendar.Sort(events, cals, time.Local)
 	return cals, events, nil
 }
@@ -176,7 +216,7 @@ func (s *Service) keepCalendars(ctx context.Context, y *syncing, db *store.Store
 		now := s.o.Now()
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 		from, to := today.AddDate(0, 0, -keptBefore), today.AddDate(0, 0, keptAfter)
-		cals, events, err := readCalendars(ctx, p, from, to)
+		cals, events, err := readCalendars(ctx, p, from, to, s.colours(ctx, y, p))
 		if err != nil {
 			return err
 		}

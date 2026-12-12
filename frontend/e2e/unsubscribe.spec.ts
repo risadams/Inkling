@@ -53,3 +53,25 @@ test('unsubscribes the way the sender says to, once asked', async ({ page, open,
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('unsubscribes in one click, saying first what is sent', async ({ page, open, errors, outside }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
+  )
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [message('1', 9, { by: 'oneclick', to: 'list.example' })],
+    'accounts.Unsubscribe': () => 'oneclick',
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('listitem').first().click()
+  const messages = page.getByRole('list', { name: 'Messages' })
+  await messages.getByRole('button', { name: 'Unsubscribe' }).click()
+  const asking = page.getByRole('group', { name: 'Unsubscribe' })
+  await expect(asking).toContainText('Inkling asks list.example to stop, in one request that says nothing about you')
+  expect(backend.calls.filter(([m]) => m === 'accounts.Unsubscribe')).toEqual([])
+  await asking.getByRole('button', { name: 'Unsubscribe' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Unsubscribed: list.example took the request.' })).toBeVisible()
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

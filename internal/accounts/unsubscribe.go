@@ -15,16 +15,24 @@ import (
 )
 
 // Unsubscribing is how a message's sender can be asked to stop their mail, as the page offers
-// it: by an email to an address, written in To, or at a page on a host, opened in the browser.
-// An email comes first: it goes through Gmail, and the browser tells the sender's page nothing.
+// it: in one click, a request Inkling makes to the sender's page (RFC 8058, ADR 0011); by an
+// email to an address, written in To; or at a page on a host, opened in the browser.
+//
+// One click comes first, when the sender offers it, its page is over HTTPS, and Gmail
+// confirmed the message came from them: it tells the sender nothing but that, as Gmail's own
+// button does. Then an email, which goes through Gmail, and the browser tells the sender's
+// page nothing.
 type Unsubscribing struct {
-	By string `json:"by"` // "mail" or "web"
+	By string `json:"by"` // "oneclick", "mail" or "web"
 	To string `json:"to"` // the address written to, or the page's host
 }
 
-// unsubscribing is how the page may offer to unsubscribe from a message, or nil when its
-// sender gives no way to.
-func unsubscribing(u store.Unsubscribe) *Unsubscribing {
+// unsubscribing is how the page may offer to unsubscribe from a message, knowing what Gmail
+// made of its authentication, or nil when its sender gives no way to.
+func unsubscribing(u store.Unsubscribe, auth string) *Unsubscribing {
+	if page, err := url.Parse(u.Web); err == nil && u.OneClick && auth == store.AuthPass && page.Scheme == "https" && page.Host != "" {
+		return &Unsubscribing{By: "oneclick", To: page.Hostname()}
+	}
 	if to, _, _, err := mailtoOf(u.Mail); err == nil {
 		return &Unsubscribing{By: "mail", To: to}
 	}
@@ -72,10 +80,18 @@ func (s *Service) Unsubscribe(ctx context.Context, name, threadID, messageID str
 		return "", fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
 	h := headers[i]
-	way := unsubscribing(h.Unsubscribe)
+	way := unsubscribing(h.Unsubscribe, h.Auth)
 	switch {
 	case way == nil:
 		return "", errors.New("the sender gives no way to unsubscribe")
+	case way.By == "oneclick":
+		if s.o.OneClick == nil {
+			return "", errors.New("unsubscribing in one click isn't set up here")
+		}
+		if err := s.o.OneClick(ctx, h.Unsubscribe.Web); err != nil {
+			return "", fmt.Errorf("%s didn't take the request to unsubscribe: %w", way.To, err)
+		}
+		return "oneclick", nil
 	case way.By == "web":
 		return "web", s.o.Open(h.Unsubscribe.Web)
 	}

@@ -24,3 +24,11 @@ export interface Identity {
      */
     "verified": boolean;
 }
+
+/**
+ * Line is one line of a message's header, as the message came: its name and its value.
+ */
+export interface Line {
+    "name": string;
+    "value": string;
+}

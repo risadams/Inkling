@@ -152,6 +152,15 @@ export function Open(name: string, threadID: string): $CancellablePromise<$model
 }
 
 /**
+ * Original fetches every line of a message's header, as it came, for the user to read: who
+ * handed it on, and what the servers on the way said of it. The store keeps only the lines
+ * Inkling uses, so this asks Gmail.
+ */
+export function Original(name: string, messageID: string): $CancellablePromise<gmail$0.Line[] | null> {
+    return $Call.ByID(1756176328, name, messageID);
+}
+
+/**
  * PickFiles asks the user for files to attach (the system's open dialog) and holds them, by
  * IDs the page attaches them with: the page never names a file on disk. It gives none when
  * the user decides not to. Each must be a file of at most 25 MB.

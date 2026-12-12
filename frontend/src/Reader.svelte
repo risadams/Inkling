@@ -6,6 +6,7 @@
   import type { Folder, Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Address } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
+  import type { Line } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
@@ -40,6 +41,23 @@
 
   // Saving an attachment: Go asks where, then fetches it. "" when the user decided not to.
   let saved = $state('')
+
+  // A message's original header, every line as it came, asked of Gmail when first shown.
+  let original = $state('')
+  let originals = $state<Record<string, Line[] | string>>({})
+  async function showOriginal(messageID: string) {
+    if (original === messageID) {
+      original = ''
+      return
+    }
+    original = messageID
+    if (Array.isArray(originals[messageID])) return
+    try {
+      originals[messageID] = (await Accounts.Original(account, messageID)) ?? []
+    } catch (error) {
+      originals[messageID] = reason(error)
+    }
+  }
   let saving = $state('')
   async function saveFile(messageID: string, n: number) {
     failed = ''
@@ -347,7 +365,25 @@
                 <button class="plain" onclick={() => startReply(m.id, true)}>Reply all</button>
                 <button class="plain" onclick={() => startForward(m.id)}>Forward<Icon name="forward" size={14} /></button>
               {/if}
+              <button class="plain headers-toggle" aria-expanded={original === m.id} onclick={() => showOriginal(m.id)}>Original headers</button>
             </div>
+            {#if original === m.id}
+              {@const lines = originals[m.id]}
+              <section class="original" aria-label="Original headers">
+                {#if lines === undefined}
+                  <p class="small">Asking Gmail…</p>
+                {:else if typeof lines === 'string'}
+                  <p class="problem small" role="alert">{lines}</p>
+                {:else}
+                  <dl>
+                    {#each lines as line, n (n)}
+                      <dt>{line.name}</dt>
+                      <dd>{line.value}</dd>
+                    {/each}
+                  </dl>
+                {/if}
+              </section>
+            {/if}
           </div>
           {#if m.frame}
             <div class="body"><MessageFrame address={m.frame} title={`Message from ${person(m.from)}`} /></div>
@@ -361,6 +397,34 @@
 </article>
 
 <style>
+  .headers-toggle {
+    margin-left: auto;
+    color: var(--ink-mute);
+  }
+  .original {
+    max-height: 320px;
+    overflow: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--paper-warm);
+  }
+  .original dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 2px 12px;
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .original dt {
+    color: var(--ink-mute);
+  }
+  .original dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
   article {
     flex: 1 1 0;
     min-width: 0;

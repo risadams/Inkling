@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/risadams/inkling/internal/compose"
+	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -46,6 +47,17 @@ func (s *Service) SaveAttachment(ctx context.Context, name, threadID, messageID 
 		return "", err
 	}
 	return path, nil
+}
+
+// Original fetches every line of a message's header, as it came, for the user to read: who
+// handed it on, and what the servers on the way said of it. The store keeps only the lines
+// Inkling uses, so this asks Gmail.
+func (s *Service) Original(ctx context.Context, name, messageID string) ([]gmail.Line, error) {
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return nil, err
+	}
+	return provider.Original(quota.WithPriority(ctx, quota.Foreground), messageID)
 }
 
 // attachmentName is the name the store keeps for a message's attachment n.

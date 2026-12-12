@@ -299,3 +299,44 @@ func TestOtherRefusalsAreErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestTheOriginalHeaderComesWhole(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		account, fake, gmail, _ := serve(t, accounttest.Small)
+		var m accounttest.Message
+		for m = range account.Messages() {
+			if len(m.Cc) > 0 {
+				break
+			}
+		}
+		before := fake.Units()
+		lines, err := gmail.Original(t.Context(), m.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spent := fake.Units() - before; spent != costMetadata {
+			t.Errorf("it cost %d units, not %d: the body was fetched too", spent, costMetadata)
+		}
+		has := map[string]string{}
+		var names []string
+		for _, l := range lines {
+			has[l.Name] = l.Value
+			names = append(names, l.Name)
+		}
+		// Lines Inkling's own fetches never ask for come too, in the order they came.
+		for _, name := range []string{"From", "To", "Cc", "Subject", "Date", "Message-ID", "Received"} {
+			if has[name] == "" {
+				t.Errorf("no %s line in %v", name, names)
+			}
+		}
+		if has["Subject"] != m.Subject || has["Message-ID"] != m.MessageID {
+			t.Errorf("subject %q and id %q, want %q and %q", has["Subject"], has["Message-ID"], m.Subject, m.MessageID)
+		}
+		if names[0] != "From" {
+			t.Errorf("the lines are out of order: %v", names)
+		}
+		if _, err := gmail.Original(t.Context(), "no-such-message"); err == nil {
+			t.Error("a message that isn't there gave its header")
+		}
+	})
+}

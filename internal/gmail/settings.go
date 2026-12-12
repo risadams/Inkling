@@ -357,3 +357,23 @@ func (p *Provider) File(ctx context.Context, messageID string, n int) (store.Att
 	data, err := unbase64(answer.Data)
 	return a, data, err
 }
+
+// Line is one line of a message's header, as the message came: its name and its value.
+type Line struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// Original fetches every line of a message's header, in the order they came, without its body.
+// Gmail gives them all when a metadata fetch names none.
+func (p *Provider) Original(ctx context.Context, messageID string) ([]Line, error) {
+	var m message
+	if err := p.get(ctx, costMetadata, "/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"?format=metadata", &m); err != nil {
+		return nil, err
+	}
+	lines := make([]Line, 0, len(m.Payload.Headers))
+	for _, h := range m.Payload.Headers {
+		lines = append(lines, Line{Name: h.Name, Value: h.Value})
+	}
+	return lines, nil
+}

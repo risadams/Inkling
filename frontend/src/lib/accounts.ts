@@ -1,6 +1,7 @@
 // What the page says about accounts and their mail, worked out apart from the screens so that
 // it can be tested on its own.
 import type { Quota, Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
+import type { Conversation } from '../../bindings/github.com/risadams/inkling/internal/store/models'
 
 /** How far an account's first sync has got, in words. */
 export function stageText(a: Status): string {
@@ -104,3 +105,24 @@ export function fileSize(bytes: number): string {
 
 /** The inks the accounts are shown in, in turn: from the brand canvas. */
 export const INKS = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+
+/** A conversation in the list, with the account it came to. */
+export type Listed = Conversation & { account: string }
+
+/**
+ * The shared inbox: each account's conversations in one list, newest first. Where two came at
+ * the same moment, the account listed first comes first, so the order holds from one read to
+ * the next. One account's list keeps its own order.
+ */
+export function merged(lists: readonly (readonly [account: string, conversations: readonly Conversation[]])[]): Listed[] {
+  // One account's list is in the order the store gives it, which stays.
+  if (lists.length === 1) return lists[0][1].map((c) => ({ ...c, account: lists[0][0] }))
+  const all = lists.flatMap(([account, conversations], at) => conversations.map((c) => ({ c: { ...c, account }, at })))
+  all.sort((a, b) => Date.parse(b.c.Newest) - Date.parse(a.c.Newest) || a.at - b.at)
+  return all.map(({ c }) => c)
+}
+
+/** What a rail's round button shows for an account: the first letter of its address. */
+export function initial(email: string): string {
+  return (email.trim()[0] ?? '?').toUpperCase()
+}

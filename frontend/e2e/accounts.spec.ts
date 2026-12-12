@@ -1227,3 +1227,43 @@ test('changes and deletes the user’s own events', async ({ page, open, errors,
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('puts every account on the rail, and their inboxes in one shared list', async ({ page, open, errors }) => {
+  const work = account({ stage: 'done' })
+  const home = account({ name: 'b0123456789', email: 'two@example.org', stage: 'done' })
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [work, home] }),
+    'accounts.Folders': (name: unknown) => [{ id: 'INBOX', name: 'Inbox', system: true, unread: name === work.name ? 2 : 1, total: 3 }],
+    'accounts.List': (name: unknown) =>
+      listing(name === work.name ? [conversation(5, { Subject: 'Work, newest' }), conversation(1, { Subject: 'Work, oldest' })] : [conversation(3, { Subject: 'Home, between' })]),
+    'accounts.Open': () => [
+      { id: 'm3', from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 's', unread: false, starred: false, draft: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Act': () => ({}),
+  })
+  const rail = page.getByRole('navigation', { name: 'Accounts' })
+  const list = page.getByRole('list', { name: 'Conversations' })
+
+  // Each account on the rail, with its unread count; the first is shown.
+  await expect(rail.getByRole('button', { name: 'user@example.com, 2 unread' })).toHaveAttribute('aria-current', 'true')
+  await expect(rail.getByRole('button', { name: 'two@example.org, 1 unread' })).toBeVisible()
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+
+  // The other account, on its own.
+  await rail.getByRole('button', { name: /^two@example.org/ }).click()
+  await expect(list.getByRole('listitem')).toHaveText([/Home, between/])
+  await expect(page.getByRole('list', { name: 'Folders' })).toBeVisible()
+
+  // The shared inbox: both, newest first, each saying which account it came to.
+  await rail.getByRole('button', { name: 'Shared inbox, 3 unread' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Shared inbox')
+  await expect(list.getByRole('listitem')).toHaveText([/Work, newest.*To user@example.com/, /Home, between.*To two@example.org/, /Work, oldest.*To user@example.com/])
+  await expect(page.getByRole('list', { name: 'Folders' })).toHaveCount(0)
+
+  // What is done to a conversation there is done in the account it came to.
+  await list.getByRole('button', { name: /Home, between/ }).click()
+  await page.getByRole('article').getByRole('toolbar', { name: 'Conversation' }).getByRole('button', { name: 'Archive' }).click()
+  expect(backend.calls).toContainEqual(['accounts.Open', 'b0123456789', 't3'])
+  await expect.poll(() => backend.calls).toContainEqual(['accounts.Act', 'b0123456789', 't3', 'archive'])
+  expect(errors).toEqual([])
+})

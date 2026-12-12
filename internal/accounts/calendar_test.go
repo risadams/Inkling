@@ -485,6 +485,8 @@ func TestMakingAnEventFromTheCalendar(t *testing.T) {
 		if !slices.ContainsFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == quick.ID }) {
 			t.Error("the event added in plain language isn't shown at once")
 		}
+		// Once the calendars read again after it, nothing more is asked of Google.
+		synctest.Wait()
 		asked = len(r.google.calendar.Requests())
 		if _, err := s.QuickAdd(t.Context(), a.Name, theirs, "Coffee"); err == nil || len(r.google.calendar.Requests()) != asked {
 			t.Errorf("added to a calendar that can only be read: %v", err)

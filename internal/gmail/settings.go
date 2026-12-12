@@ -165,6 +165,42 @@ func (p *Provider) threadPost(ctx context.Context, threadID, verb string) error 
 	}, func(*http.Response) error { return nil })
 }
 
+// costModifyMessage is what messages.modify, messages.trash and messages.untrash cost, in
+// quota units.
+const costModifyMessage = 5
+
+// ModifyMessage adds labels to one message and takes others off (users.messages.modify), as
+// ModifyThread does to a whole conversation.
+func (p *Provider) ModifyMessage(ctx context.Context, messageID string, add, remove []string) error {
+	body, err := json.Marshal(map[string][]string{"addLabelIds": nonEmpty(add), "removeLabelIds": nonEmpty(remove)})
+	if err != nil {
+		return err
+	}
+	return p.send(ctx, costModifyMessage, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"/modify", bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(*http.Response) error { return nil })
+}
+
+// TrashMessage moves one message to the bin (users.messages.trash).
+func (p *Provider) TrashMessage(ctx context.Context, messageID string) error {
+	return p.messagePost(ctx, messageID, "trash")
+}
+
+// UntrashMessage takes one message out of the bin (users.messages.untrash).
+func (p *Provider) UntrashMessage(ctx context.Context, messageID string) error {
+	return p.messagePost(ctx, messageID, "untrash")
+}
+
+func (p *Provider) messagePost(ctx context.Context, messageID, verb string) error {
+	return p.send(ctx, costModifyMessage, func() (*http.Request, error) {
+		return http.NewRequestWithContext(ctx, http.MethodPost, API+"/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"/"+verb, nil)
+	}, func(*http.Response) error { return nil })
+}
+
 // costAttachment is what messages.attachments.get costs, in quota units.
 const costAttachment = 5
 

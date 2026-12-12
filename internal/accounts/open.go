@@ -92,6 +92,20 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 // one, by a name of its own, and opening a conversation in one view closes the frames of the
 // one before in that view alone. The main window's view is "".
 func (s *Service) OpenIn(ctx context.Context, name, threadID, view string) ([]Message, error) {
+	return s.open(ctx, name, threadID, "", view)
+}
+
+// OpenMessage opens one message of a conversation alone, as OpenIn opens the whole of it, for
+// mail not grouped into conversations: it is the one message shown, and the one marked read.
+func (s *Service) OpenMessage(ctx context.Context, name, threadID, messageID, view string) ([]Message, error) {
+	if messageID == "" {
+		return nil, errors.New("no message to open")
+	}
+	return s.open(ctx, name, threadID, messageID, view)
+}
+
+// open opens a conversation, or the one message of it messageID names.
+func (s *Service) open(ctx context.Context, name, threadID, messageID, view string) ([]Message, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -114,6 +128,13 @@ func (s *Service) OpenIn(ctx context.Context, name, threadID, view string) ([]Me
 		if headers, bodies, err = s.fetchConversation(ctx, y, db, threadID); err != nil {
 			return nil, err
 		}
+	}
+	if messageID != "" {
+		i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
+		if i < 0 {
+			return nil, fmt.Errorf("there is no message %q in that conversation", messageID)
+		}
+		headers, bodies = headers[i:i+1], bodies[i:i+1]
 	}
 
 	messages := make([]Message, 0, len(headers))
@@ -158,7 +179,7 @@ func (s *Service) OpenIn(ctx context.Context, name, threadID, view string) ([]Me
 	for _, address := range before {
 		s.o.Frames.Close(address)
 	}
-	if err := s.markRead(ctx, y, db, threadID, messages); err != nil {
+	if err := s.markRead(ctx, y, db, threadID, messageID, messages); err != nil {
 		return nil, err
 	}
 	return messages, nil
@@ -176,13 +197,19 @@ func (s *Service) CloseView(view string) {
 	}
 }
 
-// markRead marks an opened conversation read, as Gmail does. Messages keep Unread as they
-// were, so the page can tell which are new.
-func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, threadID string, messages []Message) error {
+// markRead marks an opened conversation read, as Gmail does, or the one message of it opened
+// alone (messageID). Messages keep Unread as they were, so the page can tell which are new.
+func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, threadID, messageID string, messages []Message) error {
 	if !slices.ContainsFunc(messages, func(m Message) bool { return m.Unread }) {
 		return nil
 	}
-	return s.relabel(ctx, y, db, threadID, nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't be told it was read",
+	if messageID != "" {
+		return s.relabel(ctx, y, db, threadID, messageID, nil, []string{"UNREAD"}, "the message is unread again, as Gmail couldn't be told it was read",
+			func(ctx context.Context, p *gmail.Provider) error {
+				return p.ModifyMessage(ctx, messageID, nil, []string{"UNREAD"})
+			})
+	}
+	return s.relabel(ctx, y, db, threadID, "", nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't be told it was read",
 		func(ctx context.Context, p *gmail.Provider) error {
 			return p.ModifyThread(ctx, threadID, nil, []string{"UNREAD"})
 		})
@@ -191,7 +218,9 @@ func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, thr
 // relabel changes a conversation's labels: in the store at once, so the page shows it, and
 // then in Gmail through tell, without keeping the user waiting. If Gmail can't be told, the
 // store is put back as it was and the account says so, after what.
-func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, threadID string, add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
+//
+// messageID narrows it to one message of the conversation; "" is all of them.
+func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, threadID, messageID string, add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
 	y.mu.Lock()
 	provider := y.gmail
 	y.mu.Unlock()
@@ -204,6 +233,12 @@ func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, thre
 	}
 	// Only what changes is changed, so that putting it back changes nothing else.
 	var changes, back []store.Relabel
+	if messageID != "" {
+		headers = slices.DeleteFunc(headers, func(h store.Header) bool { return h.ID != messageID })
+		if len(headers) == 0 {
+			return fmt.Errorf("there is no message %q in that conversation", messageID)
+		}
+	}
 	for _, h := range headers {
 		var adding, removing []string
 		for _, l := range add {
@@ -242,6 +277,19 @@ func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, thre
 // "unstar", "trash" or "untrash", "notspam", "read" or "unread". The page shows it done at once; Gmail is told after (10
 // units, or 20 to take one out of the bin), and if it can't be, it is put back.
 func (s *Service) Act(ctx context.Context, name, threadID, action string) error {
+	return s.act(ctx, name, threadID, "", action)
+}
+
+// ActOnMessage does what the user asked, as Act does, to one message of a conversation alone,
+// as when mail isn't grouped into conversations (5 units).
+func (s *Service) ActOnMessage(ctx context.Context, name, threadID, messageID, action string) error {
+	if messageID == "" {
+		return errors.New("no message to act on")
+	}
+	return s.act(ctx, name, threadID, messageID, action)
+}
+
+func (s *Service) act(ctx context.Context, name, threadID, messageID, action string) error {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -253,34 +301,51 @@ func (s *Service) Act(ctx context.Context, name, threadID, action string) error 
 		return fmt.Errorf("the account %q isn't open yet", name)
 	}
 	modify := func(add, remove []string) func(context.Context, *gmail.Provider) error {
+		if messageID != "" {
+			return func(ctx context.Context, p *gmail.Provider) error {
+				return p.ModifyMessage(ctx, messageID, add, remove)
+			}
+		}
 		return func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, add, remove) }
+	}
+	trash, untrash := func(ctx context.Context, p *gmail.Provider) error { return p.TrashThread(ctx, threadID) },
+		func(ctx context.Context, p *gmail.Provider) error { return p.UntrashThread(ctx, threadID) }
+	if messageID != "" {
+		trash = func(ctx context.Context, p *gmail.Provider) error { return p.TrashMessage(ctx, messageID) }
+		untrash = func(ctx context.Context, p *gmail.Provider) error { return p.UntrashMessage(ctx, messageID) }
+	}
+	relabel := func(add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
+		if messageID != "" {
+			what = strings.Replace(what, "the conversation", "the message", 1)
+		}
+		return s.relabel(ctx, y, db, threadID, messageID, add, remove, what, tell)
 	}
 	inbox, starred := []string{"INBOX"}, []string{"STARRED"}
 	switch action {
 	case "archive":
-		return s.relabel(ctx, y, db, threadID, nil, inbox, "the conversation is back in the inbox, as Gmail couldn't archive it", modify(nil, inbox))
+		return relabel(nil, inbox, "the conversation is back in the inbox, as Gmail couldn't archive it", modify(nil, inbox))
 	case "unarchive":
-		return s.relabel(ctx, y, db, threadID, inbox, nil, "the conversation is archived again, as Gmail couldn't move it to the inbox", modify(inbox, nil))
+		return relabel(inbox, nil, "the conversation is archived again, as Gmail couldn't move it to the inbox", modify(inbox, nil))
 	case "star":
-		return s.relabel(ctx, y, db, threadID, starred, nil, "the star is off again, as Gmail couldn't star the conversation", modify(starred, nil))
+		return relabel(starred, nil, "the star is off again, as Gmail couldn't star the conversation", modify(starred, nil))
 	case "unstar":
-		return s.relabel(ctx, y, db, threadID, nil, starred, "the star is back, as Gmail couldn't take it off", modify(nil, starred))
+		return relabel(nil, starred, "the star is back, as Gmail couldn't take it off", modify(nil, starred))
 	case "notspam":
-		return s.relabel(ctx, y, db, threadID, inbox, []string{"SPAM"}, "the conversation is in spam again, as Gmail couldn't move it to the inbox", modify(inbox, []string{"SPAM"}))
+		return relabel(inbox, []string{"SPAM"}, "the conversation is in spam again, as Gmail couldn't move it to the inbox", modify(inbox, []string{"SPAM"}))
 	case "unread":
-		return s.relabel(ctx, y, db, threadID, []string{"UNREAD"}, nil, "the conversation is read again, as Gmail couldn't mark it unread", modify([]string{"UNREAD"}, nil))
+		return relabel([]string{"UNREAD"}, nil, "the conversation is read again, as Gmail couldn't mark it unread", modify([]string{"UNREAD"}, nil))
 	case "read":
-		return s.relabel(ctx, y, db, threadID, nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't mark it read", modify(nil, []string{"UNREAD"}))
+		return relabel(nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't mark it read", modify(nil, []string{"UNREAD"}))
 	case "trash":
-		return s.relabel(ctx, y, db, threadID, []string{"TRASH"}, inbox, "the conversation is back in the inbox, as Gmail couldn't move it to the bin",
-			func(ctx context.Context, p *gmail.Provider) error { return p.TrashThread(ctx, threadID) })
+		return relabel([]string{"TRASH"}, inbox, "the conversation is back in the inbox, as Gmail couldn't move it to the bin",
+			trash)
 	case "untrash":
-		return s.relabel(ctx, y, db, threadID, inbox, []string{"TRASH"}, "the conversation is in the bin again, as Gmail couldn't take it out",
+		return relabel(inbox, []string{"TRASH"}, "the conversation is in the bin again, as Gmail couldn't take it out",
 			func(ctx context.Context, p *gmail.Provider) error {
-				if err := p.UntrashThread(ctx, threadID); err != nil {
+				if err := untrash(ctx, p); err != nil {
 					return err
 				}
-				return p.ModifyThread(ctx, threadID, inbox, nil)
+				return modify(inbox, nil)(ctx, p)
 			})
 	}
 	return fmt.Errorf("there is no action %q", action)
@@ -414,9 +479,9 @@ func (s *Service) Label(ctx context.Context, name, threadID, labelID string, on 
 	s.mu.Unlock()
 	change := []string{labelID}
 	if on {
-		return s.relabel(ctx, y, db, threadID, change, nil, "the label is off again, as Gmail couldn't put it on",
+		return s.relabel(ctx, y, db, threadID, "", change, nil, "the label is off again, as Gmail couldn't put it on",
 			func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, change, nil) })
 	}
-	return s.relabel(ctx, y, db, threadID, nil, change, "the label is back, as Gmail couldn't take it off",
+	return s.relabel(ctx, y, db, threadID, "", nil, change, "the label is back, as Gmail couldn't take it off",
 		func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, nil, change) })
 }

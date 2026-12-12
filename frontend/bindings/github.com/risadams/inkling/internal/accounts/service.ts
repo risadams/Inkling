@@ -37,6 +37,14 @@ export function Act(name: string, threadID: string, action: string): $Cancellabl
 }
 
 /**
+ * ActOnMessage does what the user asked, as Act does, to one message of a conversation alone,
+ * as when mail isn't grouped into conversations (5 units).
+ */
+export function ActOnMessage(name: string, threadID: string, messageID: string, action: string): $CancellablePromise<void> {
+    return $Call.ByID(2367506283, name, threadID, messageID, action);
+}
+
+/**
  * Agenda reads what the account's calendars hold between from and to, RFC 3339 times at most
  * 100 days apart: the calendars, and the events of those the user shows in Google Calendar.
  * A window the account keeps is read from the store; one it doesn't is asked of Google.
@@ -191,6 +199,14 @@ export function List(name: string, folder: string, after: string, limit: number)
 }
 
 /**
+ * ListMessages returns a page of one of an account's folders as List does, but a message a
+ * row, as Gmail lists mail that isn't grouped into conversations: each row says its message.
+ */
+export function ListMessages(name: string, folder: string, after: string, limit: number): $CancellablePromise<$models.Listing> {
+    return $Call.ByID(2123979107, name, folder, after, limit);
+}
+
+/**
  * Open returns a conversation's messages, oldest first, each with its body cleaned and
  * served in a frame of its own. Bodies not kept (older than the sync window) are fetched
  * from Gmail first, as the user's own work, and kept. The frames of the conversation opened
@@ -217,6 +233,14 @@ export function OpenAttachment(name: string, threadID: string, messageID: string
  */
 export function OpenIn(name: string, threadID: string, view: string): $CancellablePromise<$models.Message[] | null> {
     return $Call.ByID(339529092, name, threadID, view);
+}
+
+/**
+ * OpenMessage opens one message of a conversation alone, as OpenIn opens the whole of it, for
+ * mail not grouped into conversations: it is the one message shown, and the one marked read.
+ */
+export function OpenMessage(name: string, threadID: string, messageID: string, view: string): $CancellablePromise<$models.Message[] | null> {
+    return $Call.ByID(2920256990, name, threadID, messageID, view);
 }
 
 /**

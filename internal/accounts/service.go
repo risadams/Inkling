@@ -504,6 +504,11 @@ type syncing struct {
 
 	calendarKick    chan struct{} // the user asked for the calendars to be read again
 	calendarProblem string        // why the calendars couldn't be read last time, if they couldn't
+	// calendarMu is held while the calendars kept change: by a write the user made, or by a
+	// read being kept. calendarWrites counts the writes, so that a read begun before one is
+	// read again rather than kept over it.
+	calendarMu     sync.Mutex
+	calendarWrites int
 
 	mu          sync.Mutex
 	db          *store.Store

@@ -32,9 +32,13 @@
     folder = 'INBOX',
     labels = [],
     view = '',
+    messageID = '',
   }: {
     account: string
     threadID: string
+    // messageID is the one message shown, for mail not grouped into conversations; "" for the
+    // whole conversation. What is done is done to it alone.
+    messageID?: string
     folder?: string
     labels?: Folder[]
     // view is the window of its own the conversation is read in (internal/windows), or "" in
@@ -42,7 +46,7 @@
     view?: string
     close: () => void
     opened: () => void
-    acted: (action: string, thread: string) => void
+    acted: (action: string, thread: string, message: string) => void
     reply: (draft: Draft) => void
   } = $props()
 
@@ -181,7 +185,7 @@
     try {
       await Accounts.Label(account, threadID, id, on)
       labelled = on ? [...labelled, id] : labelled.filter((l) => l !== id)
-      acted('label', threadID)
+      acted('label', threadID, messageID)
     } catch (error) {
       failed = reason(error)
       box.checked = !on
@@ -236,12 +240,13 @@
   async function act(action: string) {
     // The conversation acted on: another may be open by the time Gmail answers.
     const thread = threadID
+    const message = messageID
     acting = true
     failed = ''
     try {
-      await Accounts.Act(account, thread, action)
+      await (message ? Accounts.ActOnMessage(account, thread, message, action) : Accounts.Act(account, thread, action))
       if (action === 'star' || action === 'unstar') starred = action === 'star'
-      acted(action, thread)
+      acted(action, thread, message)
     } catch (error) {
       failed = reason(error)
     } finally {
@@ -258,12 +263,18 @@
   // again once it opens, and that must not open it again.
   const name = $derived(account)
   const thread = $derived(threadID)
+  const only = $derived(messageID)
   $effect(() => {
-    const opening = { name, thread }
+    const opening = { name, thread, only }
     let current = true
     loading = true
     failed = ''
-    ;(view ? Accounts.OpenIn(opening.name, opening.thread, view) : Accounts.Open(opening.name, opening.thread)).then(
+    ;(opening.only
+      ? Accounts.OpenMessage(opening.name, opening.thread, opening.only, view)
+      : view
+        ? Accounts.OpenIn(opening.name, opening.thread, view)
+        : Accounts.Open(opening.name, opening.thread)
+    ).then(
       (list) => {
         if (!current) return
         messages = list ?? []

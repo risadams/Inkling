@@ -45,6 +45,7 @@ const (
 	CostProfile     = 1
 	CostHistory     = 2
 	CostModify      = 10  // threads.modify
+	CostModifyOne   = 5   // messages.modify, messages.trash and messages.untrash
 	CostAttachment  = 5   // messages.attachments.get
 	CostSend        = 100 // messages.send
 	CostSendAs      = 1
@@ -717,6 +718,40 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 					g.Relabel(m.ID, nil, []string{"TRASH"})
 				}
 			}
+		}
+		status, header, body = success(map[string]any{"id": id})
+		return status, header, body, true
+	case req.Method == http.MethodPost && strings.HasPrefix(path, "messages/") &&
+		(strings.HasSuffix(path, "/modify") || strings.HasSuffix(path, "/trash") || strings.HasSuffix(path, "/untrash")):
+		g.spend(CostModifyOne)
+		if refused := g.refused(); refused != 0 {
+			status, header, body = refusal(refused)
+			return status, header, body, true
+		}
+		id, verb, _ := strings.Cut(strings.TrimPrefix(path, "messages/"), "/")
+		g.mu.Lock()
+		_, known := g.byID[id]
+		gone := g.gone[id]
+		g.mu.Unlock()
+		if !known || gone {
+			status, header, body = refusal(http.StatusNotFound)
+			return status, header, body, true
+		}
+		switch verb {
+		case "trash":
+			g.Relabel(id, []string{"TRASH"}, nil)
+		case "untrash":
+			g.Relabel(id, nil, []string{"TRASH"})
+		default:
+			var asked struct {
+				AddLabelIDs    []string `json:"addLabelIds"`
+				RemoveLabelIDs []string `json:"removeLabelIds"`
+			}
+			if req.Body == nil || json.NewDecoder(req.Body).Decode(&asked) != nil {
+				status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Invalid request")
+				return status, header, body, true
+			}
+			g.Relabel(id, asked.AddLabelIDs, asked.RemoveLabelIDs)
 		}
 		status, header, body = success(map[string]any{"id": id})
 		return status, header, body, true

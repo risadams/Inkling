@@ -106,6 +106,16 @@ type Listing struct {
 // List returns a page of one of an account's folders, by its ID: the newest conversations,
 // or those after where an earlier page ended (after, as its Next gave). At most 1,000.
 func (s *Service) List(ctx context.Context, name, folder, after string, limit int) (Listing, error) {
+	return s.list(ctx, name, folder, after, limit, false)
+}
+
+// ListMessages returns a page of one of an account's folders as List does, but a message a
+// row, as Gmail lists mail that isn't grouped into conversations: each row says its message.
+func (s *Service) ListMessages(ctx context.Context, name, folder, after string, limit int) (Listing, error) {
+	return s.list(ctx, name, folder, after, limit, true)
+}
+
+func (s *Service) list(ctx context.Context, name, folder, after string, limit int, byMessage bool) (Listing, error) {
 	db, err := s.storeOf(name)
 	if err != nil {
 		return Listing{}, err
@@ -131,7 +141,13 @@ func (s *Service) List(ctx context.Context, name, folder, after string, limit in
 		if !known {
 			return Listing{}, fmt.Errorf("there is no inbox tab %q", tab)
 		}
-		list, next, err = db.Tab(ctx, category, from, limit)
+		if byMessage {
+			list, next, err = db.TabMessages(ctx, category, from, limit)
+		} else {
+			list, next, err = db.Tab(ctx, category, from, limit)
+		}
+	} else if byMessage {
+		list, next, err = db.Messages(ctx, folder, from, limit)
 	} else {
 		list, next, err = db.Conversations(ctx, folder, from, limit)
 	}

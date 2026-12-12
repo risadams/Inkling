@@ -105,11 +105,14 @@
 
   // The conversation being read, by its thread ID; "" for none. And the account it came to,
   // which in the shared inbox needn't be the one chosen.
+  // With mail listed a message a row, readingMessage is the one message open; "" otherwise.
   let reading = $state('')
   let readingIn = $state('')
+  let readingMessage = $state('')
   function read(c: Listed) {
     reading = c.ThreadID
     readingIn = c.account
+    readingMessage = c.MessageID
   }
   // The account a reply or an action goes out from: the open conversation's.
   const here = $derived(reading && readingIn ? readingIn : (selected?.name ?? ''))
@@ -119,10 +122,11 @@
 
   // The list's shortcuts; the reader has its own for the conversation open.
   let searchBox = $state<HTMLInputElement | null>(null)
-  // The conversation last open, so j and k go on from it once it is closed.
+  // The row last open, so j and k go on from it once it is closed.
+  const openKey = $derived(reading ? `${readingIn}\n${reading}\n${readingMessage}` : '')
   let lastRead = ''
   $effect(() => {
-    if (reading) lastRead = reading
+    if (openKey) lastRead = openKey
   })
   let helping = $state(false)
   // The command palette, on Ctrl+K (Command+K on a Mac), wherever the focus is.
@@ -147,7 +151,7 @@
       e.preventDefault()
       return
     }
-    const at = inbox.findIndex((c) => c.ThreadID === (reading || lastRead) && (!reading || c.account === readingIn))
+    const at = inbox.findIndex((c) => keyOf(c) === (openKey || lastRead))
     switch (key) {
       case 'j':
       case 'k': {
@@ -253,9 +257,9 @@
   let sentNote = $state(false)
 
   // What was just done to conversations that took them out of the list, with its undoing.
-  let done = $state<{ text: string; items: { account: string; thread: string }[]; undo: string } | null>(null)
+  let done = $state<{ text: string; items: Acted[]; undo: string } | null>(null)
   let doneTimer: ReturnType<typeof setTimeout> | undefined
-  function acted(account: string, thread: string, action: string) {
+  function acted(account: string, thread: string, action: string, message = '') {
     if (selected) void loadInbox(selected.name)
     changed()
     // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
@@ -264,13 +268,18 @@
     if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash')) reading = ''
     if (action !== 'archive' && action !== 'trash') return
     if (reading === thread) reading = ''
-    tell(action, [{ account, thread }])
+    tell(action, [{ account, thread, message }])
   }
-  function tell(action: string, items: { account: string; thread: string }[]) {
+  // What was acted on: a conversation, or one message of it (message).
+  type Acted = { account: string; thread: string; message: string }
+  const actOn = ({ account, thread, message }: Acted, action: string) =>
+    message ? Accounts.ActOnMessage(account, thread, message, action) : Accounts.Act(account, thread, action)
+  function tell(action: string, items: Acted[]) {
     clearTimeout(doneTimer)
     const n = items.length
+    const things = items.every((i) => i.message) ? 'messages' : 'conversations'
     done = {
-      text: action === 'archive' ? (n === 1 ? 'Archived.' : `${n} conversations archived.`) : n === 1 ? 'Moved to the bin.' : `${n} conversations moved to the bin.`,
+      text: action === 'archive' ? (n === 1 ? 'Archived.' : `${n} ${things} archived.`) : n === 1 ? 'Moved to the bin.' : `${n} ${things} moved to the bin.`,
       items,
       undo: action === 'archive' ? 'unarchive' : 'untrash',
     }
@@ -281,7 +290,7 @@
     const { items, undo } = done
     done = null
     const failures: string[] = []
-    await Promise.all(items.map(({ account, thread }) => Accounts.Act(account, thread, undo).catch((error: unknown) => failures.push(reason(error)))))
+    await Promise.all(items.map((item) => actOn(item, undo).catch((error: unknown) => failures.push(reason(error)))))
     if (failures.length) inboxFailed = failures[0]
     if (selected) void loadInbox(selected.name)
     changed()
@@ -301,6 +310,14 @@
   let tabsOf = $state<Record<string, Folder[]>>({})
   let splitInbox = $state(localStorage.getItem('inkling.inbox.tabs') !== 'off')
   $effect(() => localStorage.setItem('inkling.inbox.tabs', splitInbox ? 'on' : 'off'))
+  // Mail grouped into conversations, a row each, or listed a message a row, as Gmail's
+  // conversation view on or off: a setting kept on this computer. Changed, the row open closes.
+  let grouped = $state(localStorage.getItem('inkling.mail.conversations') !== 'off')
+  $effect(() => localStorage.setItem('inkling.mail.conversations', grouped ? 'on' : 'off'))
+  function group(on: boolean) {
+    grouped = on
+    reading = ''
+  }
   let tab = $state('INBOX:PRIMARY')
   const tabs = $derived(splitInbox && selected ? (tabsOf[selected.name] ?? []) : [])
   const listed = $derived(folder === 'INBOX' && !shared && tabs.length > 0 ? tab : folder)
@@ -363,7 +380,7 @@
   // The conversations chosen to act on together, by account and thread; and the one last
   // chosen, from which a shift-click chooses all between.
   const picked = new SvelteSet<string>()
-  const keyOf = (c: Listed) => `${c.account}\n${c.ThreadID}`
+  const keyOf = (c: Listed) => `${c.account}\n${c.ThreadID}\n${c.MessageID}`
   const pickedRows = $derived(inbox.filter((c) => picked.has(keyOf(c))))
   const allPicked = $derived(inbox.length > 0 && pickedRows.length === inbox.length)
   let anchor = ''
@@ -389,11 +406,11 @@
   // Does one thing to every conversation chosen, each in its own account.
   let bulk = $state('')
   async function actOnPicked(action: string) {
-    const rows = pickedRows.map((c) => ({ account: c.account, thread: c.ThreadID }))
+    const rows = pickedRows.map((c) => ({ account: c.account, thread: c.ThreadID, message: c.MessageID }))
     if (rows.length === 0) return
     bulk = action
     const failures: string[] = []
-    await Promise.all(rows.map(({ account, thread }) => Accounts.Act(account, thread, action).catch((error: unknown) => failures.push(reason(error)))))
+    await Promise.all(rows.map((row) => actOn(row, action).catch((error: unknown) => failures.push(reason(error)))))
     bulk = ''
     picked.clear()
     inboxFailed = failures[0] ?? ''
@@ -410,8 +427,10 @@
     const finding = searched
     const all = shared
     const names = all ? accounts.map((a) => a.name) : [name]
-    const key = all ? `shared\n${finding}` : finding ? `${name}\nsearch\n${finding}` : `${name}\n${shown}`
-    const still = () => selected?.name === name && shared === all && searched === finding && (all || finding || listed === shown)
+    const byConversation = grouped
+    const key = (all ? `shared\n${finding}` : finding ? `${name}\nsearch\n${finding}` : `${name}\n${shown}`) + (byConversation ? '' : '\nmessages')
+    const still = () =>
+      selected?.name === name && shared === all && searched === finding && grouped === byConversation && (all || finding || listed === shown)
     void loadFolders(names)
     try {
       // Read again, as many as are shown, so a page the user asked for stays. Untracked: the
@@ -423,7 +442,7 @@
             const gmail = fromGmail[`${n}\n${finding}`]
             return [n, union((await Accounts.Search(n, finding, 200)) ?? [], Array.isArray(gmail) ? gmail : [])] as const
           }
-          const listing = await Accounts.List(n, all ? 'INBOX' : shown, '', limit)
+          const listing = await (byConversation ? Accounts.List : Accounts.ListMessages)(n, all ? 'INBOX' : shown, '', limit)
           if (!all) next = still() ? listing.next : next
           return [n, listing.conversations ?? []] as const
         }),
@@ -457,10 +476,11 @@
     const shown = listed
     more = true
     try {
-      const listing = await Accounts.List(name, shown, next, 100)
-      if (selected?.name === name && listed === shown) {
-        const have = new Set(inbox.map((c) => c.ThreadID))
-        inbox = [...inbox, ...merged([[name, (listing.conversations ?? []).filter((c) => !have.has(c.ThreadID))]])]
+      const byConversation = grouped
+      const listing = await (byConversation ? Accounts.List : Accounts.ListMessages)(name, shown, next, 100)
+      if (selected?.name === name && listed === shown && grouped === byConversation) {
+        const have = new Set(inbox.map(keyOf))
+        inbox = [...inbox, ...merged([[name, listing.conversations ?? []]]).filter((c) => !have.has(keyOf(c)))]
         next = listing.next
       }
     } catch (error) {
@@ -524,7 +544,7 @@
   // every few seconds while one runs.
   $effect(() => {
     const name = selected?.name
-    const key = shared ? `shared\n${searched}` : searched ? `${name}\nsearch\n${searched}` : `${name}\n${listed}`
+    const key = (shared ? `shared\n${searched}` : searched ? `${name}\nsearch\n${searched}` : `${name}\n${listed}`) + (grouped ? '' : '\nmessages')
     for (const a of accounts) {
       void a.stage
       void a.changed
@@ -808,6 +828,10 @@
             <h2 class="meta">Inbox</h2>
             <label class="small"><input type="checkbox" bind:checked={splitInbox} /> Split the inbox into Gmail's tabs: Primary, Social, Promotions, Updates and Forums</label>
             <p class="small">For an account that sorts its mail into them in Gmail.</p>
+            <label class="small"
+              ><input type="checkbox" checked={grouped} onchange={(e) => group(e.currentTarget.checked)} /> Group mail into conversations</label
+            >
+            <p class="small">Off, each message is a row of its own, opened, marked and moved alone. A search still finds conversations.</p>
           </div>
           <div class="settings-account">
             <h2 class="meta">Calendar</h2>
@@ -890,8 +914,8 @@
             <p class="empty">{(shared ? accounts.some(busy) : busy(selected)) ? `Fetching ${where}…` : `Nothing in ${where}.`}</p>
           {:else}
             <ul aria-label="Conversations">
-              {#each inbox as c (`${c.account}\n${c.ThreadID}`)}
-                {@const isOpen = reading === c.ThreadID && readingIn === c.account}
+              {#each inbox as c (keyOf(c))}
+                {@const isOpen = openKey === keyOf(c)}
                 <li class:unread={c.Unread} class:current={isOpen} class:chosen={picked.has(keyOf(c))}>
                   <input
                     class="pick"
@@ -931,10 +955,10 @@
           {/key}
         {:else if selected && reading}
           {#key here}
-            <Reader account={here} threadID={reading} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
+            <Reader account={here} threadID={reading} messageID={readingMessage} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
-            }} acted={(action, thread) => acted(here, thread, action)} reply={startCompose} />
+            }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} />
           {/key}
         {/if}
       {/if}

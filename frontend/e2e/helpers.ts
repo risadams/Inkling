@@ -33,5 +33,6 @@ export const conversation = (n: number, over: Partial<Conversation> = {}): Conve
   Unread: false,
   Starred: false,
   Attachments: false,
+  MessageID: '',
   ...over,
 })

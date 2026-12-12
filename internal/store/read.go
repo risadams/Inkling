@@ -23,6 +23,9 @@ type Conversation struct {
 	Unread      bool // whether any of its messages is unread
 	Starred     bool // whether any is starred
 	Attachments bool // whether any brings a file
+	// MessageID is the message the row is, in a list of messages one a row (Messages); "" in a
+	// list of conversations.
+	MessageID string
 }
 
 // Count is what the list says about a label: the messages that carry it, the conversations
@@ -104,6 +107,70 @@ func (s *Store) TabCount(ctx context.Context, category string) (Count, error) {
 	err = s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(i.unread > 0), 0) FROM thread_labels i
 		WHERE i.label = 'INBOX' AND `+where, args...).Scan(&c.Threads, &c.UnreadThreads)
 	return c, err
+}
+
+// Messages returns a page of the messages under a label, one a row, newest first, as Gmail
+// lists mail that isn't grouped into conversations, and where the next page begins.
+func (s *Store) Messages(ctx context.Context, label string, after Page, limit int) ([]Conversation, Page, error) {
+	return s.messages(ctx, label, "", nil, after, limit)
+}
+
+// TabMessages returns a page of the messages in one of the inbox's tabs, one a row: those of
+// the conversations in it.
+func (s *Store) TabMessages(ctx context.Context, category string, after Page, limit int) ([]Conversation, Page, error) {
+	where, args, err := inTab(category)
+	if err != nil {
+		return nil, after, err
+	}
+	return s.messages(ctx, "INBOX", `EXISTS (SELECT 1 FROM thread_labels i WHERE i.thread = m.thread AND i.label = 'INBOX' AND `+where+`)`, args, after, limit)
+}
+
+// messages returns a page of the messages under a label, as m, that meet the condition
+// where, if there is one. A page runs by when each came, then by the message.
+func (s *Store) messages(ctx context.Context, label, where string, whereArgs []any, after Page, limit int) ([]Conversation, Page, error) {
+	query := `SELECT m.message, m.received, m.id, t.id, m.subject, m.snippet, m.from_name, m.from_email, m.attachments != '[]',
+			EXISTS (SELECT 1 FROM message_labels WHERE label = '` + unread + `' AND message = m.message),
+			EXISTS (SELECT 1 FROM message_labels WHERE label = '` + starred + `' AND message = m.message)
+		FROM message_labels l JOIN messages m ON m.message = l.message JOIN threads t ON t.thread = m.thread
+		WHERE l.label = ?`
+	args := []any{label}
+	if after.started {
+		query += ` AND (m.received, m.message) < (?, ?)`
+		args = append(args, after.newest, after.thread)
+	}
+	if where != "" {
+		query += ` AND ` + where
+		args = append(args, whereArgs...)
+	}
+	query += ` ORDER BY m.received DESC, m.message DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, after, err
+	}
+	var list []Conversation
+	next := after
+	for rows.Next() {
+		var c Conversation
+		var message, received int64
+		var name, email string
+		if err := rows.Scan(&message, &received, &c.MessageID, &c.ThreadID, &c.Subject, &c.Snippet, &name, &email, &c.Attachments, &c.Unread, &c.Starred); err != nil {
+			_ = rows.Close()
+			return nil, after, err
+		}
+		c.Newest, c.Messages = time.UnixMilli(received).UTC(), 1
+		who := name
+		if who == "" {
+			who = email
+		}
+		c.From = []string{who}
+		list = append(list, c)
+		next = Page{newest: received, thread: message, started: true}
+	}
+	if err := closeRows(rows); err != nil {
+		return nil, after, err
+	}
+	return list, next, nil
 }
 
 // conversations returns a page of the conversations under a label, as i, that meet the

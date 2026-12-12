@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -51,6 +53,9 @@ type Options struct {
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)
+	// OpenFile opens a file in the app the system gives its kind. Required for
+	// OpenAttachment.
+	OpenFile func(path string) error
 	// PickFiles asks the user for files to attach: the app's open dialog. It gives none when
 	// the user decides not to. Required for PickFiles.
 	PickFiles func() ([]string, error)
@@ -106,6 +111,8 @@ func (s *Service) start(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.book = b
+	// Attachments opened last time have been read by the apps that had them.
+	_ = os.RemoveAll(filepath.Join(s.o.Folder, openedFolder))
 	s.ctx, s.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	s.started = true
 	for _, a := range b.Accounts {

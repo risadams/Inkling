@@ -66,6 +66,7 @@ func main() {
 	// The browser is opened once the app exists: sign-in can't begin before the page asks.
 	accountService := newAccounts(folder, way, frames,
 		func(address string) error { return app.Browser.OpenURL(address) },
+		func(path string) error { return app.Browser.OpenFile(path) },
 		func(name string) (string, error) {
 			return app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true).PromptForSingleSelection()
 		},

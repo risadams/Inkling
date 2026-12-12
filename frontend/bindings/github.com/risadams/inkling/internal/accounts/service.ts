@@ -152,6 +152,16 @@ export function Open(name: string, threadID: string): $CancellablePromise<$model
 }
 
 /**
+ * OpenAttachment opens a message's attachment n in the app the system gives its kind: it is
+ * fetched from Gmail into a folder of its own under the data folder, which only the user may
+ * read, and handed to the system. A file that runs as a program, or that the system would
+ * open by running one of its own, is refused: the user can save it and open it themselves.
+ */
+export function OpenAttachment(name: string, threadID: string, messageID: string, n: number): $CancellablePromise<void> {
+    return $Call.ByID(2473667098, name, threadID, messageID, n);
+}
+
+/**
  * Original fetches every line of a message's header, as it came, for the user to read: who
  * handed it on, and what the servers on the way said of it. The store keeps only the lines
  * Inkling uses, so this asks Gmail.

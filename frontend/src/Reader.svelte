@@ -59,6 +59,19 @@
     }
   }
   let saving = $state('')
+  let opening = $state('')
+  async function openFile(messageID: string, n: number) {
+    failed = ''
+    saved = ''
+    opening = `${messageID}/${n}`
+    try {
+      await Accounts.OpenAttachment(account, threadID, messageID, n)
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      opening = ''
+    }
+  }
   async function saveFile(messageID: string, n: number) {
     failed = ''
     saved = ''
@@ -343,15 +356,11 @@
               <ul class="files" aria-label="Attachments">
                 {#each m.attachments as file, n (n)}
                   <li>
-                    <button
-                      title="Save {file.name || 'the attachment'}"
-                      disabled={saving === `${m.id}/${n}`}
-                      onclick={() => saveFile(m.id, n)}
-                    >
+                    <button class="open-file" aria-label="Open {file.name || 'the attachment'}, {fileSize(file.size)}" title="Open {file.name || 'the attachment'}" disabled={opening === `${m.id}/${n}`} onclick={() => openFile(m.id, n)}>
                       <span class="file-icon"><Icon name="draft" size={18} /></span>
                       <span class="file"><span class="file-name">{file.name || 'Unnamed file'}</span> <span class="mono">{fileSize(file.size)}</span></span>
-                      <span class="save">Save</span>
                     </button>
+                    <button class="save" aria-label="Save {file.name || 'the attachment'}" title="Save {file.name || 'the attachment'}" disabled={saving === `${m.id}/${n}`} onclick={() => saveFile(m.id, n)}>Save</button>
                   </li>
                 {/each}
               </ul>
@@ -596,19 +605,23 @@
     list-style: none;
   }
   .files li {
-    border: 0;
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    overflow: hidden;
   }
   .files button {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 8px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 0;
+    border-radius: 0;
     background: none;
     text-align: left;
   }
-  .files button:hover {
+  .files button:hover:not(:disabled) {
     background: var(--rule);
   }
   .file-icon {
@@ -623,8 +636,8 @@
     font-weight: 500;
     color: var(--ink);
   }
-  .save {
-    margin-left: 8px;
+  .files .save {
+    border-left: 1px dashed var(--edge);
     font-weight: 500;
     color: var(--ink-soft);
   }

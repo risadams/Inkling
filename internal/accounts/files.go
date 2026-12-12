@@ -49,6 +49,66 @@ func (s *Service) SaveAttachment(ctx context.Context, name, threadID, messageID 
 	return path, nil
 }
 
+// OpenAttachment opens a message's attachment n in the app the system gives its kind: it is
+// fetched from Gmail into a folder of its own under the data folder, which only the user may
+// read, and handed to the system. A file that runs as a program, or that the system would
+// open by running one of its own, is refused: the user can save it and open it themselves.
+func (s *Service) OpenAttachment(ctx context.Context, name, threadID, messageID string, n int) error {
+	if s.o.OpenFile == nil {
+		return errors.New("accounts: no way to open a file")
+	}
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return err
+	}
+	suggested, err := s.attachmentName(ctx, name, threadID, messageID, n)
+	if err != nil {
+		return err
+	}
+	file := safeName(suggested)
+	if runs(file) {
+		return fmt.Errorf("%s could run as a program, so Inkling doesn't open it: save it, and open it yourself if you trust it", file)
+	}
+	_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+	if err != nil {
+		return err
+	}
+	opened := filepath.Join(s.o.Folder, openedFolder)
+	if err := os.MkdirAll(opened, 0o700); err != nil {
+		return err
+	}
+	// A folder for each file, so two attachments of the same name don't meet.
+	dir, err := os.MkdirTemp(opened, "file-")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, file)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		return err
+	}
+	return s.o.OpenFile(path)
+}
+
+// openedFolder is where attachments opened in other apps are put, under the data folder. It
+// is emptied when Inkling starts: by then the apps that had them have read them.
+const openedFolder = "opened"
+
+// risky are the kinds of file a system runs, or opens by running something, rather than show:
+// programs, scripts, installers, shortcuts and disk images, on Windows, macOS and Linux.
+var risky = []string{
+	".exe", ".com", ".bat", ".cmd", ".scr", ".pif", ".msi", ".msp", ".msix", ".appx", ".cpl", ".dll",
+	".js", ".jse", ".vbs", ".vbe", ".wsf", ".wsh", ".ps1", ".psm1", ".hta", ".lnk", ".url", ".reg", ".jar",
+	".app", ".command", ".pkg", ".dmg", ".workflow", ".terminal", ".sh", ".bash", ".zsh", ".csh",
+	".desktop", ".run", ".bin", ".appimage", ".deb", ".rpm", ".py", ".pl", ".rb", ".iso", ".img",
+	".vhd", ".vhdx", ".scf", ".inf", ".application", ".gadget", ".msc", ".settingcontent-ms",
+	".docm", ".xlsm", ".pptm", ".dotm", ".xltm",
+}
+
+// runs says whether a file's name marks it as one the system would run.
+func runs(file string) bool {
+	return slices.Contains(risky, strings.ToLower(filepath.Ext(strings.TrimRight(file, ". "))))
+}
+
 // Original fetches every line of a message's header, as it came, for the user to read: who
 // handed it on, and what the servers on the way said of it. The store keeps only the lines
 // Inkling uses, so this asks Gmail.

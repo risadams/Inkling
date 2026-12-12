@@ -257,3 +257,112 @@ func attachmentNames(t *testing.T, raw []byte) []string {
 		}
 	}
 }
+
+func TestOpeningAnAttachment(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		var m accounttest.Message
+		for each := range account.Messages() {
+			if len(each.Attachments) > 0 && each.Has("INBOX") && !each.Has("SPAM") && !each.Has("TRASH") && accounttest.Now.Sub(each.Time) < 20*24*time.Hour {
+				m = each
+				break
+			}
+		}
+		if m.ID == "" {
+			t.Fatal("no recent message with an attachment")
+		}
+		var opened []string
+		r.openFile = func(path string) error {
+			opened = append(opened, path)
+			return nil
+		}
+		r.frames = &framer{}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		db, err := s.storeOf(a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Fetched into a folder of its own, under the data folder, as Gmail has it, and handed
+		// to the system.
+		if err := s.OpenAttachment(t.Context(), a.Name, m.ThreadID, m.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 1 {
+			t.Fatalf("opened %q", opened)
+		}
+		path := opened[0]
+		if filepath.Base(path) != safeName(m.Attachments[0].Name) || !strings.HasPrefix(path, filepath.Join(r.folder, openedFolder)+string(filepath.Separator)) {
+			t.Errorf("opened %q", path)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, gmailtest.FileOf(m, 0)) {
+			t.Errorf("opened %d bytes that aren't the attachment's", len(got))
+		}
+
+		// The same one again goes to a folder of its own, beside the first.
+		if err := s.OpenAttachment(t.Context(), a.Name, m.ThreadID, m.ID, 0); err != nil {
+			t.Fatal(err)
+		}
+		if len(opened) != 2 || opened[1] == opened[0] || filepath.Base(opened[1]) != filepath.Base(opened[0]) {
+			t.Errorf("opened %q", opened)
+		}
+
+		// A program is refused, whatever its case, before anything is fetched.
+		for _, evil := range []string{"setup.EXE", "invoice.pdf.js", "notes.command", "macro.xlsm", "trailing.bat. "} {
+			if _, err := db.DB().Exec(`UPDATE messages SET attachments = json_set(attachments, '$[0].name', ?) WHERE id = ?`, evil, m.ID); err != nil {
+				t.Fatal(err)
+			}
+			before := r.google.gmail.Units()
+			err := s.OpenAttachment(t.Context(), a.Name, m.ThreadID, m.ID, 0)
+			if err == nil || !strings.Contains(err.Error(), "could run as a program") {
+				t.Errorf("%s: %v", evil, err)
+			}
+			if spent := r.google.gmail.Units() - before; spent != 0 {
+				t.Errorf("%s: %d units spent on a file not opened", evil, spent)
+			}
+		}
+		if len(opened) != 2 {
+			t.Errorf("opened %q", opened)
+		}
+
+		// No such attachment.
+		if err := s.OpenAttachment(t.Context(), a.Name, m.ThreadID, m.ID, len(m.Attachments)); err == nil {
+			t.Error("opened an attachment the message hasn't")
+		}
+
+		// What was opened is gone when Inkling starts again.
+		s.stop()
+		again := r.service(t) // which starts it
+		defer again.stop()
+		settle(t, again)
+		if _, err := os.Stat(filepath.Join(r.folder, openedFolder)); !os.IsNotExist(err) {
+			t.Errorf("the opened folder is still there: %v", err)
+		}
+	})
+}
+
+func TestWhatRunsIsKnownByItsEnding(t *testing.T) {
+	for name, want := range map[string]bool{
+		"report.pdf": false, "photo.JPG": false, "notes.txt": false, "archive.zip": false, "letter.docx": false,
+		"setup.exe": true, "Setup.Exe": true, "run.sh": true, "x.app": true, "a.ps1": true, "b.lnk": true, "c.msi": true,
+		"invoice.pdf.vbs": true, "macro.docm": true, "no-ending": false, "dots.bat...": true,
+	} {
+		if got := runs(name); got != want {
+			t.Errorf("runs(%q) = %v", name, got)
+		}
+	}
+}

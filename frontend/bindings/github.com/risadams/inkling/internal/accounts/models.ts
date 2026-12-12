@@ -96,6 +96,22 @@ export interface Folder {
 }
 
 /**
+ * Invitation is an event a message invites the account to, so that it may be answered where
+ * the invitation is read.
+ */
+export interface Invitation {
+    /**
+     * Event is the time of it to show: the next, or if every kept time is past, the last.
+     */
+    "event": calendar$0.Event;
+
+    /**
+     * Every says it repeats: answering it answers every time.
+     */
+    "every": boolean;
+}
+
+/**
  * Listing is a page of a folder's conversations, newest first.
  */
 export interface Listing {
@@ -145,6 +161,12 @@ export interface Message {
      * Blocked is how many remote images were removed from it (ADR 0007).
      */
     "blocked": number;
+
+    /**
+     * Invitation is the event it invites the account to, when it is an invitation to one
+     * kept here; nil otherwise.
+     */
+    "invitation": Invitation | null;
 }
 
 /**

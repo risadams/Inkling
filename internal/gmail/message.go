@@ -134,6 +134,10 @@ func (m *message) body() store.Body {
 			if !page {
 				b.HTML, page = p.text(), true
 			}
+		case "text/calendar", "application/ics":
+			if b.Invitation == "" {
+				b.Invitation = invitation(p.text())
+			}
 		}
 	})
 	return b

@@ -10,6 +10,7 @@ export type {
     Agenda,
     Check,
     Folder,
+    Invitation,
     Listing,
     Message,
     Quota,

@@ -105,6 +105,9 @@ type Event struct {
 	// calendar's are its.
 	Reminders    []int `json:"reminders"`
 	OwnReminders bool  `json:"ownReminders"`
+	// UID is its iCalendar UID, which invitations to it by email give; every time of a
+	// repeating event has its series'.
+	UID string `json:"uid"`
 }
 
 // RemindersOf are the minutes before an event starts that it reminds of it on screen: its
@@ -198,6 +201,7 @@ func (p *Provider) Calendars(ctx context.Context) ([]Calendar, error) {
 // event is an event as the API gives it.
 type event struct {
 	ID          string `json:"id"`
+	ICalUID     string `json:"iCalUID"`
 	Status      string `json:"status"`
 	Summary     string `json:"summary"`
 	Description string `json:"description"`
@@ -270,6 +274,7 @@ func (e event) read(calendarID string) Event {
 		ID: e.ID, CalendarID: calendarID, Summary: e.Summary, Location: e.Location, Notes: e.Description,
 		Status: e.Status, Repeats: e.Recurring != "", Series: e.Recurring, Meeting: e.HangoutLink,
 		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
+		UID:       e.ICalUID,
 	}
 	// Left out, or useDefault, they are the calendar's; useDefault false with no overrides is
 	// none at all.

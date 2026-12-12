@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/clean"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
@@ -41,6 +42,35 @@ type Message struct {
 	Frame string `json:"frame"`
 	// Blocked is how many remote images were removed from it (ADR 0007).
 	Blocked int `json:"blocked"`
+	// Invitation is the event it invites the account to, when it is an invitation to one
+	// kept here; nil otherwise.
+	Invitation *Invitation `json:"invitation"`
+}
+
+// Invitation is an event a message invites the account to, so that it may be answered where
+// the invitation is read.
+type Invitation struct {
+	// Event is the time of it to show: the next, or if every kept time is past, the last.
+	Event calendar.Event `json:"event"`
+	// Every says it repeats: answering it answers every time.
+	Every bool `json:"every"`
+}
+
+// invitation finds the kept event a message's invitation is to, if it is one the account
+// was invited to rather than organised.
+func invitation(ctx context.Context, db *store.Store, uid string, now time.Time) *Invitation {
+	events, err := db.Invited(ctx, uid)
+	if err != nil || len(events) == 0 || events[0].Organiser.Self {
+		return nil
+	}
+	shown := events[len(events)-1]
+	for _, e := range events {
+		if _, end := calendar.Span(e, time.Local); end.After(now) {
+			shown = e
+			break
+		}
+	}
+	return &Invitation{Event: shown, Every: shown.Series != ""}
 }
 
 // Open returns a conversation's messages, oldest first, each with its body cleaned and
@@ -89,6 +119,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			result := cleaned(b, images)
 			m.Frame, m.Blocked = s.o.Frames.Show(result.HTML), len(result.Blocked)
 			shown = append(shown, m.Frame)
+			m.Invitation = invitation(ctx, db, b.Invitation, s.o.Now())
 		}
 		messages = append(messages, m)
 	}

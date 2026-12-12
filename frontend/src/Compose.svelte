@@ -6,6 +6,7 @@
   import AddressField from './lib/AddressField.svelte'
   import Icon from './lib/Icon.svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import type { Identity } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
   import { untrack } from 'svelte'
@@ -18,6 +19,7 @@
   // hold is how long the mailbox holds a message before it goes, in seconds: with any, Send
   // saves the draft and gives it to the mailbox to hold, where it can be taken back; with none,
   // it is sent here. problem is why it came back, when sending it failed.
+  // alone is a composer in a window of its own, which has no Pop out.
   let {
     account,
     draft,
@@ -25,7 +27,8 @@
     sent,
     hold = 0,
     problem = '',
-  }: { account: string; draft: Draft; close: () => void; sent: (held?: Draft) => void; hold?: number; problem?: string } = $props()
+    alone = false,
+  }: { account: string; draft: Draft; close: () => void; sent: (held?: Draft) => void; hold?: number; problem?: string; alone?: boolean } = $props()
 
   const start = untrack(() => draft)
   let from = $state(start.from.email)
@@ -187,6 +190,19 @@
     await save()
     close()
   }
+  // The message goes on in a window of its own: saved first if it was written in, or as it
+  // started if not, so the new window signs it as this one did.
+  async function popOut() {
+    await save()
+    const d = written === untouched && !draftId ? { ...start, from: current().from } : current()
+    try {
+      await Windows.Compose(account, d)
+    } catch (error) {
+      failed = reason(error)
+      return
+    }
+    close()
+  }
   async function discard() {
     await saves
     try {
@@ -225,6 +241,9 @@
   <header>
     <h2 id="compose-heading">{start.draftId ? 'Draft' : start.threadId ? 'Reply' : start.subject.startsWith('Fwd:') ? 'Forward' : 'New message'}</h2>
     <span class="meta" role="status">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'Saved to Drafts' : ''}</span>
+    {#if !alone}
+      <button class="plain" title="Go on writing in a window of its own" onclick={() => void popOut()}>Pop out</button>
+    {/if}
     <button class="quiet" onclick={keep}>Close</button>
     <button class="plain" onclick={discard}>Discard</button>
   </header>

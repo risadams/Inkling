@@ -20,6 +20,7 @@ import (
 	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/links"
 	"github.com/risadams/inkling/internal/shell"
+	"github.com/risadams/inkling/internal/windows"
 )
 
 // The built frontend. The folder must exist before this package compiles: `wails3 build`
@@ -75,6 +76,22 @@ func main() {
 		},
 		notices)
 
+	// A message being written can have a window of its own (internal/windows): Inkling's own
+	// page, handed the key as the main window is.
+	composeWindows := windows.New(
+		func(name, title, path string) {
+			w := app.Window.NewWithOptions(application.WebviewWindowOptions{Name: name, Title: title, Width: 760, Height: 760, URL: path})
+			w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
+				w.ExecJS(gate.Script())
+			})
+		},
+		func(name string) {
+			if w, ok := app.Window.GetByName(name); ok {
+				w.Close()
+			}
+		},
+	)
+
 	app = application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
@@ -84,6 +101,7 @@ func main() {
 			application.NewService(&notificationsLifecycle{notices}),
 			application.NewService(accountService),
 			application.NewService(clicked),
+			application.NewService(composeWindows),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

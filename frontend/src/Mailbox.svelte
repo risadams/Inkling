@@ -290,6 +290,16 @@
   const unreadAll = $derived(accounts.reduce((n, a) => n + unreadOf(a.name), 0))
   const folderName = $derived(folders.find((f) => f.id === folder)?.name ?? 'Inbox')
 
+  // The inbox split into Gmail's tabs, for an account that sorts its mail into them, unless
+  // the user would rather have it whole: a setting kept on this computer. listed is what the
+  // list shows: the folder, or the inbox's tab.
+  let tabsOf = $state<Record<string, Folder[]>>({})
+  let splitInbox = $state(localStorage.getItem('inkling.inbox.tabs') !== 'off')
+  $effect(() => localStorage.setItem('inkling.inbox.tabs', splitInbox ? 'on' : 'off'))
+  let tab = $state('INBOX:PRIMARY')
+  const tabs = $derived(splitInbox && selected ? (tabsOf[selected.name] ?? []) : [])
+  const listed = $derived(folder === 'INBOX' && !shared && tabs.length > 0 ? tab : folder)
+
   // What is typed in the search box, and what was searched for: the list shows what that
   // finds, in place of the folder, until it is cleared.
   let query = $state('')
@@ -391,12 +401,12 @@
   // The list for the account chosen, or for all of them in the shared inbox. `name` is the
   // account chosen when the read began; a read for one no longer shown is dropped.
   async function loadInbox(name: string) {
-    const shown = folder
+    const shown = listed
     const finding = searched
     const all = shared
     const names = all ? accounts.map((a) => a.name) : [name]
     const key = all ? `shared\n${finding}` : finding ? `${name}\nsearch\n${finding}` : `${name}\n${shown}`
-    const still = () => selected?.name === name && shared === all && searched === finding && (all || finding || folder === shown)
+    const still = () => selected?.name === name && shared === all && searched === finding && (all || finding || listed === shown)
     void loadFolders(names)
     try {
       // Read again, as many as are shown, so a page the user asked for stays. Untracked: the
@@ -431,6 +441,7 @@
     for (const n of new Set([...names, ...accounts.map((a) => a.name)])) {
       try {
         foldersOf[n] = (await Accounts.Folders(n)) ?? []
+        tabsOf[n] = (await Accounts.Tabs(n)) ?? []
       } catch {
         // The list says what went wrong; a count left as it was is no harm.
       }
@@ -438,11 +449,11 @@
   }
 
   async function showMore(name: string) {
-    const shown = folder
+    const shown = listed
     more = true
     try {
       const listing = await Accounts.List(name, shown, next, 100)
-      if (selected?.name === name && folder === shown) {
+      if (selected?.name === name && listed === shown) {
         const have = new Set(inbox.map((c) => c.ThreadID))
         inbox = [...inbox, ...merged([[name, (listing.conversations ?? []).filter((c) => !have.has(c.ThreadID))]])]
         next = listing.next
@@ -473,6 +484,7 @@
     settingsOpen = false
     reading = ''
     folder = 'INBOX'
+    tab = 'INBOX:PRIMARY'
     clearSearch()
   }
 
@@ -485,6 +497,7 @@
     settingsOpen = false
     reading = ''
     folder = 'INBOX'
+    tab = 'INBOX:PRIMARY'
     clearSearch()
   }
 
@@ -492,6 +505,7 @@
     calendarOpen = false
     settingsOpen = false
     folder = id
+    tab = 'INBOX:PRIMARY'
     reading = ''
     clearSearch()
   }
@@ -505,7 +519,7 @@
   // every few seconds while one runs.
   $effect(() => {
     const name = selected?.name
-    const key = shared ? `shared\n${searched}` : searched ? `${name}\nsearch\n${searched}` : `${name}\n${folder}`
+    const key = shared ? `shared\n${searched}` : searched ? `${name}\nsearch\n${searched}` : `${name}\n${listed}`
     for (const a of accounts) {
       void a.stage
       void a.changed
@@ -786,6 +800,11 @@
             <p class="small">A message held when Inkling closes stays in Drafts, unsent.</p>
           </div>
           <div class="settings-account">
+            <h2 class="meta">Inbox</h2>
+            <label class="small"><input type="checkbox" bind:checked={splitInbox} /> Split the inbox into Gmail's tabs: Primary, Social, Promotions, Updates and Forums</label>
+            <p class="small">For an account that sorts its mail into them in Gmail.</p>
+          </div>
+          <div class="settings-account">
             <h2 class="meta">Google client</h2>
             <p class="small">Inkling signs in to Google through a client of your own.</p>
             <div class="actions"><button class="quiet" onclick={editClient}>Change the Google client…</button></div>
@@ -802,6 +821,21 @@
               {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {shared ? `${accounts.length} accounts` : selected.email}{searched && askingGmail ? ' · asking Gmail' : ''}</span>{/if}
             </div>
           </header>
+          {#if folder === 'INBOX' && !shared && !searched && tabs.length > 0}
+            <div class="tabs" role="tablist" aria-label="Inbox tabs">
+              {#each tabs as t (t.id)}
+                <button
+                  role="tab"
+                  aria-selected={t.id === tab}
+                  onclick={() => {
+                    tab = t.id
+                    reading = ''
+                  }}
+                  >{t.name}{#if t.unread}<span class="count"><span class="visually-hidden">, unread:</span> {count(t.unread)}</span>{/if}</button
+                >
+              {/each}
+            </div>
+          {/if}
           {#if picked.size > 0}
             {@const inInbox = shared || (!searched && folder === 'INBOX')}
             <div class="bulk" role="toolbar" aria-label="Chosen conversations">
@@ -1172,6 +1206,35 @@
   .folders .row[aria-current='true'] .count,
   .folders .row[aria-current='true'] .folder-icon {
     color: inherit;
+  }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--rule);
+    overflow-x: auto;
+  }
+  .tabs [role='tab'] {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    font-size: 14px;
+    color: var(--ink-soft);
+    white-space: nowrap;
+  }
+  .tabs [role='tab'][aria-selected='true'] {
+    border-bottom-color: var(--teal);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .tabs .count {
+    font-size: 12px;
+    color: var(--teal);
   }
   .manage {
     margin: 0 0 10px 20px;

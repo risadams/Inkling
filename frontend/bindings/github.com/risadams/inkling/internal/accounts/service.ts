@@ -347,6 +347,15 @@ export function State(): $CancellablePromise<$models.State> {
 }
 
 /**
+ * Tabs are the inbox's tabs, as Gmail splits it by category, each with its counts, for List
+ * to list by its ID. There are none while nothing in the inbox is in a tab but Primary: an
+ * account that doesn't sort its mail has nothing to split.
+ */
+export function Tabs(name: string): $CancellablePromise<$models.Folder[] | null> {
+    return $Call.ByID(2101005531, name);
+}
+
+/**
  * UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
  * says; one that doesn't repeat may be made to. Google tells the guests; the event is kept as changed at once.
  */

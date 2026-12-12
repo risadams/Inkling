@@ -404,3 +404,63 @@ func TestGmailsSearchFindsWhatTheStoreDoesnt(t *testing.T) {
 		}
 	})
 }
+
+func TestTheInboxHasGmailsTabs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		tabs, err := s.Tabs(t.Context(), a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, tab := range tabs {
+			names = append(names, tab.Name)
+		}
+		if !slices.Equal(names, []string{"Primary", "Social", "Promotions", "Updates", "Forums"}) {
+			t.Fatalf("tabs %v", names)
+		}
+		inbox, err := s.List(t.Context(), a.Name, "INBOX", "", 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := map[string]bool{}
+		for _, tab := range tabs {
+			list, err := s.List(t.Context(), a.Name, tab.ID, "", 1000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			unread := 0
+			for _, c := range list.Conversations {
+				seen[c.ThreadID] = true
+				if c.Unread {
+					unread++
+				}
+			}
+			if len(list.Conversations) != tab.Total {
+				t.Errorf("%s lists %d, counts %d", tab.Name, len(list.Conversations), tab.Total)
+			}
+			if tab.Unread > unread {
+				t.Errorf("%s counts %d unread, lists %d", tab.Name, tab.Unread, unread)
+			}
+		}
+		// Every conversation in the inbox is in a tab.
+		for _, c := range inbox.Conversations {
+			if !seen[c.ThreadID] {
+				t.Errorf("%s is in the inbox and in no tab", c.ThreadID)
+			}
+		}
+		if _, err := s.List(t.Context(), a.Name, "INBOX:PERSONAL", "", 10); err == nil {
+			t.Error("listed a tab that isn't one")
+		}
+	})
+}

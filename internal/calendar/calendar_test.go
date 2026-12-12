@@ -501,7 +501,7 @@ func TestAChangeKeepsWhatItDoesntChange(t *testing.T) {
 	want := `PATCH {"attendees":[{"email":"user@example.com","organizer":true,"responseStatus":"accepted","self":true},` +
 		`{"comment":"away","email":"sam@example.com","responseStatus":"declined"},{"email":"lee@example.com"}],` +
 		`"description":"","end":{"dateTime":"2027-03-01T11:00:00Z","timeZone":"UTC"},"location":"",` +
-		`"start":{"dateTime":"2027-03-01T10:00:00Z","timeZone":"UTC"},"summary":"Moved"}`
+		`"reminders":{"useDefault":true},"start":{"dateTime":"2027-03-01T10:00:00Z","timeZone":"UTC"},"summary":"Moved"}`
 	if len(s.bodies) != 2 || s.bodies[1] != want {
 		t.Errorf("sent %q,\nwant %q", s.bodies, want)
 	}

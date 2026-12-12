@@ -303,14 +303,18 @@ func (s *Service) ownEvent(ctx context.Context, name, calendarID, eventID string
 }
 
 // UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
-// says. Google tells the guests; the event is kept as changed at once.
+// says; one that doesn't repeat may be made to. Google tells the guests; the event is kept as changed at once.
 func (s *Service) UpdateEvent(ctx context.Context, name, calendarID, eventID string, d calendar.Draft) (calendar.Event, error) {
 	if err := d.Check(); err != nil {
 		return calendar.Event{}, err
 	}
-	y, p, db, _, err := s.ownEvent(ctx, name, calendarID, eventID)
+	y, p, db, was, err := s.ownEvent(ctx, name, calendarID, eventID)
 	if err != nil {
 		return calendar.Event{}, err
+	}
+	if was.Series != "" || was.Repeats {
+		// One time of a repeating event changes alone: how the series repeats isn't its to say.
+		d.Repeat = ""
 	}
 	e, err := p.Update(ctx, calendarID, eventID, d)
 	if err != nil {

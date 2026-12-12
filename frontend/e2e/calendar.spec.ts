@@ -142,3 +142,67 @@ test("overlays every account's calendars, each event answered in its own account
   expect(errors.filter((e) => !e.includes('Google is busy'))).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('makes an event repeat, with reminders of its own', async ({ page, open, errors, outside }) => {
+  const made: object[] = []
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: now.toISOString(), problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London', reminders: [10] }],
+      events: made,
+    }),
+    'accounts.CreateEvent': (_name: unknown, calendarId: unknown, d: unknown) => {
+      const draft = d as { summary: string; start: string; end: string }
+      const e = { ...event(`new${made.length + 1}`, draft.summary, draft.start, draft.end), calendarId, repeats: true }
+      made.push(e)
+      return e
+    },
+  })
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('button', { name: 'New event' }).click()
+  const form = page.getByRole('form', { name: 'New event' })
+  await form.getByLabel('Title').fill('Stretch')
+  const day = plus(7)
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  await form.getByLabel('Day', { exact: true }).fill(ymd(day))
+
+  // As the calendar reminds, until the event is given its own.
+  const reminders = form.getByRole('group', { name: 'Reminders' })
+  await expect(reminders.getByRole('radio', { name: /As the calendar reminds: 10 minutes before/ })).toBeChecked()
+  await reminders.getByRole('radio', { name: 'Its own' }).check()
+  const list = reminders.getByRole('list', { name: 'Its reminders' })
+  await expect(list.getByRole('combobox')).toHaveCount(1)
+  await reminders.getByRole('button', { name: 'Add a reminder' }).click()
+  await list.getByRole('combobox', { name: 'Reminder 2' }).selectOption({ label: '1 day before' })
+  await list.getByRole('button', { name: 'Remove reminder 1' }).click()
+  await expect(list.getByRole('combobox')).toHaveCount(1)
+  for (let i = 0; i < 4; i++) await reminders.getByRole('button', { name: 'Add a reminder' }).click()
+  await expect(reminders.getByRole('button', { name: 'Add a reminder' })).toBeDisabled() // Google's five
+  for (let i = 5; i > 1; i--) await list.getByRole('button', { name: `Remove reminder ${i}` }).click()
+
+  // Every week on its weekday, ten times.
+  const weekday = day.toLocaleDateString(undefined, { weekday: 'long' })
+  await form.getByRole('combobox', { name: 'Repeats', exact: true }).selectOption({ label: `Every week on ${weekday}` })
+  await form.getByRole('combobox', { name: 'Repeats until' }).selectOption({ label: 'A number of times' })
+  await form.getByLabel('How many times').fill('10')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+
+  const call = backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)!
+  const codes = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA']
+  expect(call[3]).toMatchObject({ summary: 'Stretch', ownReminders: true, reminders: [1440], repeat: `RRULE:FREQ=WEEKLY;BYDAY=${codes[day.getDay()]};COUNT=10` })
+
+  // None at all, and once.
+  await page.getByRole('button', { name: 'New event' }).click()
+  await form.getByLabel('Title').fill('Quiet')
+  await reminders.getByRole('radio', { name: 'Its own' }).check()
+  await list.getByRole('button', { name: 'Remove reminder 1' }).click()
+  await expect(list).toHaveText('No reminders')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  expect(backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)![3]).toMatchObject({ summary: 'Quiet', ownReminders: true, reminders: [], repeat: '' })
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

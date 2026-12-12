@@ -439,7 +439,24 @@ type Draft struct {
 	TimeZone string   `json:"timeZone"` // whose clock it goes by, by its name in the time zone database
 	Guests   []string `json:"guests"`   // whom to invite, by address
 	Meeting  bool     `json:"meeting"`  // whether Google makes it a video call
+	// Reminders are how many minutes before it starts to remind on screen, when OwnReminders
+	// is set, an empty list then meaning none; without, its calendar's are its.
+	Reminders    []int `json:"reminders"`
+	OwnReminders bool  `json:"ownReminders"`
+	// Repeat is how it repeats, as an iCalendar RRULE line ("RRULE:FREQ=WEEKLY;BYDAY=MO"); ""
+	// for once. It is for an event made, or changed while it doesn't repeat.
+	Repeat string `json:"repeat"`
 }
+
+// mostReminders and longestReminder are as many reminders as Google lets an event have, and
+// as long before it as one may come, in minutes: four weeks.
+const (
+	mostReminders   = 5
+	longestReminder = 40320
+)
+
+// repeats are the ways an event may repeat, as RRULE's FREQ names them.
+var repeats = []string{"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}
 
 // Check says what is wrong with n, if anything.
 func (n Draft) Check() error {
@@ -457,6 +474,26 @@ func (n Draft) Check() error {
 		}
 		if _, err := time.LoadLocation(n.TimeZone); n.TimeZone == "" || err != nil {
 			return fmt.Errorf("no such time zone: %q", n.TimeZone)
+		}
+	}
+	if len(n.Reminders) > mostReminders {
+		return fmt.Errorf("an event may have at most %d reminders", mostReminders)
+	}
+	for _, m := range n.Reminders {
+		if m < 0 || m > longestReminder {
+			return errors.New("a reminder comes at most four weeks before an event")
+		}
+	}
+	if n.Repeat != "" {
+		rule, ok := strings.CutPrefix(n.Repeat, "RRULE:")
+		freq := ""
+		for part := range strings.SplitSeq(rule, ";") {
+			if v, isFreq := strings.CutPrefix(part, "FREQ="); isFreq {
+				freq = v
+			}
+		}
+		if !ok || !slices.Contains(repeats, freq) || strings.ContainsAny(rule, " \t\r\n:") {
+			return fmt.Errorf("not a way to repeat: %q", n.Repeat)
 		}
 	}
 	for _, g := range n.Guests {
@@ -509,6 +546,18 @@ func (n Draft) body(had []map[string]any, hasCall bool) (map[string]any, url.Val
 	}
 	if len(guests) > 0 || len(had) > 0 {
 		body["attendees"] = guests
+	}
+	if n.OwnReminders {
+		overrides := []map[string]any{}
+		for _, m := range n.Reminders {
+			overrides = append(overrides, map[string]any{"method": "popup", "minutes": m})
+		}
+		body["reminders"] = map[string]any{"useDefault": false, "overrides": overrides}
+	} else {
+		body["reminders"] = map[string]any{"useDefault": true}
+	}
+	if n.Repeat != "" {
+		body["recurrence"] = []string{n.Repeat}
 	}
 	q := url.Values{"sendUpdates": {"all"}}
 	if n.Meeting && !hasCall {

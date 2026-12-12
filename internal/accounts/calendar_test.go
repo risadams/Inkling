@@ -592,3 +592,105 @@ func TestChangingAndDeletingFromTheCalendar(t *testing.T) {
 		}
 	})
 }
+
+func TestRemindersAndRepeatsOfEventsMade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		week := func() Agenda {
+			k, err := s.Agenda(t.Context(), a.Name, accounttest.Now.Format(time.RFC3339), accounttest.Now.AddDate(0, 0, 7).Format(time.RFC3339))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return k
+		}
+		mine := week().Calendars[0]
+		if !mine.Primary || !slices.Equal(mine.Reminders, []int{10}) {
+			t.Fatalf("the main calendar %+v reminds ten minutes before", mine)
+		}
+		start := accounttest.Now.Add(24 * time.Hour).Truncate(time.Hour)
+		at := func(h int) string { return start.Add(time.Duration(h) * time.Hour).Format(time.RFC3339) }
+
+		// Every day, three times, with its own reminders.
+		d := calendar.Draft{Summary: "Stretch", Start: at(0), End: at(1), TimeZone: "UTC", Repeat: "RRULE:FREQ=DAILY;COUNT=3", OwnReminders: true, Reminders: []int{30, 5}}
+		if _, err := s.CreateEvent(t.Context(), a.Name, mine.ID, d); err != nil {
+			t.Fatal(err)
+		}
+		// Once, with none at all.
+		quiet := calendar.Draft{Summary: "Quiet", Start: at(3), End: at(4), TimeZone: "UTC", OwnReminders: true}
+		if _, err := s.CreateEvent(t.Context(), a.Name, mine.ID, quiet); err != nil {
+			t.Fatal(err)
+		}
+		// Once, as the calendar reminds; then made to repeat weekly.
+		plain := calendar.Draft{Summary: "Plain", Start: at(5), End: at(6), TimeZone: "UTC"}
+		once, err := s.CreateEvent(t.Context(), a.Name, mine.ID, plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+
+		reminds := func(summary string) (times int, each [][]int) {
+			k := week()
+			for _, e := range k.Events {
+				if e.Summary == summary {
+					times++
+					each = append(each, calendar.RemindersOf(e, k.Calendars[0]))
+				}
+			}
+			return times, each
+		}
+		if n, each := reminds("Stretch"); n != 3 || !slices.Equal(each[0], []int{30, 5}) || !slices.Equal(each[2], []int{30, 5}) {
+			t.Errorf("Stretch happens %d times, reminding %v", n, each)
+		}
+		if n, each := reminds("Quiet"); n != 1 || len(each[0]) != 0 {
+			t.Errorf("Quiet happens %d times, reminding %v", n, each)
+		}
+		if n, each := reminds("Plain"); n != 1 || !slices.Equal(each[0], []int{10}) {
+			t.Errorf("Plain happens %d times, reminding %v", n, each)
+		}
+
+		plain.Repeat, plain.OwnReminders, plain.Reminders = "RRULE:FREQ=DAILY", true, []int{60}
+		if _, err := s.UpdateEvent(t.Context(), a.Name, mine.ID, once.ID, plain); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if n, each := reminds("Plain"); n < 6 || !slices.Equal(each[n-1], []int{60}) {
+			t.Errorf("made to repeat, Plain happens %d times in the week, reminding %v", n, each)
+		}
+
+		// One time of a series changes alone: a repeat given with it is ignored, not sent.
+		k := week()
+		i := slices.IndexFunc(k.Events, func(e calendar.Event) bool { return e.Summary == "Stretch" })
+		one := k.Events[i]
+		d.Repeat = "RRULE:FREQ=YEARLY"
+		d.Summary = "Long stretch"
+		if _, err := s.UpdateEvent(t.Context(), a.Name, mine.ID, one.ID, d); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		if n, _ := reminds("Long stretch"); n != 1 {
+			t.Errorf("%d times changed", n)
+		}
+
+		for _, bad := range []calendar.Draft{
+			{Summary: "x", Start: at(0), End: at(1), TimeZone: "UTC", Repeat: "FREQ=DAILY"},
+			{Summary: "x", Start: at(0), End: at(1), TimeZone: "UTC", Repeat: "RRULE:FREQ=HOURLY"},
+			{Summary: "x", Start: at(0), End: at(1), TimeZone: "UTC", OwnReminders: true, Reminders: []int{1, 2, 3, 4, 5, 6}},
+			{Summary: "x", Start: at(0), End: at(1), TimeZone: "UTC", OwnReminders: true, Reminders: []int{-1}},
+		} {
+			if _, err := s.CreateEvent(t.Context(), a.Name, mine.ID, bad); err == nil {
+				t.Errorf("made %+v", bad)
+			}
+		}
+	})
+}

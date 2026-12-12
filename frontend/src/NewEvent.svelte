@@ -5,6 +5,7 @@
   import type { Calendar, Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, addresses, dateText, localTime, midnight, span } from './lib/calendar'
   import { reason } from './lib/accounts'
+  import { MOST_REMINDERS, REMINDER_CHOICES, choices, reminderText, remindersText, rule, type Ends, type Repeat } from './lib/repeat'
 
   let {
     account,
@@ -50,6 +51,24 @@
   let saving = $state(false)
   let failed = $state('')
 
+  // Reminders: the calendar's, or its own, which may be none.
+  let ownReminders = $state(old?.ownReminders ?? false)
+  let reminders = $state<number[]>(old?.ownReminders ? [...(old.reminders ?? [])] : [10])
+  const calendar = $derived(calendars.find((c) => c.id === calendarId))
+  const choicesFor = (m: number) => (REMINDER_CHOICES.includes(m) ? REMINDER_CHOICES : [...REMINDER_CHOICES, m].sort((a, b) => a - b))
+
+  // How it repeats: offered for a new event, and for one that happens once; one time of a
+  // series changes alone.
+  const canRepeat = !old || (!old.series && !old.repeats)
+  let repeat = $state<Repeat>('none')
+  let endsKind = $state<Ends['kind']>('never')
+  let lastDay = $state('')
+  let times = $state(10)
+  const startDay = $derived.by(() => {
+    const [y, m, d] = (date || dateText(day)).split('-').map(Number)
+    return new Date(y, m - 1, d)
+  })
+
   $effect.pre(() => {
     if (!calendarId) calendarId = (calendars.find((c) => c.primary) ?? calendars[0])?.id ?? ''
     if (!date) date = until = dateText(day)
@@ -78,11 +97,18 @@
         return
       }
     }
-    saving = true
+    const ends: Ends = endsKind === 'until' ? { kind: 'until', date: lastDay } : endsKind === 'count' ? { kind: 'count', times } : { kind: 'never' }
+    if (repeat !== 'none' && endsKind === 'until' && (!lastDay || lastDay < date)) {
+      failed = 'Give the last day it repeats, no earlier than the first.'
+      return
+    }
     const draft = {
       summary: summary.trim(), location: location.trim(), notes, allDay, start: start!, end: end!, timeZone: zone,
       guests: addresses(guests), meeting,
+      ownReminders, reminders: ownReminders ? reminders : [],
+      repeat: canRepeat ? rule(repeat, startDay, ends, allDay) : '',
     }
+    saving = true
     try {
       made(old ? await Accounts.UpdateEvent(account, old.calendarId, old.id, draft) : await Accounts.CreateEvent(account, calendarId, draft))
     } catch (error) {
@@ -110,6 +136,47 @@
     <label>Starts <input type="time" required bind:value={from} /></label>
     <label>Ends{endsLater ? ` (${endsLater} day${endsLater > 1 ? 's' : ''} later)` : ''} <input type="time" required bind:value={to} /></label>
   {/if}
+  {#if canRepeat}
+    <label class="wide">Repeats
+      <select bind:value={repeat}>
+        {#each choices(startDay) as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
+      </select>
+    </label>
+    {#if repeat !== 'none'}
+      <label>Repeats until
+        <select bind:value={endsKind}>
+          <option value="never">Always</option>
+          <option value="until">A last day</option>
+          <option value="count">A number of times</option>
+        </select>
+      </label>
+      {#if endsKind === 'until'}
+        <label>Last day <input type="date" required bind:value={lastDay} min={date} /></label>
+      {:else if endsKind === 'count'}
+        <label>How many times <input type="number" required min="1" max="730" bind:value={times} /></label>
+      {/if}
+    {/if}
+  {/if}
+  <fieldset class="wide reminders">
+    <legend>Reminders</legend>
+    <label class="check"><input type="radio" name="remind" value={false} bind:group={ownReminders} /> As the calendar reminds: {remindersText(calendar?.reminders ?? [])}</label>
+    <label class="check"><input type="radio" name="remind" value={true} bind:group={ownReminders} /> Its own</label>
+    {#if ownReminders}
+      <ul aria-label="Its reminders">
+        {#each reminders as m, i (i)}
+          <li>
+            <select aria-label={`Reminder ${i + 1}`} bind:value={reminders[i]}>
+              {#each choicesFor(m) as c (c)}<option value={c}>{reminderText(c)}</option>{/each}
+            </select>
+            <button class="quiet" type="button" aria-label={`Remove reminder ${i + 1}`} onclick={() => (reminders = reminders.filter((_, j) => j !== i))}>Remove</button>
+          </li>
+        {:else}
+          <li class="meta small">No reminders</li>
+        {/each}
+      </ul>
+      <button class="quiet" type="button" disabled={reminders.length >= MOST_REMINDERS} onclick={() => (reminders = [...reminders, 30])}>Add a reminder</button>
+    {/if}
+  </fieldset>
   <label class="wide">Where <input bind:value={location} /></label>
   <label class="wide">Guests <input bind:value={guests} placeholder="Addresses, separated by commas" /></label>
   <label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>
@@ -134,6 +201,29 @@
   h3,
   .wide {
     grid-column: 1 / -1;
+  }
+  .reminders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    align-items: center;
+    margin: 0;
+    padding: 6px 10px 8px;
+    border: 1px solid var(--edge);
+  }
+  .reminders ul {
+    flex-basis: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .reminders li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
   }
   h3,
   p {

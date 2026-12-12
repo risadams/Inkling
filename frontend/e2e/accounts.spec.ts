@@ -1474,3 +1474,52 @@ test("says so when Gmail's search doesn't answer, and shows what is kept", async
   await expect(page.getByRole('status').filter({ hasText: "Gmail's search didn't answer" })).toContainText('Google is busy. What is kept here is shown.')
   await expect(page.getByRole('list', { name: 'Conversations' })).toContainText('Invoice 42')
 })
+
+test('previews a picture over the conversation, and only pictures', async ({ page, open, errors, outside }) => {
+  // A one-pixel PNG, as Go gives it.
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      {
+        id: 'm1', from: { name: 'Ann', email: 'ann@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(),
+        subject: 'Photos', unread: false, starred: false, draft: false, frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0,
+        attachments: [
+          { name: 'beach.png', type: 'image/png', size: 150_000 },
+          { name: 'plan.pdf', type: 'application/pdf', size: 3_400_000 },
+          { name: 'drawing.svg', type: 'image/svg+xml', size: 2_000 },
+        ],
+      },
+    ],
+    'accounts.PreviewAttachment': () => pixel,
+    'accounts.OpenAttachment': () => ({}),
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const files = page.getByRole('list', { name: 'Attachments' })
+  // Only the pictures Go shows have the button: not a PDF, not SVG, which can carry script.
+  await expect(files.getByRole('button', { name: /^Preview/ })).toHaveCount(1)
+
+  const button = files.getByRole('button', { name: 'Preview beach.png' })
+  await button.click()
+  const viewer = page.getByRole('dialog', { name: 'Preview of beach.png' })
+  await expect(viewer.getByRole('img', { name: 'beach.png' })).toHaveAttribute('src', pixel)
+  await expect(viewer).toBeFocused()
+  // The conversation's keys wait while it is open.
+  await page.keyboard.press('e')
+  expect(backend.calls.filter(([m]) => m === 'accounts.Act')).toEqual([])
+  await page.keyboard.press('Escape')
+  await expect(viewer).toHaveCount(0)
+  await expect(button).toBeFocused()
+  await expect(page.getByRole('article')).toBeVisible()
+
+  // Asked once while the conversation is open; Open from the viewer, and a click outside closes it.
+  await button.click()
+  await viewer.getByRole('button', { name: 'Open' }).click()
+  await expect.poll(() => backend.calls).toContainEqual(['accounts.OpenAttachment', 'a0123456789', 't1', 'm1', 0])
+  await page.mouse.click(5, 5)
+  await expect(viewer).toHaveCount(0)
+  expect(backend.calls.filter(([m]) => m === 'accounts.PreviewAttachment')).toEqual([['accounts.PreviewAttachment', 'a0123456789', 't1', 'm1', 0]])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

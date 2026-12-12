@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"bytes"
+	"encoding/base64"
 	"mime"
 	"mime/multipart"
 	"net/mail"
@@ -365,4 +366,71 @@ func TestWhatRunsIsKnownByItsEnding(t *testing.T) {
 			t.Errorf("runs(%q) = %v", name, got)
 		}
 	}
+}
+
+func TestPreviewingAPicture(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		// A recent message with a picture, and one with a file that isn't one, as the first sync
+		// keeps, in the first mailbox that has both.
+		var account *accounttest.Account
+		var pic, other accounttest.Message
+		for n := 1; n <= 40 && (pic.ID == "" || other.ID == ""); n++ {
+			account, pic, other = withPicture(n)
+		}
+		if pic.ID == "" || other.ID == "" {
+			t.Fatal("no mailbox has a picture and a file that isn't one")
+		}
+		r.google.gmail = gmailtest.New(account)
+		r.frames = &framer{}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+
+		before := r.google.gmail.Units()
+		shown, err := s.PreviewAttachment(t.Context(), a.Name, pic.ThreadID, pic.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "data:" + pic.Attachments[0].Type + ";base64," + base64.StdEncoding.EncodeToString(gmailtest.FileOf(pic, 0))
+		if shown != want {
+			t.Errorf("shown as %.60q…, want %.60q…", shown, want)
+		}
+		// The message, to find the file in it, and the file.
+		if spent, want := r.google.gmail.Units()-before, gmailtest.CostFull+gmailtest.CostAttachment; spent != want {
+			t.Errorf("%d units, not %d", spent, want)
+		}
+
+		// A file that isn't a picture isn't shown, whatever it is called.
+		if _, err := s.PreviewAttachment(t.Context(), a.Name, other.ThreadID, other.ID, 0); err == nil || !strings.Contains(err.Error(), "open it instead") {
+			t.Errorf("a %s was shown: %v", other.Attachments[0].Type, err)
+		}
+		// Nor one the message doesn't have.
+		if _, err := s.PreviewAttachment(t.Context(), a.Name, pic.ThreadID, pic.ID, len(pic.Attachments)); err == nil {
+			t.Error("an attachment past the last was shown")
+		}
+	})
+}
+
+func withPicture(n int) (account *accounttest.Account, pic, other accounttest.Message) {
+	account = accounttest.New(n, accounttest.Small)
+	for each := range account.Messages() {
+		if len(each.Attachments) == 0 || !each.Has("INBOX") || each.Has("SPAM") || each.Has("TRASH") || accounttest.Now.Sub(each.Time) > 20*24*time.Hour {
+			continue
+		}
+		switch {
+		case pic.ID == "" && strings.HasPrefix(each.Attachments[0].Type, "image/"):
+			pic = each
+		case other.ID == "" && !strings.HasPrefix(each.Attachments[0].Type, "image/"):
+			other = each
+		}
+	}
+	return account, pic, other
 }

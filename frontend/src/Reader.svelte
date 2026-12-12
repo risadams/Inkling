@@ -72,6 +72,40 @@
       opening = ''
     }
   }
+  // A picture shown over the conversation, fetched from Gmail when asked for and kept while
+  // the conversation is open. Go shows only pictures a browser draws without running anything.
+  const SHOWN = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+  const previews: Record<string, string> = {}
+  let preview = $state<{ messageID: string; n: number; name: string; src: string } | null>(null)
+  let previewing = $state('')
+  let previewFrom: HTMLElement | null = null
+  async function showPicture(messageID: string, n: number, name: string, from: HTMLElement) {
+    failed = ''
+    saved = ''
+    const key = `${messageID}/${n}`
+    previewing = key
+    try {
+      let src = previews[key]
+      if (!src) {
+        src = await Accounts.PreviewAttachment(account, threadID, messageID, n)
+        previews[key] = src
+      }
+      previewFrom = from
+      preview = { messageID, n, name, src }
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      previewing = ''
+    }
+  }
+  function closePicture() {
+    preview = null
+    previewFrom?.focus()
+  }
+  function focusOnShow(node: HTMLElement) {
+    node.focus()
+  }
+
   async function saveFile(messageID: string, n: number) {
     failed = ''
     saved = ''
@@ -313,6 +347,35 @@
   {#if failed}
     <p class="problem" role="alert">{failed}</p>
   {/if}
+  {#if preview}
+    {@const p = preview}
+    <!-- A click on the dark around the picture closes it, as Escape does. -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div class="viewer" onclick={(e) => e.target === e.currentTarget && closePicture()}>
+      <div
+        class="viewer-box"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Preview of {p.name}"
+        tabindex="-1"
+        use:focusOnShow
+        onkeydown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            closePicture()
+          }
+        }}
+      >
+        <header>
+          <span class="file-name">{p.name}</span>
+          <button class="quiet" onclick={() => openFile(p.messageID, p.n)}>Open</button>
+          <button class="quiet" onclick={() => saveFile(p.messageID, p.n)}>Save</button>
+          <button class="ib" aria-label="Close the preview" onclick={closePicture}><Icon name="close" /></button>
+        </header>
+        <img src={p.src} alt={p.name} />
+      </div>
+    </div>
+  {/if}
   {#if link}
     <div class="ask" role="alertdialog" aria-labelledby="link-where" aria-describedby="link-address">
       <p id="link-where">
@@ -360,6 +423,15 @@
                       <span class="file-icon"><Icon name="draft" size={18} /></span>
                       <span class="file"><span class="file-name">{file.name || 'Unnamed file'}</span> <span class="mono">{fileSize(file.size)}</span></span>
                     </button>
+                    {#if SHOWN.includes(file.type.toLowerCase())}
+                      <button
+                        class="save"
+                        aria-label="Preview {file.name || 'the picture'}"
+                        title="Preview {file.name || 'the picture'}"
+                        disabled={previewing === `${m.id}/${n}`}
+                        onclick={(e) => showPicture(m.id, n, file.name || 'Unnamed picture', e.currentTarget)}>Preview</button
+                      >
+                    {/if}
                     <button class="save" aria-label="Save {file.name || 'the attachment'}" title="Save {file.name || 'the attachment'}" disabled={saving === `${m.id}/${n}`} onclick={() => saveFile(m.id, n)}>Save</button>
                   </li>
                 {/each}
@@ -656,6 +728,47 @@
     min-height: 0;
     margin-bottom: 16px;
     background: #fff;
+  }
+  .viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    background: rgba(26, 22, 20, 0.72);
+  }
+  .viewer-box {
+    display: flex;
+    flex-direction: column;
+    max-width: 100%;
+    max-height: 100%;
+    background: var(--paper);
+    border-radius: 8px;
+    overflow: hidden;
+    outline: none;
+  }
+  .viewer-box header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px 6px 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .viewer-box .file-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .viewer-box img {
+    display: block;
+    min-height: 0;
+    max-width: 100%;
+    max-height: calc(100vh - 120px);
+    object-fit: contain;
+    background: repeating-conic-gradient(var(--paper-warm) 0 25%, var(--paper) 0 50%) 0 0 / 16px 16px;
   }
   .ask {
     margin: 0 24px 12px;

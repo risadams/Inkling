@@ -180,6 +180,16 @@ export function PickFiles(): $CancellablePromise<compose$0.Attached[] | null> {
 }
 
 /**
+ * PreviewAttachment fetches a picture a message brings (65 units) and gives it to show, as
+ * a data: address. Only pictures a browser draws without running anything are shown: PNG,
+ * JPEG, GIF and WebP, judged by what the file is, not by what the message says it is, and at
+ * most 20 MB of them.
+ */
+export function PreviewAttachment(name: string, threadID: string, messageID: string, n: number): $CancellablePromise<string> {
+    return $Call.ByID(1635771912, name, threadID, messageID, n);
+}
+
+/**
  * Refresh asks for an account's changes at once, as the user's own work, instead of at the
  * next check. It doesn't wait for them.
  */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addresses, answer, AGENDA_DAYS, dateText, daysOf, daysShown, hours, localTime, on, place, readRange, span, step, viewTitle, weekOf, knownZone, zoneHours, zoneName } from './calendar'
+import { addDays, atMinutes, minuteAt, moved, resized, addresses, answer, AGENDA_DAYS, dateText, daysOf, daysShown, hours, localTime, on, place, readRange, span, step, viewTitle, weekOf, knownZone, zoneHours, zoneName } from './calendar'
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d: Date) => d.toISOString()
@@ -174,5 +174,29 @@ describe('a second time zone', () => {
     expect(knownZone('Mars/Olympus')).toBe(false)
     expect(knownZone('')).toBe(false)
     expect(zoneName(day, 'UTC')).toMatch(/UTC|GMT/)
+  })
+})
+
+describe('dragging in the hours', () => {
+  it('reads a point as minutes into the day, to the quarter hour', () => {
+    expect(minuteAt(0)).toBe(0)
+    expect(minuteAt(0.5)).toBe(720)
+    expect(minuteAt(9.1 / 24)).toBe(9 * 60)
+    expect(minuteAt(9.2 / 24)).toBe(9 * 60 + 15)
+    expect(minuteAt(-1)).toBe(0)
+    expect(minuteAt(2)).toBe(1440)
+  })
+  it('moves an event, keeping its length within the day', () => {
+    expect(moved(540, 600, 30, 720)).toEqual({ start: 690, end: 750 })
+    expect(moved(540, 600, 30, 10)).toEqual({ start: 0, end: 60 })
+    expect(moved(540, 600, 0, 1440)).toEqual({ start: 1380, end: 1440 })
+  })
+  it('moves an end, at least a quarter hour after its start', () => {
+    expect(resized(540, 660)).toEqual({ start: 540, end: 660 })
+    expect(resized(540, 500)).toEqual({ start: 540, end: 555 })
+    expect(resized(1430, 1500)).toEqual({ start: 1430, end: 1440 })
+  })
+  it('gives a time so many minutes into a day', () => {
+    expect(atMinutes(new Date(2027, 0, 5, 13), 9 * 60 + 15)).toEqual(new Date(2027, 0, 5, 9, 15))
   })
 })

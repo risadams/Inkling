@@ -12,6 +12,7 @@
     calendars,
     day,
     event = null,
+    at = null,
     close,
     made,
   }: {
@@ -19,6 +20,8 @@
     calendars: Calendar[]
     day: Date
     event?: Event | null
+    // at is the time a new event was dragged out over in the hours, to start from.
+    at?: { start: Date; end: Date } | null
     close: () => void
     made: (e: Event) => void
   } = $props()
@@ -57,10 +60,12 @@
     if (primary && !old) calendarId = primary.id
   })
   let allDay = $state(old?.allDay ?? false)
-  let date = $state(was ? dateText(was.start) : '')
+  // svelte-ignore state_referenced_locally
+  const dragged = at
+  let date = $state(was ? dateText(was.start) : dragged ? dateText(dragged.start) : '')
   let until = $state(was ? dateText(old?.allDay ? addDays(was.end, -1) : was.end) : '')
-  let from = $state(was && !old?.allDay ? clock(was.start) : `${two(next.getHours())}:00`)
-  let to = $state(was && !old?.allDay ? clock(was.end) : `${two((next.getHours() + 1) % 24)}:00`)
+  let from = $state(was && !old?.allDay ? clock(was.start) : dragged ? clock(dragged.start) : `${two(next.getHours())}:00`)
+  let to = $state(was && !old?.allDay ? clock(was.end) : dragged ? clock(dragged.end) : `${two((next.getHours() + 1) % 24)}:00`)
   let location = $state(old?.location ?? '')
   let guests = $state((old?.guests ?? []).filter((g) => !g.self).map((g) => g.email).join(', '))
   let meeting = $state(!!old?.meeting)

@@ -345,7 +345,7 @@
       {#if n > 0}
         <ul class="file-events">
           {#each (fromFile.events ?? []) as d, i (i)}
-            <li><span class="mono">{foundDay.format(span(d).start)}</span> {d.summary || '(No title)'}{#if d.repeat}<span class="place">{' · repeats'}</span>{/if}</li>
+            <li><span class="mono">{foundDay.format(span(d).start)}</span> {d.summary || '(No title)'}{#if d.repeat}<span class="place">&nbsp;· repeats</span>{/if}</li>
           {/each}
         </ul>
         <div class="file-add">

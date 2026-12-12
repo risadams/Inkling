@@ -12,6 +12,8 @@
   import { fileSize, reason } from './lib/accounts'
   import { readAddresses, writeAddresses } from './lib/addresses'
   import { resigned, signed } from './lib/signature'
+  import RichEditor from './lib/RichEditor.svelte'
+  import { htmlToText, resignedHTML, signedHTML, textToHTML } from './lib/rich'
 
   // hold is how long the mailbox holds a message before it goes, in seconds: with any, Send
   // saves the draft and gives it to the mailbox to hold, where it can be taken back; with none,
@@ -33,6 +35,31 @@
   let showCopies = $state((start.cc?.length ?? 0) + (start.bcc?.length ?? 0) > 0)
   let subject = $state(start.subject)
   let text = $state(start.text)
+
+  // Rich text, unless the user writes plain from this address: their choice, kept, and known
+  // once the address is (a new message has it only when Gmail's addresses are read). A draft
+  // opened again is as it was written.
+  const PLAIN = 'inkling.compose.plain'
+  const plainFrom = (): string[] => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(PLAIN) ?? '[]')
+      return Array.isArray(list) ? list.filter((e): e is string => typeof e === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  const startRich = start.html ? true : start.draftId ? false : !plainFrom().includes(start.from.email)
+  const startHTML = start.html || textToHTML(start.text)
+  let rich = $state(startRich)
+  let html = $state(startRich ? startHTML : '')
+  function writeRich(on: boolean) {
+    if (on === rich) return
+    if (on) html = textToHTML(text)
+    else text = htmlToText(html)
+    rich = on
+    const others = plainFrom().filter((e) => e !== from)
+    localStorage.setItem(PLAIN, JSON.stringify(on ? others : [...others, from]))
+  }
   let files = $state<Attached[]>(start.files ?? [])
 
   // Go asks for the files, and holds them: the page knows them by ID, name and size.
@@ -84,11 +111,12 @@
       cc: fields.cc.addresses,
       bcc: fields.bcc.addresses,
       subject,
-      text,
+      text: rich ? htmlToText(html) : text,
+      html: rich ? html : '',
       files,
     }
   }
-  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, text, files.map((f) => f.id)]))
+  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, rich ? html : text, rich, files.map((f) => f.id)]))
   // What is written when nothing has been: a draft starts saving once it differs.
   let untouched = $state(untrack(() => written))
   let lastSaved = untrack(() => untouched)
@@ -104,9 +132,24 @@
     untrack(() => {
       // The first time, the address has only just been filled in: that isn't writing either.
       const wasUntouched =
-        signedAs === undefined ? text === start.text && subject === start.subject && to === writeAddresses(start.to) : written === untouched
+        signedAs === undefined
+          ? (rich ? html === startHTML : text === start.text) && subject === start.subject && to === writeAddresses(start.to)
+          : written === untouched
       if (signedAs === undefined) {
-        if (!start.draftId) text = signed(text, signatureOf(now))
+        if (!start.draftId && !start.html) {
+          const plain = plainFrom().includes(now)
+          if (plain === rich) {
+            rich = !plain
+            if (rich) html = textToHTML(text)
+            else text = start.text
+          }
+        }
+        if (!start.draftId) {
+          if (rich) html = signedHTML(html, signatureOf(now))
+          else text = signed(text, signatureOf(now))
+        }
+      } else if (rich) {
+        html = resignedHTML(html, signatureOf(signedAs), signatureOf(now), start.draftId ? undefined : startHTML)
       } else {
         text = resigned(text, signatureOf(signedAs), signatureOf(now), start.draftId ? undefined : start.text)
       }
@@ -210,7 +253,11 @@
       <span>Subject</span>
       <input bind:value={subject} />
     </label>
-    <textarea bind:value={text} aria-label="Message"></textarea>
+    {#if rich}
+      <RichEditor bind:html label="Message" />
+    {:else}
+      <textarea bind:value={text} aria-label="Message"></textarea>
+    {/if}
     {#if files.length > 0}
       <ul class="files" aria-label="Attached files">
         {#each files as file (file.id)}
@@ -241,6 +288,9 @@
         >{sending ? 'Sending…' : 'Send'}</button
       >
       <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
+      <button type="button" class="plain text-switch" aria-pressed={!rich} title={rich ? 'Write plain text, from this address from now on' : 'Write rich text'} onclick={() => writeRich(!rich)}
+        >Plain text</button
+      >
     </div>
   </form>
 </article>
@@ -316,6 +366,12 @@
   .buttons {
     display: flex;
     gap: 8px;
+  }
+  .text-switch {
+    margin-left: auto;
+  }
+  .text-switch[aria-pressed='true'] {
+    text-decoration: underline;
   }
   .link {
     padding: 0;

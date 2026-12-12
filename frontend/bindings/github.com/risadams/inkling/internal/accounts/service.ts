@@ -54,6 +54,14 @@ export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
 }
 
 /**
+ * CleanPaste makes what is pasted into the composer as HTML fit to write in: it passes the
+ * cleaner that received mail passes, and is made the plain HTML that Inkling sends.
+ */
+export function CleanPaste(page: string): $CancellablePromise<string> {
+    return $Call.ByID(200392979, page);
+}
+
+/**
  * CreateEvent makes an event in one of the account's calendars, one the user may write to.
  * Google invites the guests; the event is kept at once, and the calendars read again.
  */

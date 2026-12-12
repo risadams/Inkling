@@ -27,6 +27,12 @@ export interface Draft {
     "text": string;
 
     /**
+     * HTML is what the user wrote, when they wrote rich text; "" for plain. It is sent made
+     * Plain, with its Twin as the text beside it, whatever Text says.
+     */
+    "html": string;
+
+    /**
      * the Message-ID replied to, with its angle brackets
      */
     "inReplyTo": string;

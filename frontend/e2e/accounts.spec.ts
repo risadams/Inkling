@@ -486,7 +486,8 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   const reply = page.getByRole('article', { name: 'Reply' })
   await expect(reply.getByLabel('To')).toHaveValue('Ada <ada@example.com>')
   await expect(reply.getByLabel('Subject')).toHaveValue('Re: Plans')
-  await expect(reply.getByLabel('Message')).toHaveValue(/> Body/)
+  // Rich text, the original quoted as a quote.
+  await expect(reply.getByLabel('Message').locator('blockquote')).toContainText('Body')
   await reply.getByRole('button', { name: 'Send' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const second = backend.calls.filter(([m]) => m === 'accounts.Send')[1]
@@ -802,7 +803,7 @@ test('works from the keyboard', async ({ page, open, errors, outside }) => {
   await expect(compose).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.Reply', 'a0123456789', 't2', 'm-t2', false])
   await compose.getByLabel('Message').pressSequentially('jkes#')
-  await expect(compose.getByLabel('Message')).toHaveValue('jkes#')
+  await expect(compose.getByLabel('Message')).toHaveText('jkes#')
   expect(backend.calls.filter((c) => c[0] === 'accounts.Act')).toHaveLength(3)
   await compose.getByRole('button', { name: 'Discard' }).click()
   await expect(compose).toHaveCount(0)
@@ -1498,6 +1499,8 @@ test('previews a picture over the conversation, and only pictures', async ({ pag
 })
 
 test("signs a new message and a reply with Gmail's signature, swaps it with the sender, and saves nothing by itself", async ({ page, open, errors, outside }) => {
+  // In plain text, from both addresses: compose.spec.ts signs rich text.
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.compose.plain', JSON.stringify(['user@example.com', 'team@example.org'])))
   await page.route('**/inkling/frame/**', (route) =>
     route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
   )
@@ -1521,6 +1524,7 @@ test("signs a new message and a reply with Gmail's signature, swaps it with the 
   await page.getByRole('button', { name: 'Compose' }).click()
   const compose = page.getByRole('article', { name: 'New message' })
   const message = compose.getByLabel('Message')
+  await expect(compose.getByLabel('From')).toHaveValue('user@example.com') // plain once the address is known
   await expect(message).toHaveValue('\n\n-- \nUser\nWritten with care')
   // From the other address, which has none, it goes; back again, it comes back.
   await compose.getByLabel('From').selectOption('team@example.org')
@@ -1572,7 +1576,7 @@ test('holds a message before it goes: Undo takes it back, Send now and the wait 
   // Undo brings it back as it was, as the draft it is saved as.
   await status.getByRole('button', { name: 'Undo' }).click()
   compose = page.getByRole('article', { name: 'Draft' })
-  await expect(compose.getByLabel('Message')).toHaveValue('See you soon')
+  await expect(compose.getByLabel('Message')).toHaveText('See you soon')
   await page.clock.runFor(15_000)
   expect(sends()).toEqual([])
 

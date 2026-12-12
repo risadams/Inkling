@@ -301,3 +301,45 @@ func TestQuotingWhatAnHTMLMessageSays(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+func TestARichDraftOpensAsRichText(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		// A recent draft written in HTML.
+		var kept accounttest.Message
+		found := false
+		for n := 0; n < 5000 && !found; n++ {
+			kept = account.Message(n)
+			found = kept.Has("DRAFT") && !kept.Has("TRASH") && accounttest.Now.Sub(kept.Time) < 20*24*time.Hour && account.Body(n).HTML != ""
+		}
+		if !found {
+			t.Skip("the generator wrote no recent draft in HTML")
+		}
+		opened, err := s.EditDraft(t.Context(), a.Name, kept.ThreadID, kept.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if opened.HTML == "" || opened.HTML != compose.Plain(opened.HTML) {
+			t.Errorf("opened as %.80q, which isn't plain HTML", opened.HTML)
+		}
+	})
+}
+
+func TestPastingIsCleaned(t *testing.T) {
+	s := &Service{}
+	got := s.CleanPaste(`<html><head><style>p{color:red}</style></head><body><p style="x" onclick="steal()">Hi <img src="https://tracker.example/p.gif"><a href="javascript:x()">there</a> <b>you</b></p><script>bad()</script></body></html>`)
+	if got != compose.Plain(got) || strings.Contains(got, "img") || strings.Contains(got, "javascript") || strings.Contains(got, "steal") || !strings.Contains(got, "<strong>you</strong>") {
+		t.Errorf("pasted as %q", got)
+	}
+}

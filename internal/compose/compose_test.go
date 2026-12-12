@@ -207,3 +207,81 @@ func TestEveryMessageHasItsOwnMessageID(t *testing.T) {
 		t.Error("a draft has no Message-ID")
 	}
 }
+
+// parts reads a multipart body, a part in a part read as its own parts, each to its type and
+// what it says.
+func parts(t *testing.T, kind string, body io.Reader) [][2]string {
+	t.Helper()
+	media, params, err := mime.ParseMediaType(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(media, "multipart/") {
+		data, err := io.ReadAll(quotedprintable.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [][2]string{{media, string(data)}}
+	}
+	out := [][2]string{{media, ""}}
+	mr := multipart.NewReader(body, params["boundary"])
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			return out
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.Header.Get("Content-Transfer-Encoding") == "base64" {
+			out = append(out, [2]string{p.Header.Get("Content-Type"), "(file)"})
+			continue
+		}
+		out = append(out, parts(t, p.Header.Get("Content-Type"), p)...)
+	}
+}
+
+func TestRichTextGoesWithItsTwin(t *testing.T) {
+	d := Draft{
+		From: store.Address{Email: "me@example.com"}, To: []store.Address{{Email: "you@example.com"}}, Subject: "Rich",
+		Text: "what the page said, not sent",
+		HTML: `<p>Hello <b>you</b><img src="https://tracker.example/p.gif"></p><ul><li>one</li></ul>`,
+	}
+	raw, err := Write(d, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := netmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := parts(t, m.Header.Get("Content-Type"), m.Body)
+	want := [][2]string{
+		{"multipart/alternative", ""},
+		{"text/plain", "Hello you\r\n\r\n- one"},
+		{"text/html", "<p>Hello <strong>you</strong></p><ul><li>one</li></ul>"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parts %q", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("part %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+
+	// With a file: the two together, then the file.
+	raw, err = Write(d, at, File{Name: "a.txt", Type: "text/plain", Data: []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, _ = netmail.ReadMessage(bytes.NewReader(raw))
+	got = parts(t, m.Header.Get("Content-Type"), m.Body)
+	kinds := []string{}
+	for _, p := range got {
+		kinds = append(kinds, strings.SplitN(p[0], ";", 2)[0])
+	}
+	if strings.Join(kinds, " ") != "multipart/mixed multipart/alternative text/plain text/html text/plain" || got[4][1] != "(file)" {
+		t.Errorf("with a file: %q", got)
+	}
+}

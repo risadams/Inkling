@@ -39,6 +39,23 @@
 
   let summary = $state(old?.summary ?? '')
   let calendarId = $state(old?.calendarId ?? '')
+  // An event, or time out of office or for focus: Google's own kinds, only for a time on the
+  // account's own calendar, with nobody invited, and declining invitations for it if asked to.
+  // A kind is chosen as it is made, and kept.
+  let kind = $state(old?.kind ?? '')
+  let autoDecline = $state(old?.autoDecline ?? false)
+  let declineMessage = $state(old?.declineMessage ?? '')
+  const KINDS = [
+    { kind: '', name: 'Event' },
+    { kind: 'outOfOffice', name: 'Out of office' },
+    { kind: 'focusTime', name: 'Focus time' },
+  ]
+  const primary = $derived(calendars.find((c) => c.primary))
+  $effect.pre(() => {
+    if (!kind) return
+    allDay = false
+    if (primary && !old) calendarId = primary.id
+  })
   let allDay = $state(old?.allDay ?? false)
   let date = $state(was ? dateText(was.start) : '')
   let until = $state(was ? dateText(old?.allDay ? addDays(was.end, -1) : was.end) : '')
@@ -156,7 +173,8 @@
     }
     const draft = {
       summary: summary.trim(), location: location.trim(), notes, allDay, start: start!, end: end!, timeZone: zone,
-      guests: addresses(guests), meeting,
+      guests: kind ? [] : addresses(guests), meeting: kind ? false : meeting,
+      kind, autoDecline: !!kind && autoDecline, declineMessage: kind && autoDecline ? declineMessage.trim() : '',
       ownReminders, reminders: ownReminders ? reminders : [],
       repeat: canRepeat && repeat !== 'same' ? rule(repeat, startDay, ends, allDay) : '',
     }
@@ -187,13 +205,18 @@
       <label class="check"><input type="radio" name="scope" value="all" bind:group={scope} /> Every time</label>
     </div>
   {/if}
+  <div class="kinds wide" role="radiogroup" aria-label="Kind">
+    {#each KINDS as k (k.kind)}
+      <label class="check"><input type="radio" name="kind" value={k.kind} bind:group={kind} disabled={!!old || (k.kind !== '' && !primary)} /> {k.name}</label>
+    {/each}
+  </div>
   <label class="wide">Title <input required bind:value={summary} /></label>
   <label>Calendar
-    <select bind:value={calendarId} disabled={!!old}>
+    <select bind:value={calendarId} disabled={!!old || !!kind}>
       {#each calendars as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
     </select>
   </label>
-  <label class="check"><input type="checkbox" bind:checked={allDay} /> All day</label>
+  {#if !kind}<label class="check"><input type="checkbox" bind:checked={allDay} /> All day</label>{/if}
   <label>{allDay ? 'From' : 'Day'} <input type="date" required bind:value={date} /></label>
   {#if allDay}
     <label>Until <input type="date" bind:value={until} min={date} /></label>
@@ -222,6 +245,7 @@
       {/if}
     {/if}
   {/if}
+  {#if !kind}
   <fieldset class="wide reminders">
     <legend>Reminders</legend>
     <label class="check"><input type="radio" name="remind" value={false} bind:group={ownReminders} /> As the calendar reminds: {remindersText(calendar?.reminders ?? [])}</label>
@@ -242,9 +266,16 @@
       <button class="quiet" type="button" disabled={reminders.length >= MOST_REMINDERS} onclick={() => (reminders = [...reminders, 30])}>Add a reminder</button>
     {/if}
   </fieldset>
+  {/if}
   <label class="wide">Where <input bind:value={location} /></label>
+  {#if kind}
+    <label class="check wide"><input type="checkbox" bind:checked={autoDecline} /> Decline invitations for this time</label>
+    {#if autoDecline}<label class="wide">With the message <input bind:value={declineMessage} placeholder="Optional" /></label>{/if}
+    <p class="meta small wide">Google lets only some accounts make {kind === 'outOfOffice' ? 'out of office' : 'focus'} time, as their organisation allows.</p>
+  {:else}
   <label class="wide">Guests <input bind:value={guests} placeholder="Addresses, separated by commas" /></label>
-  {#if busy.length > 0 || busyFailed}
+  {/if}
+  {#if !kind && (busy.length > 0 || busyFailed)}
     <div class="busy wide" role="group" aria-label="When the guests are busy">
       {#if busyFailed}<p class="meta">Couldn't see when the guests are busy: {busyFailed}</p>{/if}
       {#each busy as a (a.email)}
@@ -262,7 +293,7 @@
       {/each}
     </div>
   {/if}
-  <label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>
+  {#if !kind}<label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>{/if}
   <label class="wide">Notes <textarea rows="3" bind:value={notes}></textarea></label>
   {#if failed}<p class="problem wide" role="alert">{failed}</p>{/if}
   <div class="actions wide">
@@ -273,6 +304,11 @@
 </form>
 
 <style>
+  .kinds {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
   .busy {
     font-size: 13px;
   }

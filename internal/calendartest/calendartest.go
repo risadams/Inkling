@@ -45,6 +45,14 @@ type Calendar struct {
 	deleted   map[string]bool                // events deleted, by ID: one time, or a series
 	given     int                            // answers given so far
 	busy      map[string][]Busy              // when people other than the account are busy, by address
+	kinds     map[string]madeKind            // events made as time out of office or for focus, by ID
+}
+
+// madeKind is the sort of time an event was made as, besides an event, and whether it declines
+// the invitations for its time, with what message.
+type madeKind struct {
+	kind, message string
+	decline       bool
 }
 
 // Busy is a time someone is busy, for freebusy.query.
@@ -337,6 +345,17 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 	if e.Meeting != "" {
 		j["hangoutLink"] = e.Meeting
 	}
+	c.mu.Lock()
+	k, isKind := c.kinds[e.ID]
+	c.mu.Unlock()
+	if isKind {
+		j["eventType"] = k.kind
+		mode := "declineNone"
+		if k.decline {
+			mode = "declineOnlyNewConflictingInvitations"
+		}
+		j[k.kind+"Properties"] = map[string]any{"autoDeclineMode": mode, "declineMessage": k.message}
+	}
 	// An event's own reminders, or its calendar's when it has none of its own.
 	reminders := map[string]any{"useDefault": len(e.Reminders) == 0}
 	if len(e.Reminders) > 0 {
@@ -617,8 +636,15 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 			if q.Get("conferenceDataVersion") == "1" {
 				change["hangoutLink"] = "https://meet.example/edited-" + id
 			}
-		case "reminders":
+		case "reminders", "outOfOfficeProperties", "focusTimeProperties":
+			if k != "reminders" && in.json["eventType"] != strings.TrimSuffix(k, "Properties") {
+				return problem(http.StatusBadRequest, "invalid", k+" is only for an event of that type")
+			}
 			change[k] = v
+		case "eventType":
+			if v != in.json["eventType"] && (v != "default" || in.json["eventType"] != nil) {
+				return problem(http.StatusBadRequest, "eventTypeChangeNotAllowed", "an event's type can't be changed")
+			}
 		case "recurrence":
 			// How the event repeats: one time of a series can't say.
 			var lines []string
@@ -838,6 +864,12 @@ func (c *Calendar) Made(calendarID string) []accounttest.Event {
 
 // create makes an event, as Google does: in a calendar the account may write to, with the
 // account its organiser, and among its guests when there are others.
+// declining is how time out of office or for focus declines the invitations for it.
+type declining struct {
+	AutoDeclineMode string `json:"autoDeclineMode"`
+	DeclineMessage  string `json:"declineMessage"`
+}
+
 func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
 	if i < 0 {
@@ -864,14 +896,38 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 				RequestID string `json:"requestId"`
 			} `json:"createRequest"`
 		} `json:"conferenceData"`
-		Reminders  map[string]any `json:"reminders"`
-		Recurrence []string       `json:"recurrence"`
+		Reminders   map[string]any `json:"reminders"`
+		Recurrence  []string       `json:"recurrence"`
+		EventType   string         `json:"eventType"`
+		OutOfOffice *declining     `json:"outOfOfficeProperties"`
+		FocusTime   *declining     `json:"focusTimeProperties"`
 	}
 	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
 		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
 	}
+	// Time out of office or for focus: as Google allows, only on the account's own calendar,
+	// for a time, with nobody invited.
+	kind := body.EventType
+	switch kind {
+	case "", "default":
+		kind = ""
+	case "outOfOffice", "focusTime":
+		if !cal.Primary || body.Start.Date != "" || len(body.Attendees) > 0 {
+			return problem(http.StatusBadRequest, "invalid", "an event of type "+kind+" is only for a time on the primary calendar, with no attendees")
+		}
+	default:
+		return problem(http.StatusBadRequest, "invalid", "no such event type: "+kind)
+	}
 	self := accounttest.Address{Email: c.account.Email}
 	e := accounttest.Event{Summary: body.Summary, Location: body.Location, Description: body.Description, Status: "confirmed", Organiser: self, Recurrence: body.Recurrence}
+	made := madeKind{kind: kind}
+	p := body.OutOfOffice
+	if kind == "focusTime" {
+		p = body.FocusTime
+	}
+	if p != nil {
+		made.decline, made.message = p.AutoDeclineMode != "" && p.AutoDeclineMode != "declineNone", p.DeclineMessage
+	}
 	if problem := repeatable(body.Recurrence); problem != nil {
 		return problem
 	}
@@ -907,6 +963,12 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 		e.Meeting = fmt.Sprintf("https://meet.example/made-%d", n)
 	}
 	c.made[calendarID] = append(c.made[calendarID], e)
+	if kind != "" {
+		if c.kinds == nil {
+			c.kinds = map[string]madeKind{}
+		}
+		c.kinds[e.ID] = made
+	}
 	if body.Reminders != nil {
 		c.remind(e.ID, body.Reminders)
 	}

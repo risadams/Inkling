@@ -108,7 +108,21 @@ type Event struct {
 	// UID is its iCalendar UID, which invitations to it by email give; every time of a
 	// repeating event has its series'.
 	UID string `json:"uid"`
+	// Kind is what sort of time it is, when it is no ordinary event: OutOfOffice or
+	// FocusTime; "" for an event. Such a time may decline the invitations for it, with a
+	// message.
+	Kind           string `json:"kind"`
+	AutoDecline    bool   `json:"autoDecline"`
+	DeclineMessage string `json:"declineMessage"`
 }
+
+// The sorts of time Google keeps besides events, which only a calendar's owner can make, on
+// their own calendar: away from work, or busy with work of their own. Either can decline the
+// invitations that come for its time.
+const (
+	OutOfOffice = "outOfOffice"
+	FocusTime   = "focusTime"
+)
 
 // RemindersOf are the minutes before an event starts that it reminds of it on screen: its
 // own, or its calendar's.
@@ -210,8 +224,17 @@ type event struct {
 	End         when   `json:"end"`
 	Recurring   string `json:"recurringEventId"`
 	HangoutLink string `json:"hangoutLink"`
-	Organizer   person `json:"organizer"`
-	Attendees   []struct {
+	EventType   string `json:"eventType"`
+	OutOfOffice *struct {
+		AutoDeclineMode string `json:"autoDeclineMode"`
+		DeclineMessage  string `json:"declineMessage"`
+	} `json:"outOfOfficeProperties"`
+	FocusTime *struct {
+		AutoDeclineMode string `json:"autoDeclineMode"`
+		DeclineMessage  string `json:"declineMessage"`
+	} `json:"focusTimeProperties"`
+	Organizer person `json:"organizer"`
+	Attendees []struct {
 		person
 		ResponseStatus string `json:"responseStatus"`
 		Optional       bool   `json:"optional"`
@@ -275,6 +298,17 @@ func (e event) read(calendarID string) Event {
 		Status: e.Status, Repeats: e.Recurring != "", Series: e.Recurring, Meeting: e.HangoutLink,
 		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
 		UID:       e.ICalUID,
+	}
+	if e.EventType == OutOfOffice || e.EventType == FocusTime {
+		out.Kind = e.EventType
+		p := e.OutOfOffice
+		if e.EventType == FocusTime {
+			p = e.FocusTime
+		}
+		if p != nil {
+			out.AutoDecline = p.AutoDeclineMode != "" && p.AutoDeclineMode != "declineNone"
+			out.DeclineMessage = p.DeclineMessage
+		}
 	}
 	// Left out, or useDefault, they are the calendar's; useDefault false with no overrides is
 	// none at all.
@@ -451,6 +485,15 @@ type Draft struct {
 	// Repeat is how it repeats, as an iCalendar RRULE line ("RRULE:FREQ=WEEKLY;BYDAY=MO"); ""
 	// for once. It is for an event made, or changed while it doesn't repeat.
 	Repeat string `json:"repeat"`
+	// Kind makes it time out of office or for focus (OutOfOffice, FocusTime) rather than an
+	// event: only on the account's own calendar, for a time, and with nobody invited. Google
+	// lets only some accounts make them, as their organisation allows. A kind is set when the
+	// time is made, and kept as it is changed.
+	Kind string `json:"kind"`
+	// AutoDecline declines, for time out of office or for focus, the invitations that come for
+	// its time, with DeclineMessage if there is one.
+	AutoDecline    bool   `json:"autoDecline"`
+	DeclineMessage string `json:"declineMessage"`
 }
 
 // mostReminders and longestReminder are as many reminders as Google lets an event have, and
@@ -506,6 +549,15 @@ func (n Draft) Check() error {
 			return fmt.Errorf("not an address to invite: %q", g)
 		}
 	}
+	switch n.Kind {
+	case "":
+	case OutOfOffice, FocusTime:
+		if n.AllDay || len(n.Guests) > 0 || n.Meeting {
+			return errors.New("time out of office or for focus is for a time, with nobody invited and no call")
+		}
+	default:
+		return fmt.Errorf("not a kind of time: %q", n.Kind)
+	}
 	return nil
 }
 
@@ -516,6 +568,10 @@ func (p *Provider) Create(ctx context.Context, calendarID string, n Draft) (Even
 		return Event{}, err
 	}
 	body, q := n.body(nil, false)
+	// What sort of time it is is said once, as it is made.
+	if n.Kind != "" {
+		body["eventType"] = n.Kind
+	}
 	var made event
 	if err := p.send(ctx, http.MethodPost, "/calendars/"+url.PathEscape(calendarID)+"/events?"+q.Encode(), body, &made); err != nil {
 		return Event{}, err
@@ -563,6 +619,21 @@ func (n Draft) body(had []map[string]any, hasCall bool) (map[string]any, url.Val
 	}
 	if n.Repeat != "" {
 		body["recurrence"] = []string{n.Repeat}
+	}
+	if n.Kind != "" {
+		decline := "declineNone"
+		if n.AutoDecline {
+			decline = "declineOnlyNewConflictingInvitations"
+		}
+		properties := map[string]any{"autoDeclineMode": decline, "declineMessage": n.DeclineMessage}
+		if n.Kind == OutOfOffice {
+			body["outOfOfficeProperties"] = properties
+		} else {
+			properties["chatStatus"] = "doNotDisturb"
+			body["focusTimeProperties"] = properties
+		}
+		// Neither has guests or reminders of its own to send.
+		delete(body, "reminders")
 	}
 	q := url.Values{"sendUpdates": {"all"}}
 	if n.Meeting && !hasCall {

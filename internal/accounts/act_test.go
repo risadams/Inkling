@@ -89,6 +89,17 @@ func TestActingOnAConversation(t *testing.T) {
 		if !gmailHas("UNREAD") {
 			t.Error("not unread in Gmail")
 		}
+		// And read again without opening it, as a choice of several in the list does.
+		act("read")
+		if unread() {
+			t.Error("still unread here once marked read")
+		}
+		time.Sleep(time.Second)
+		if gmailHas("UNREAD") {
+			t.Error("still unread in Gmail")
+		}
+		act("unread")
+		time.Sleep(time.Second)
 
 		act("star")
 		if _, starred := here(); !starred {

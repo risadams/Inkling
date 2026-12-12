@@ -9,6 +9,7 @@
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import { untrack } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import Reader from './Reader.svelte'
   import Compose from './Compose.svelte'
   import Calendar from './Calendar.svelte'
@@ -144,6 +145,16 @@
       case 'c':
         composing = blank()
         break
+      case 'x': {
+        const c = inbox[at]
+        if (!c) return
+        pickRow(c, false)
+        break
+      }
+      case 'Escape':
+        if (picked.size === 0) return
+        picked.clear()
+        break
       case '/':
         searchBox?.focus()
         break
@@ -167,8 +178,8 @@
   }
   let sentNote = $state(false)
 
-  // What was just done to a conversation that took it out of the inbox, with its undoing.
-  let done = $state<{ text: string; account: string; thread: string; undo: string } | null>(null)
+  // What was just done to conversations that took them out of the list, with its undoing.
+  let done = $state<{ text: string; items: { account: string; thread: string }[]; undo: string } | null>(null)
   let doneTimer: ReturnType<typeof setTimeout> | undefined
   function acted(account: string, thread: string, action: string) {
     if (selected) void loadInbox(selected.name)
@@ -179,24 +190,25 @@
     if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash')) reading = ''
     if (action !== 'archive' && action !== 'trash') return
     if (reading === thread) reading = ''
+    tell(action, [{ account, thread }])
+  }
+  function tell(action: string, items: { account: string; thread: string }[]) {
     clearTimeout(doneTimer)
+    const n = items.length
     done = {
-      text: action === 'archive' ? 'Archived.' : 'Moved to the bin.',
-      account,
-      thread,
+      text: action === 'archive' ? (n === 1 ? 'Archived.' : `${n} conversations archived.`) : n === 1 ? 'Moved to the bin.' : `${n} conversations moved to the bin.`,
+      items,
       undo: action === 'archive' ? 'unarchive' : 'untrash',
     }
     doneTimer = setTimeout(() => (done = null), 10_000)
   }
   async function undo() {
     if (!done) return
-    const { account, thread, undo } = done
+    const { items, undo } = done
     done = null
-    try {
-      await Accounts.Act(account, thread, undo)
-    } catch (error) {
-      inboxFailed = reason(error)
-    }
+    const failures: string[] = []
+    await Promise.all(items.map(({ account, thread }) => Accounts.Act(account, thread, undo).catch((error: unknown) => failures.push(reason(error)))))
+    if (failures.length) inboxFailed = failures[0]
     if (selected) void loadInbox(selected.name)
     changed()
   }
@@ -230,6 +242,49 @@
   let inboxFailed = $state('')
   let inboxOf = ''
 
+  // The conversations chosen to act on together, by account and thread; and the one last
+  // chosen, from which a shift-click chooses all between.
+  const picked = new SvelteSet<string>()
+  const keyOf = (c: Listed) => `${c.account}\n${c.ThreadID}`
+  const pickedRows = $derived(inbox.filter((c) => picked.has(keyOf(c))))
+  const allPicked = $derived(inbox.length > 0 && pickedRows.length === inbox.length)
+  let anchor = ''
+  function pickRow(c: Listed, range: boolean) {
+    const key = keyOf(c)
+    const from = inbox.findIndex((x) => keyOf(x) === anchor)
+    const to = inbox.indexOf(c)
+    const on = !picked.has(key)
+    if (range && from >= 0 && to >= 0) {
+      for (const x of inbox.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+        if (on) picked.add(keyOf(x))
+        else picked.delete(keyOf(x))
+      }
+    } else if (on) picked.add(key)
+    else picked.delete(key)
+    anchor = key
+  }
+  function pickAll() {
+    if (allPicked) picked.clear()
+    else for (const c of inbox) picked.add(keyOf(c))
+  }
+
+  // Does one thing to every conversation chosen, each in its own account.
+  let bulk = $state('')
+  async function actOnPicked(action: string) {
+    const rows = pickedRows.map((c) => ({ account: c.account, thread: c.ThreadID }))
+    if (rows.length === 0) return
+    bulk = action
+    const failures: string[] = []
+    await Promise.all(rows.map(({ account, thread }) => Accounts.Act(account, thread, action).catch((error: unknown) => failures.push(reason(error)))))
+    bulk = ''
+    picked.clear()
+    inboxFailed = failures[0] ?? ''
+    if ((action === 'archive' || action === 'trash' || action === 'unread') && rows.some((r) => r.thread === reading && r.account === readingIn)) reading = ''
+    if (action === 'archive' || action === 'trash') tell(action, rows)
+    if (selected) void loadInbox(selected.name)
+    changed()
+  }
+
   // The list for the account chosen, or for all of them in the shared inbox. `name` is the
   // account chosen when the read began; a read for one no longer shown is dropped.
   async function loadInbox(name: string) {
@@ -254,6 +309,8 @@
       )
       if (still()) {
         inbox = merged(lists)
+        const here = new Set(inbox.map(keyOf))
+        for (const key of [...picked]) if (!here.has(key)) picked.delete(key)
         if (all || finding) next = ''
         inboxFailed = ''
         inboxOf = key
@@ -354,6 +411,7 @@
     if (inboxOf !== key) {
       inbox = []
       next = ''
+      untrack(() => picked.clear())
     }
     void loadInbox(name)
     if (!accounts.some(busy)) return
@@ -570,11 +628,28 @@
       {:else}
         <section class="list" aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
           <header class="pane-head">
+            {#if inbox.length > 0}
+              <input class="pick-all" type="checkbox" aria-label="Choose every conversation shown" checked={allPicked} indeterminate={picked.size > 0 && !allPicked} onchange={pickAll} />
+            {/if}
             <div class="titles">
               <h1 id="inbox-heading">{searched ? 'Search' : shared ? 'Shared inbox' : folderName}</h1>
               {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {shared ? `${accounts.length} accounts` : selected.email}</span>{/if}
             </div>
           </header>
+          {#if picked.size > 0}
+            {@const inInbox = shared || (!searched && folder === 'INBOX')}
+            <div class="bulk" role="toolbar" aria-label="Chosen conversations">
+              <span class="meta">{count(pickedRows.length)} chosen</span>
+              {#if inInbox}<button class="ib" aria-label="Archive" title="Archive" disabled={bulk !== ''} onclick={() => actOnPicked('archive')}><Icon name="archive" /></button>{/if}
+              {#if shared || searched || folder !== 'TRASH'}<button class="ib" aria-label="Delete" title="Delete" disabled={bulk !== ''} onclick={() => actOnPicked('trash')}><Icon name="trash" /></button>{/if}
+              <span class="rule" aria-hidden="true"></span>
+              <button class="ib" aria-label="Mark read" title="Mark read" disabled={bulk !== ''} onclick={() => actOnPicked('read')}><Icon name="check" /></button>
+              <button class="ib" aria-label="Mark unread" title="Mark unread" disabled={bulk !== ''} onclick={() => actOnPicked('unread')}><Icon name="mail" /></button>
+              <button class="ib" aria-label="Star" title="Star" disabled={bulk !== ''} onclick={() => actOnPicked('star')}><Icon name="star" /></button>
+              <button class="ib" aria-label="Unstar" title="Unstar" disabled={bulk !== ''} onclick={() => actOnPicked('unstar')}><Icon name="close" /></button>
+              <button class="plain" onclick={() => picked.clear()}>Clear</button>
+            </div>
+          {/if}
           {#if sentNote}
             <p class="done" role="status">Sent.</p>
           {/if}
@@ -594,7 +669,17 @@
             <ul aria-label="Conversations">
               {#each inbox as c (`${c.account}\n${c.ThreadID}`)}
                 {@const isOpen = reading === c.ThreadID && readingIn === c.account}
-                <li class:unread={c.Unread} class:current={isOpen}>
+                <li class:unread={c.Unread} class:current={isOpen} class:chosen={picked.has(keyOf(c))}>
+                  <input
+                    class="pick"
+                    type="checkbox"
+                    aria-label="Choose {c.Subject || '(no subject)'}"
+                    checked={picked.has(keyOf(c))}
+                    onclick={(e) => {
+                      e.preventDefault()
+                      pickRow(c, e.shiftKey)
+                    }}
+                  />
                   <button class="open" aria-current={isOpen ? 'true' : undefined} onclick={() => read(c)}>
                     <div class="line">
                       {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
@@ -1067,7 +1152,51 @@
     list-style: none;
   }
   .list li {
+    position: relative;
     border-top: 1px dashed var(--rule);
+  }
+  .list li.chosen {
+    background: color-mix(in srgb, var(--teal) 10%, transparent);
+  }
+  .pick {
+    position: absolute;
+    top: 12px;
+    left: 8px;
+    margin: 0;
+    accent-color: var(--teal);
+    opacity: 0.35;
+  }
+  .list li:hover .pick,
+  .pick:checked,
+  .pick:focus-visible,
+  .list:has(.pick:checked) .pick {
+    opacity: 1;
+  }
+  .pick-all {
+    align-self: center;
+    margin: 0 2px 0 0;
+    accent-color: var(--teal);
+  }
+  .bulk {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0 16px 10px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 8px;
+    background: var(--paper-warm);
+  }
+  .bulk .meta {
+    margin-right: 8px;
+  }
+  .bulk .rule {
+    width: 1px;
+    height: 18px;
+    margin: 0 6px;
+    background: var(--edge);
+  }
+  .bulk .plain {
+    margin-left: auto;
   }
   .list li.current {
     background: color-mix(in srgb, var(--rose) 12%, transparent);
@@ -1075,7 +1204,7 @@
   .open {
     display: block;
     width: 100%;
-    padding: 10px 16px;
+    padding: 10px 16px 10px 30px;
     border: 0;
     background: none;
     color: inherit;

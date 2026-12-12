@@ -474,6 +474,23 @@ func TestMakingAnEventFromTheCalendar(t *testing.T) {
 		if n := len(r.google.calendar.Requests()); n != asked {
 			t.Errorf("%d requests for events that can't be made", n-asked)
 		}
+
+		// From a line of plain language, as Google reads it, kept at once; never in a calendar
+		// the user may only read.
+		quick, err := s.QuickAdd(t.Context(), a.Name, mine, "Coffee with Sam")
+		if err != nil || quick.Summary != "Coffee with Sam" {
+			t.Fatalf("QuickAdd = %+v, %v", quick, err)
+		}
+		agenda, _ = s.Agenda(t.Context(), a.Name, accounttest.Now.Format(time.RFC3339), accounttest.Now.AddDate(0, 0, 7).Format(time.RFC3339))
+		if !slices.ContainsFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == quick.ID }) {
+			t.Error("the event added in plain language isn't shown at once")
+		}
+		// Once the calendars read again after it, nothing more is asked of Google.
+		synctest.Wait()
+		asked = len(r.google.calendar.Requests())
+		if _, err := s.QuickAdd(t.Context(), a.Name, theirs, "Coffee"); err == nil || len(r.google.calendar.Requests()) != asked {
+			t.Errorf("added to a calendar that can only be read: %v", err)
+		}
 	})
 }
 

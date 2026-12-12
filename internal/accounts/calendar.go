@@ -309,9 +309,28 @@ func (s *Service) Busy(ctx context.Context, name, from, to string, who []string)
 // longestBusy is the longest stretch busy times are asked for.
 const longestBusy = 14 * 24 * time.Hour
 
+// QuickAdd makes an event in a calendar from a line of plain language, as Google reads it
+// ("Lunch with Sam on Friday at 1pm"), and keeps it, as CreateEvent does a new one.
+func (s *Service) QuickAdd(ctx context.Context, name, calendarID, text string) (calendar.Event, error) {
+	return s.createIn(ctx, name, calendarID, func(p *calendar.Provider) (calendar.Event, error) {
+		return p.QuickAdd(ctx, calendarID, text)
+	})
+}
+
 // CreateEvent makes an event in one of the account's calendars, one the user may write to.
 // Google invites the guests; the event is kept at once, and the calendars read again.
 func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d calendar.Draft) (calendar.Event, error) {
+	if err := d.Check(); err != nil {
+		return calendar.Event{}, err
+	}
+	return s.createIn(ctx, name, calendarID, func(p *calendar.Provider) (calendar.Event, error) {
+		return p.Create(ctx, calendarID, d)
+	})
+}
+
+// createIn makes an event in a calendar of the account's that the user may write to, by
+// build, and keeps it.
+func (s *Service) createIn(ctx context.Context, name, calendarID string, build func(*calendar.Provider) (calendar.Event, error)) (calendar.Event, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -325,9 +344,6 @@ func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d ca
 	if p == nil || db == nil {
 		return calendar.Event{}, errors.New("the account isn't connected yet")
 	}
-	if err := d.Check(); err != nil {
-		return calendar.Event{}, err
-	}
 	// Only a calendar kept here, and one the user may write to.
 	cals, err := db.KeptCalendars(ctx)
 	if err != nil {
@@ -340,7 +356,7 @@ func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d ca
 	if a := cals[i].Access; a != "owner" && a != "writer" {
 		return calendar.Event{}, fmt.Errorf("%s can only be read, not written to", cals[i].Name)
 	}
-	e, err := p.Create(ctx, calendarID, d)
+	e, err := build(p)
 	if err != nil {
 		return calendar.Event{}, err
 	}

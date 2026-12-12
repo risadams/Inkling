@@ -45,7 +45,10 @@
     }
   }
   const attachedSize = $derived(files.reduce((sum, f) => sum + f.size, 0))
-  const tooMuch = $derived(attachedSize > 25 * 1024 * 1024)
+  // Gmail takes 25 MB of files at most: past that Send is off, and from 20 MB the composer warns.
+  const GMAIL_MOST = 25 * 1024 * 1024
+  const tooMuch = $derived(attachedSize > GMAIL_MOST)
+  const nearly = $derived(!tooMuch && attachedSize > 20 * 1024 * 1024)
 
   let draftId = $state(start.draftId)
   let saving = $state<'' | 'saving' | 'saved'>('')
@@ -225,6 +228,8 @@
     {/if}
     {#if tooMuch}
       <p class="problem" role="alert">The files come to {fileSize(attachedSize)}: Gmail takes at most 25 MB.</p>
+    {:else if nearly}
+      <p class="warn small" role="status">The files come to {fileSize(attachedSize)}, close to the 25 MB Gmail takes: {fileSize(GMAIL_MOST - attachedSize)} more fits.</p>
     {/if}
     {#if wrong.length > 0}
       <p class="problem" role="alert">Not an address: {wrong.join(', ')}</p>
@@ -284,6 +289,10 @@
   label select {
     flex: 1;
     min-width: 0;
+  }
+  .warn {
+    margin: 0;
+    color: var(--ochre);
   }
   .copies {
     align-self: flex-start;

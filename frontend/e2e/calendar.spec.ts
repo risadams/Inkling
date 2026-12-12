@@ -206,3 +206,36 @@ test('makes an event repeat, with reminders of its own', async ({ page, open, er
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('a new event made late in the evening ends at midnight, not the morning before', async ({ page, open, errors, outside }) => {
+  const late = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 22, 30)
+  await page.clock.setFixedTime(late)
+  const made: object[] = []
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: late.toISOString(), problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London', reminders: [] }],
+      events: made,
+    }),
+    'accounts.CreateEvent': (_name: unknown, calendarId: unknown, d: unknown) => {
+      const draft = d as { summary: string; start: string; end: string }
+      const e = { ...event('late', draft.summary, draft.start, draft.end), calendarId }
+      made.push(e)
+      return e
+    },
+  })
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('button', { name: 'New event' }).click()
+  const form = page.getByRole('form', { name: 'New event' })
+  await form.getByLabel('Title').fill('Night sky')
+  await expect(form.getByLabel(/^Starts/)).toHaveValue('23:00')
+  await expect(form.getByLabel(/^Ends/)).toHaveValue('00:00')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  const draft = backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)![3] as { start: string; end: string }
+  expect(+new Date(draft.end) - +new Date(draft.start)).toBe(3_600_000)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

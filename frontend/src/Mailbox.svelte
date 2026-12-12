@@ -177,7 +177,7 @@
     }
     e.preventDefault()
   }
-  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [] })
+  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', html: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [] })
   // A message sent is held a while first, so it can be taken back: how long is a setting,
   // kept on this computer. One held when Inkling closes stays in Drafts, unsent.
   const HOLDS = [0, 5, 10, 20, 30]

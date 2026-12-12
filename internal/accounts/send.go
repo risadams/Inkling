@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/risadams/inkling/internal/clean"
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
@@ -265,6 +266,10 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 	}
 	if bodies[i] != nil {
 		d.Text = bodies[i].Text
+		// Written as rich text, it opens as rich text, made plain as it would be sent.
+		if strings.TrimSpace(bodies[i].HTML) != "" {
+			d.HTML = compose.Plain(clean.HTML(bodies[i].HTML, clean.Options{}).HTML)
+		}
 	}
 	// Its files come with it, or saving it again would drop them.
 	if d.Files, err = s.holdFilesOf(ctx, provider, h); err != nil {
@@ -299,4 +304,10 @@ func (s *Service) People(ctx context.Context, name, typed string, limit int) ([]
 		return []store.Person{}, err
 	}
 	return db.People(ctx, typed, min(max(limit, 1), 50))
+}
+
+// CleanPaste makes what is pasted into the composer as HTML fit to write in: it passes the
+// cleaner that received mail passes, and is made the plain HTML that Inkling sends.
+func (s *Service) CleanPaste(page string) string {
+	return compose.Plain(clean.HTML(page, clean.Options{}).HTML)
 }

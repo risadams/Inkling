@@ -23,17 +23,20 @@ import (
 
 // Draft is a message the user is writing.
 type Draft struct {
-	From       store.Address   `json:"from"`
-	To         []store.Address `json:"to"`
-	Cc         []store.Address `json:"cc"`
-	Bcc        []store.Address `json:"bcc"`
-	Subject    string          `json:"subject"`
-	Text       string          `json:"text"`
-	InReplyTo  string          `json:"inReplyTo"`  // the Message-ID replied to, with its angle brackets
-	References []string        `json:"references"` // the conversation's Message-IDs, oldest first
-	ThreadID   string          `json:"threadId"`   // Gmail's conversation, for a reply
-	DraftID    string          `json:"draftId"`    // Gmail's draft it is saved as, once saved
-	Files      []Attached      `json:"files"`      // what is attached, as internal/accounts holds it
+	From    store.Address   `json:"from"`
+	To      []store.Address `json:"to"`
+	Cc      []store.Address `json:"cc"`
+	Bcc     []store.Address `json:"bcc"`
+	Subject string          `json:"subject"`
+	Text    string          `json:"text"`
+	// HTML is what the user wrote, when they wrote rich text; "" for plain. It is sent made
+	// Plain, with its Twin as the text beside it, whatever Text says.
+	HTML       string     `json:"html"`
+	InReplyTo  string     `json:"inReplyTo"`  // the Message-ID replied to, with its angle brackets
+	References []string   `json:"references"` // the conversation's Message-IDs, oldest first
+	ThreadID   string     `json:"threadId"`   // Gmail's conversation, for a reply
+	DraftID    string     `json:"draftId"`    // Gmail's draft it is saved as, once saved
+	Files      []Attached `json:"files"`      // what is attached, as internal/accounts holds it
 }
 
 // ErrNoRecipient is what Write returns for a draft addressed to nobody.
@@ -111,11 +114,25 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	}
 	header("References", strings.Join(refs, " "))
 	header("MIME-Version", "1.0")
+	text, page := d.Text, ""
+	if strings.TrimSpace(d.HTML) != "" {
+		page = Plain(d.HTML)
+		text = Twin(page)
+	}
 	if len(files) == 0 {
-		header("Content-Type", textType)
-		header("Content-Transfer-Encoding", "quoted-printable")
+		if page == "" {
+			header("Content-Type", textType)
+			header("Content-Transfer-Encoding", "quoted-printable")
+			b.WriteString("\r\n")
+			if err := writeText(&b, text); err != nil {
+				return nil, err
+			}
+			return b.Bytes(), nil
+		}
+		alt := multipart.NewWriter(&b)
+		header("Content-Type", "multipart/alternative; boundary="+alt.Boundary())
 		b.WriteString("\r\n")
-		if err := writeText(&b, d.Text); err != nil {
+		if err := writeAlternatives(alt, text, page); err != nil {
 			return nil, err
 		}
 		return b.Bytes(), nil
@@ -123,12 +140,27 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	m := multipart.NewWriter(&b)
 	header("Content-Type", "multipart/mixed; boundary="+m.Boundary())
 	b.WriteString("\r\n")
-	text, err := m.CreatePart(textproto.MIMEHeader{"Content-Type": {textType}, "Content-Transfer-Encoding": {"quoted-printable"}})
-	if err != nil {
-		return nil, err
-	}
-	if err := writeText(text, d.Text); err != nil {
-		return nil, err
+	if page == "" {
+		part, err := m.CreatePart(textproto.MIMEHeader{"Content-Type": {textType}, "Content-Transfer-Encoding": {"quoted-printable"}})
+		if err != nil {
+			return nil, err
+		}
+		if err := writeText(part, text); err != nil {
+			return nil, err
+		}
+	} else {
+		var inner bytes.Buffer
+		alt := multipart.NewWriter(&inner)
+		if err := writeAlternatives(alt, text, page); err != nil {
+			return nil, err
+		}
+		part, err := m.CreatePart(textproto.MIMEHeader{"Content-Type": {"multipart/alternative; boundary=" + alt.Boundary()}})
+		if err != nil {
+			return nil, err
+		}
+		if _, err := part.Write(inner.Bytes()); err != nil {
+			return nil, err
+		}
 	}
 	for _, f := range files {
 		if err := writeFile(m, f); err != nil {
@@ -143,6 +175,24 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 
 // textType is what the text a user writes is.
 const textType = "text/plain; charset=utf-8"
+
+// htmlType is what the rich text a user writes is sent as.
+const htmlType = "text/html; charset=utf-8"
+
+// writeAlternatives writes a message's text and its HTML, the plainer first as the rules ask,
+// and closes them.
+func writeAlternatives(alt *multipart.Writer, text, page string) error {
+	for _, p := range []struct{ kind, body string }{{textType, text}, {htmlType, page}} {
+		part, err := alt.CreatePart(textproto.MIMEHeader{"Content-Type": {p.kind}, "Content-Transfer-Encoding": {"quoted-printable"}})
+		if err != nil {
+			return err
+		}
+		if err := writeText(part, p.body); err != nil {
+			return err
+		}
+	}
+	return alt.Close()
+}
 
 // writeText writes the text, in quoted-printable.
 func writeText(w io.Writer, text string) error {

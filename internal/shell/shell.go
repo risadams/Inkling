@@ -6,6 +6,8 @@
 package shell
 
 import (
+	"fmt"
+	"strconv"
 	"sync/atomic"
 
 	"github.com/risadams/inkling/internal/about"
@@ -90,4 +92,30 @@ func (s *Shell) TrayMenu() []MenuItem {
 		menu = append(menu, s.added...)
 	}
 	return append(menu, MenuItem{}, MenuItem{Label: "Quit " + about.Name, Do: s.Quit})
+}
+
+// TrayTip is what the tray icon says when the pointer rests on it: Inkling's name, and how
+// many conversations in its inboxes are unread.
+func TrayTip(unread int) string {
+	switch {
+	case unread <= 0:
+		return about.Name
+	case unread == 1:
+		return about.Name + " · 1 unread conversation"
+	default:
+		return fmt.Sprintf("%s · %d unread conversations", about.Name, unread)
+	}
+}
+
+// TrayCount is the count beside the macOS menu-bar icon: empty with nothing unread, and
+// capped at 999+ so it never crowds the menu bar.
+func TrayCount(unread int) string {
+	switch {
+	case unread <= 0:
+		return ""
+	case unread > 999:
+		return "999+"
+	default:
+		return strconv.Itoa(unread)
+	}
 }

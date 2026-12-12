@@ -73,6 +73,29 @@ func (s *Service) Folders(ctx context.Context, name string) ([]Folder, error) {
 	return folders, nil
 }
 
+// Unread is how many conversations in every account's inbox are unread, among those kept: the
+// count the tray icon shows. An account whose store can't be read counts nothing. It is a
+// function, not a method, because Wails offers every exported method of a service to the page.
+func Unread(ctx context.Context, s *Service) int {
+	s.mu.Lock()
+	names := make([]string, 0, len(s.book.Accounts))
+	for _, a := range s.book.Accounts {
+		names = append(names, a.Name)
+	}
+	s.mu.Unlock()
+	n := 0
+	for _, name := range names {
+		db, err := s.storeOf(name)
+		if err != nil || db == nil {
+			continue
+		}
+		if c, err := db.Count(ctx, "INBOX"); err == nil {
+			n += c.UnreadThreads
+		}
+	}
+	return n
+}
+
 // Listing is a page of a folder's conversations, newest first.
 type Listing struct {
 	Conversations []store.Conversation `json:"conversations"`

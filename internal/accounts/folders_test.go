@@ -300,3 +300,32 @@ func TestSpamAndTheBin(t *testing.T) {
 		}
 	})
 }
+
+func TestUnreadCountsEveryInbox(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if n := Unread(t.Context(), s); n != 0 {
+			t.Fatalf("with no accounts, %d unread", n)
+		}
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		folders, err := s.Folders(t.Context(), a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if folders[0].ID != "INBOX" || folders[0].Unread == 0 {
+			t.Fatalf("the generated inbox has no unread mail: %+v", folders[0])
+		}
+		if n := Unread(t.Context(), s); n != folders[0].Unread {
+			t.Errorf("%d unread, and the inbox says %d", n, folders[0].Unread)
+		}
+	})
+}

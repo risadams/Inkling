@@ -5,6 +5,7 @@
 //   build/windows/icon.ico       16 to 256: the bold small tile up to 64, the fine one above
 //   build/darwin/icons.icns      16 to 1024 on macOS's icon grid, with the Dock's shadow
 //   build/icons/tray.png         64, the bold tile: the tray on Windows and Linux
+//   build/icons/tray-unread.png  64, the same with a rose dot, while there is unread mail
 //   build/icons/tray-template.png  44, one colour: the macOS menu bar, which tints it
 import { Buffer } from "node:buffer";
 import { readFile, writeFile } from "node:fs/promises";
@@ -34,8 +35,8 @@ async function draw(picture, px) {
   });
 }
 
-const [tile, small, mac, template] = await Promise.all(
-  ["tile.svg", "tile-small.svg", "mac.svg", "tray-template.svg"].map(svg),
+const [tile, small, mac, template, unread] = await Promise.all(
+  ["tile.svg", "tile-small.svg", "mac.svg", "tray-template.svg", "tray-unread.svg"].map(svg),
 );
 const windowsTile = (px) => draw(px <= 64 ? small : tile, px);
 
@@ -100,5 +101,6 @@ await writeFile(
   ]),
 );
 await writeFile(build + "icons/tray.png", await draw(small, 64));
+await writeFile(build + "icons/tray-unread.png", await draw(unread, 64));
 await writeFile(build + "icons/tray-template.png", await draw(template, 44));
 await browser.close();

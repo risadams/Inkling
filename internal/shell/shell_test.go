@@ -127,3 +127,24 @@ func TestLinesAddedToTheTrayMenuGoBetweenOpenAndQuit(t *testing.T) {
 		t.Errorf("choosing the added lines did %v, want %v", chosen, want)
 	}
 }
+
+func TestTheTraySaysHowMuchIsUnread(t *testing.T) {
+	for _, c := range []struct {
+		unread       int
+		tip, counted string
+	}{
+		{0, "Inkling", ""},
+		{-1, "Inkling", ""},
+		{1, "Inkling · 1 unread conversation", "1"},
+		{12, "Inkling · 12 unread conversations", "12"},
+		{999, "Inkling · 999 unread conversations", "999"},
+		{1000, "Inkling · 1000 unread conversations", "999+"},
+	} {
+		if got := TrayTip(c.unread); got != c.tip {
+			t.Errorf("TrayTip(%d) = %q, want %q", c.unread, got, c.tip)
+		}
+		if got := TrayCount(c.unread); got != c.counted {
+			t.Errorf("TrayCount(%d) = %q, want %q", c.unread, got, c.counted)
+		}
+	}
+}

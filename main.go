@@ -142,9 +142,10 @@ func main() {
 		inkling.Open()
 	})
 	addTestNotification(app, inkling, notices)
-	addTray(app, inkling)
+	showUnread := addTray(app, inkling)
 
 	startAccounts(accountService)
+	go followUnread(accountService, showUnread)
 	err = app.Run()
 	accounts.Stop(accountService)
 	if err != nil {

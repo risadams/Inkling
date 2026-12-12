@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:browser": "playwright test --project=chromium",
-    "test:browser:webkit": "playwright test --project=webkit"
+    "test:browser:webkit": "playwright test --project=webkit",
+    "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@wailsio/runtime": "3.1.0",

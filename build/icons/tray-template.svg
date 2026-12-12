@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The sealed drop in one colour, for the macOS menu bar, which tints it to suit: the flap and
+       the gap round the drop are cut out of the envelope. -->
+  <defs>
+    <mask id="cut">
+      <rect width="64" height="64" fill="#fff"/>
+      <path d="M8.5 17.5 32 38l23.5-20.5" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M32 20C32 20 21.5 32 21.5 39.5a10.5 10.5 0 0 0 21 0C42.5 32 32 20 32 20Z" fill="#000" stroke="#000" stroke-width="5.5" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <rect x="4" y="12" width="56" height="42" rx="7" fill="#000" mask="url(#cut)"/>
+  <path d="M32 20C32 20 21.5 32 21.5 39.5a10.5 10.5 0 0 0 21 0C42.5 32 32 20 32 20Z" fill="#000"/>
+</svg>

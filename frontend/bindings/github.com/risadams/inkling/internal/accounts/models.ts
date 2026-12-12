@@ -222,6 +222,22 @@ export interface Quota {
 }
 
 /**
+ * SettingsRead is a settings file the user chose, for the page to read and show before
+ * anything changes.
+ */
+export interface SettingsRead {
+    /**
+     * the file's name; "" when the user chose none
+     */
+    "file": string;
+
+    /**
+     * what it holds, JSON
+     */
+    "text": string;
+}
+
+/**
  * Shown is one calendar shown in the calendar, of one account.
  */
 export interface Shown {

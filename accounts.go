@@ -33,7 +33,7 @@ func dataFolder() (string, error) {
 
 // newAccounts makes the accounts service: sign-in through the user's browser and the door,
 // secrets in the keychain, databases in the data folder.
-func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, openFile func(string) error, saveAs func(string) (string, error), pickFolder func() (string, error), pick func() ([]string, error), pickCalendar func() (string, error), notices *desktop) *accounts.Service {
+func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, openFile func(string) error, saveAs func(string) (string, error), pickFolder func() (string, error), pick func() ([]string, error), pickCalendar func() (string, error), pickSettings func() (string, error), notices *desktop) *accounts.Service {
 	return accounts.New(accounts.Options{
 		Folder:           folder,
 		Keys:             keychain.System(),
@@ -46,6 +46,7 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		OpenFile:         openFile,
 		PickFiles:        pick,
 		PickCalendarFile: pickCalendar,
+		PickSettingsFile: pickSettings,
 		OneClick:         way.OneClick,
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.

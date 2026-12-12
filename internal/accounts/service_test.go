@@ -161,6 +161,7 @@ type rig struct {
 	pickDir  func() (string, error)
 	pick     func() ([]string, error)
 	pickICS  func() (string, error)
+	pickJSON func() (string, error)
 	oneClick func(ctx context.Context, address string) error
 	openFile func(string) error
 	notify   func(email string, arrived []store.Header)
@@ -199,6 +200,7 @@ func (r *rig) service(t *testing.T) *Service {
 		OpenFile:         r.openFile,
 		PickFiles:        r.pick,
 		PickCalendarFile: r.pickICS,
+		PickSettingsFile: r.pickJSON,
 		OneClick:         r.oneClick,
 		Notify:           r.notify,
 	})

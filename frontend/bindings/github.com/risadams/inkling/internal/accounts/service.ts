@@ -317,6 +317,14 @@ export function ReadEvents(): $CancellablePromise<$models.EventsRead> {
 }
 
 /**
+ * ReadSettings asks the user for a settings file and reads it, for the page to check and
+ * show; nothing changes here.
+ */
+export function ReadSettings(): $CancellablePromise<$models.SettingsRead> {
+    return $Call.ByID(1017274842);
+}
+
+/**
  * Refresh asks for an account's changes at once, as the user's own work, instead of at the
  * next check. It doesn't wait for them.
  */
@@ -393,6 +401,15 @@ export function SaveDraft(name: string, d: compose$0.Draft): $CancellablePromise
  */
 export function SaveEvent(e: calendar$0.Event): $CancellablePromise<string> {
     return $Call.ByID(3452029018, e);
+}
+
+/**
+ * SaveSettings saves a settings file the page wrote, where the user chooses, which they are
+ * asked first. It holds the page's settings only, and Go keeps nothing of it: no account, no
+ * key and no mail are in it. It gives where it was saved, or "" when the user decided not to.
+ */
+export function SaveSettings(text: string): $CancellablePromise<string> {
+    return $Call.ByID(2937716635, text);
 }
 
 /**

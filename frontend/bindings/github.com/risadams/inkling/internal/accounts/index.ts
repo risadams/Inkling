@@ -15,6 +15,7 @@ export type {
     Listing,
     Message,
     Quota,
+    SettingsRead,
     Shown,
     State,
     Status,

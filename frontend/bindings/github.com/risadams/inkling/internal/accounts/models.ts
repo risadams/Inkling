@@ -10,6 +10,9 @@ import * as gmail$0 from "../gmail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as tasks$0 from "../tasks/models.js";
 
 /**
  * Agenda is what an account's calendars hold between two times.
@@ -303,6 +306,20 @@ export interface Status {
      * People says whether whom to write to is also suggested from Google (ADR 0012).
      */
     "people": boolean;
+
+    /**
+     * Tasks says whether the account's Google Tasks are shown.
+     */
+    "tasks": boolean;
+}
+
+/**
+ * TaskList is a list of tasks, with its tasks.
+ */
+export interface TaskList {
+    "id": string;
+    "title": string;
+    "tasks": tasks$0.Task[] | null;
 }
 
 /**

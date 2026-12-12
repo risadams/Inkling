@@ -22,6 +22,9 @@ import * as gmail$0 from "../gmail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as tasks$0 from "../tasks/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -42,6 +45,13 @@ export function Act(name: string, threadID: string, action: string): $Cancellabl
  */
 export function ActOnMessage(name: string, threadID: string, messageID: string, action: string): $CancellablePromise<void> {
     return $Call.ByID(2367506283, name, threadID, messageID, action);
+}
+
+/**
+ * AddTask makes a task at the top of a list: the account's first list when list is "".
+ */
+export function AddTask(name: string, list: string, d: tasks$0.Draft): $CancellablePromise<tasks$0.Task> {
+    return $Call.ByID(3623124907, name, list, d);
 }
 
 /**
@@ -124,6 +134,13 @@ export function DeleteFollowing(name: string, calendarID: string, eventID: strin
  */
 export function DeleteLabel(name: string, labelID: string): $CancellablePromise<void> {
     return $Call.ByID(2690585614, name, labelID);
+}
+
+/**
+ * DeleteTask deletes a task.
+ */
+export function DeleteTask(name: string, list: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(2065994181, name, list, id);
 }
 
 /**
@@ -564,6 +581,29 @@ export function Tabs(name: string): $CancellablePromise<$models.Folder[] | null>
 }
 
 /**
+ * TaskDone ticks a task off, or back on.
+ */
+export function TaskDone(name: string, list: string, id: string, done: boolean): $CancellablePromise<tasks$0.Task> {
+    return $Call.ByID(1131976698, name, list, id, done);
+}
+
+/**
+ * TaskFromMail makes a task of a conversation, at the top of the account's first list: its
+ * subject is the title, and the notes say whom it came from and link to it in Gmail.
+ */
+export function TaskFromMail(name: string, threadID: string, subject: string, $from: string): $CancellablePromise<tasks$0.Task> {
+    return $Call.ByID(1289713509, name, threadID, subject, $from);
+}
+
+/**
+ * TaskLists gives the account's task lists, each with its tasks, those ticked off among them.
+ * It asks Google each time: nothing is kept.
+ */
+export function TaskLists(name: string): $CancellablePromise<$models.TaskList[] | null> {
+    return $Call.ByID(921773959, name);
+}
+
+/**
  * Unsnooze brings a snoozed conversation back to the Inbox now, as it is.
  */
 export function Unsnooze(name: string, threadID: string): $CancellablePromise<void> {
@@ -596,4 +636,12 @@ export function UpdateEvent(name: string, calendarID: string, eventID: string, d
  */
 export function UpdateEvents(name: string, calendarID: string, eventID: string, d: calendar$0.Draft, following: boolean): $CancellablePromise<calendar$0.Event> {
     return $Call.ByID(3043548231, name, calendarID, eventID, d, following);
+}
+
+/**
+ * UseTasks turns showing the account's Google Tasks on or off. Turning them on signs the
+ * account in again, through the browser, asking to see and change its tasks too.
+ */
+export function UseTasks(name: string, on: boolean): $CancellablePromise<$models.Status> {
+    return $Call.ByID(444318740, name, on);
 }

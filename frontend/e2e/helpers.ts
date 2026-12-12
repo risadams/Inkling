@@ -16,6 +16,7 @@ export const account = (over: Partial<Status> = {}): Status => ({
   bodiesKept: 0,
   needsSignIn: false,
   people: false,
+  tasks: false,
   inboxMs: 1400,
   quota: { background: 0, foreground: 300, limit: 6000, average: 0 },
   ...over,

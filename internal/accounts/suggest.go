@@ -21,38 +21,7 @@ var ErrNoPeople = errors.New("permission to read your contacts wasn't given, so 
 // permission stays with Google until the account signs in again or the user takes it away
 // in their Google Account.
 func (s *Service) SuggestFromGoogle(ctx context.Context, name string, on bool) (Status, error) {
-	s.mu.Lock()
-	a, ok := s.book.byName(name)
-	s.mu.Unlock()
-	if !ok {
-		return Status{}, errors.New("there is no account " + name)
-	}
-	if on {
-		return s.signIn(ctx, a.Email, true)
-	}
-	s.mu.Lock()
-	b := s.book
-	b.Accounts = slices.Clone(b.Accounts)
-	i := slices.IndexFunc(b.Accounts, func(x account) bool { return x.Name == name })
-	if i < 0 {
-		s.mu.Unlock()
-		return Status{}, errors.New("there is no account " + name)
-	}
-	b.Accounts[i].People = false
-	err := b.write(s.o.Folder)
-	if err == nil {
-		s.book = b
-	}
-	s.mu.Unlock()
-	if err != nil {
-		return Status{}, err
-	}
-	for _, st := range s.State().Accounts {
-		if st.Name == name {
-			return st, nil
-		}
-	}
-	return Status{}, errors.New("there is no account " + name)
+	return s.turn(ctx, name, "people", on)
 }
 
 // FromGoogle suggests whom to write to from the account's Google Contacts, then its

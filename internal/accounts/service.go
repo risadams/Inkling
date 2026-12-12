@@ -26,6 +26,7 @@ import (
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
+	"github.com/risadams/inkling/internal/tasks"
 )
 
 // Options are what a Service is made from.
@@ -180,6 +181,8 @@ type Status struct {
 	Changed string `json:"changed,omitempty"`
 	// People says whether whom to write to is also suggested from Google (ADR 0012).
 	People bool `json:"people"`
+	// Tasks says whether the account's Google Tasks are shown.
+	Tasks bool `json:"tasks"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -201,7 +204,7 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People}
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks}
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -242,12 +245,12 @@ var ErrNoMail = errors.New("permission to read and change mail wasn't given: sig
 // account that signs in again keeps its name and its database. Cancelling the call stops
 // waiting for the browser.
 func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
-	return s.signIn(ctx, hint, false)
+	return s.signIn(ctx, hint, "")
 }
 
-// signIn signs in, asking for the permissions suggestions from Google need too when
-// withPeople says so, or when the account signing in again has them turned on.
-func (s *Service) signIn(ctx context.Context, hint string, withPeople bool) (Status, error) {
+// signIn signs in. Beside the usual permissions it asks for those of the extra named adding,
+// if any, and of every extra the account signing in again has turned on.
+func (s *Service) signIn(ctx context.Context, hint string, adding string) (Status, error) {
 	s.mu.Lock()
 	clientID := s.book.Client
 	hinted, _ := s.book.byEmail(hint)
@@ -259,10 +262,12 @@ func (s *Service) signIn(ctx context.Context, hint string, withPeople bool) (Sta
 	if err != nil {
 		return Status{}, fmt.Errorf("the OAuth client can't be read from the keychain: %w", err)
 	}
-	asking := withPeople || hint != "" && hinted.People
+	asking := func(name string, x extra) bool { return name == adding || hint != "" && *x.on(&hinted) }
 	var extra []string
-	if asking {
-		extra = []string{signin.Contacts, signin.Directory}
+	for _, name := range extraNames {
+		if x := extras[name]; asking(name, x) {
+			extra = append(extra, x.scopes...)
+		}
 	}
 	r, err := signin.Flow{OAuth: oauth, HTTP: s.o.HTTP, Listen: s.o.Listen, Open: s.o.Open, Hint: hint, Extra: extra}.Run(ctx)
 	if err != nil {
@@ -285,7 +290,10 @@ func (s *Service) signIn(ctx context.Context, hint string, withPeople bool) (Sta
 		a.Email, a.Added = r.Email, time.Now().UTC()
 	}
 	a.Client = oauth.ID
-	a.People = asking && (r.Grant.Has(signin.Contacts) || r.Grant.Has(signin.Directory))
+	for _, name := range extraNames {
+		x := extras[name]
+		*x.on(&a) = asking(name, x) && slices.ContainsFunc(x.scopes, r.Grant.Has)
+	}
 	if err := s.vault.PutGrant(a.Name, r.Grant); err != nil {
 		s.mu.Unlock()
 		return Status{}, err
@@ -318,10 +326,10 @@ func (s *Service) signIn(ctx context.Context, hint string, withPeople bool) (Sta
 	case <-y.inbox:
 	case <-ctx.Done():
 	}
-	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People}
+	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks}
 	y.fill(&status)
-	if withPeople && !a.People {
-		return status, ErrNoPeople
+	if x, ok := extras[adding]; ok && !*x.on(&a) {
+		return status, x.refused
 	}
 	return status, nil
 }
@@ -430,7 +438,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	limiter := quota.Gmail()
 	provider := gmail.New(client, limiter)
 	calendars := calendar.New(client)
-	y.connected(limiter, provider, calendars, people.New(client), client.grant.Scopes)
+	y.connected(limiter, provider, calendars, people.New(client), tasks.New(client), client.grant.Scopes)
 	// The calendars are kept alongside, from the start: they are small, and quick to read.
 	calendarCtx, stopCalendars := context.WithCancel(ctx)
 	var following sync.WaitGroup
@@ -549,6 +557,7 @@ type syncing struct {
 	gmail       *gmail.Provider
 	calendar    *calendar.Provider
 	people      *people.Provider // whom to write to, from Google, when the user turned it on
+	tasks       *tasks.Provider  // the account's Google Tasks, when the user turned them on
 	granted     []string         // the permissions the account's grant holds
 	identities  []gmail.Identity // the addresses it sends as, once asked for
 	began, over time.Time        // when the sync began and finished, this launch
@@ -615,9 +624,9 @@ func (y *syncing) checked(n int) {
 
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
-func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider, who *people.Provider, granted []string) {
+func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider, who *people.Provider, todo *tasks.Provider, granted []string) {
 	y.mu.Lock()
-	y.quota, y.gmail, y.calendar, y.people, y.granted, y.began = l, p, c, who, granted, time.Now()
+	y.quota, y.gmail, y.calendar, y.people, y.tasks, y.granted, y.began = l, p, c, who, todo, granted, time.Now()
 	y.mu.Unlock()
 }
 

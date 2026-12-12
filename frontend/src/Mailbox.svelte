@@ -70,29 +70,43 @@
     void call?.cancel()
   }
 
-  // Suggestions from Google Contacts and the directory: turning them on signs the account in
-  // again, in the browser, asking for those permissions too (ADR 0012).
-  let suggesting = $state<{ name: string; call: CancellablePromise<Status> } | null>(null)
-  let suggestFailed = $state<Record<string, string>>({})
+  // Features that need a permission beyond the usual ones (ADR 0012, ADR 0013): turning one
+  // on signs the account in again, in the browser, asking for it too.
+  type Extra = 'people' | 'tasks'
+  const EXTRAS: { extra: Extra; label: string; hint: string }[] = [
+    {
+      extra: 'people',
+      label: 'Suggest addresses from Google Contacts and the directory',
+      hint: "Asks Google, in your browser, to let Inkling read this account's contacts and, for a work or school account, its directory. They are searched as you type an address, and nothing found is kept.",
+    },
+    {
+      extra: 'tasks',
+      label: 'Show Google Tasks in the calendar',
+      hint: "Asks Google, in your browser, to let Inkling see and change this account's tasks. They are read from Google when shown, and nothing is kept.",
+    },
+  ]
+  let turning = $state<{ name: string; extra: Extra; call: CancellablePromise<Status> } | null>(null)
+  let turnFailed = $state<Record<string, string>>({})
   // The box shows what came of it: the state is read again only after a moment.
-  async function suggestFromGoogle(name: string, box: HTMLInputElement) {
+  async function turnExtra(name: string, extra: Extra, box: HTMLInputElement) {
     const on = box.checked
-    suggestFailed = { ...suggestFailed, [name]: '' }
-    const call = Accounts.SuggestFromGoogle(name, on)
-    suggesting = { name, call }
+    const key = `${name} ${extra}`
+    turnFailed = { ...turnFailed, [key]: '' }
+    const call = extra === 'people' ? Accounts.SuggestFromGoogle(name, on) : Accounts.UseTasks(name, on)
+    turning = { name, extra, call }
     try {
-      box.checked = (await call).people
+      box.checked = (await call)[extra]
     } catch (error) {
       box.checked = !on
-      if (suggesting?.call === call) suggestFailed = { ...suggestFailed, [name]: reason(error) }
+      if (turning?.call === call) turnFailed = { ...turnFailed, [key]: reason(error) }
     } finally {
-      if (suggesting?.call === call) suggesting = null
+      if (turning?.call === call) turning = null
       changed()
     }
   }
-  function stopSuggesting() {
-    const call = suggesting?.call
-    suggesting = null
+  function stopTurning() {
+    const call = turning?.call
+    turning = null
     void call?.cancel()
   }
 
@@ -914,28 +928,21 @@
                 {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
               </dl>
               {#if !account.needsSignIn}
-                <div class="from-google small">
-                  <label
-                    ><input
-                      type="checkbox"
-                      checked={account.people}
-                      disabled={suggesting !== null}
-                      onchange={(e) => void suggestFromGoogle(account.name, e.currentTarget)}
-                    /> Suggest addresses from Google Contacts and the directory</label
-                  >
-                  {#if suggesting?.name === account.name}
-                    <p role="status">Waiting for your browser… <button class="link" onclick={stopSuggesting}>Stop waiting</button></p>
-                  {:else if suggestFailed[account.name]}
-                    <p class="problem" role="alert">{suggestFailed[account.name]}</p>
-                  {:else if account.people}
-                    <p class="hint">Turning this off stops Inkling asking. To take the permission back, remove Inkling's access in your Google Account.</p>
-                  {:else}
-                    <p class="hint">
-                      Asks Google, in your browser, to let Inkling read this account's contacts and, for a work or school account, its directory. They are searched as you type an
-                      address, and nothing found is kept.
-                    </p>
-                  {/if}
-                </div>
+                {#each EXTRAS as x (x.extra)}
+                  {@const failure = turnFailed[`${account.name} ${x.extra}`]}
+                  <div class="from-google small">
+                    <label><input type="checkbox" checked={account[x.extra]} disabled={turning !== null} onchange={(e) => void turnExtra(account.name, x.extra, e.currentTarget)} /> {x.label}</label>
+                    {#if turning?.name === account.name && turning.extra === x.extra}
+                      <p role="status">Waiting for your browser… <button class="link" onclick={stopTurning}>Stop waiting</button></p>
+                    {:else if failure}
+                      <p class="problem" role="alert">{failure}</p>
+                    {:else if account[x.extra]}
+                      <p class="hint">Turning this off stops Inkling using them. To take the permission back, remove Inkling's access in your Google Account.</p>
+                    {:else}
+                      <p class="hint">{x.hint}</p>
+                    {/if}
+                  </div>
+                {/each}
               {/if}
               {#if account.stage === 'done' && !account.needsSignIn}
                 <LabelManager account={account.name} email={account.email} labels={(foldersOf[account.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([account.name])} />
@@ -1178,7 +1185,7 @@
           {/key}
         {:else if selected && reading}
           {#key here}
-            <Reader account={here} threadID={reading} messageID={readingMessage} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
+            <Reader account={here} threadID={reading} messageID={readingMessage} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} tasks={accounts.find((a) => a.name === here)?.tasks ?? false} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
             }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} />

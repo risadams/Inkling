@@ -35,6 +35,7 @@
     labels = [],
     view = '',
     messageID = '',
+    tasks = false,
   }: {
     account: string
     threadID: string
@@ -46,6 +47,8 @@
     // view is the window of its own the conversation is read in (internal/windows), or "" in
     // the mailbox, which can open it in one.
     view?: string
+    // tasks says whether the account's Google Tasks are on, to make a task of the conversation.
+    tasks?: boolean
     close: () => void
     opened: () => void
     acted: (action: string, thread: string, message: string) => void
@@ -156,6 +159,20 @@
     try {
       const folder = await Accounts.ExportConversation(account, threadID)
       if (folder) exported = `Saved ${messages.length === 1 ? 'the message' : `the ${messages.length} messages`} in ${folder}`
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+
+  // A task of the conversation, at the top of the account's first list: its subject, and
+  // whom it came from.
+  async function addTask() {
+    failed = ''
+    exported = ''
+    try {
+      const first = messages[0]
+      await Accounts.TaskFromMail(account, threadID, first?.subject ?? '', first ? (first.from.name ? `${first.from.name} <${first.from.email}>` : first.from.email) : '')
+      exported = 'Added to Tasks.'
     } catch (error) {
       failed = reason(error)
     }
@@ -475,6 +492,7 @@
     {/if}
     <button class="ib" title="Print" aria-label="Print" onclick={() => void print()}><Icon name="printer" /></button>
     <button class="ib" title="Save as .eml files" aria-label="Save as .eml files" onclick={() => void exportAll()}><Icon name="download" /></button>
+    {#if tasks}<button class="ib" title="Add to Tasks" aria-label="Add to Tasks" onclick={() => void addTask()}><Icon name="check" /></button>{/if}
     {#if !view}
       <button class="ib open-window" title="Open in a window of its own" aria-label="Open in a window of its own" onclick={() => void popOut()}><Icon name="window" /></button>
     {/if}

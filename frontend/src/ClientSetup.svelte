@@ -36,7 +36,7 @@
   <h1 id="setup-heading">Your Google client</h1>
   <p>
     Inkling signs in to Google with an OAuth client you make yourself, so your mail never passes through anyone else's project. In the Google Cloud console, make a client of the type
-    <em>Desktop app</em>, and turn on the Gmail and Calendar APIs (and the People API, to have addresses suggested from Google Contacts). Then copy its ID and secret here.
+    <em>Desktop app</em>, and turn on the Gmail and Calendar APIs (and, if you want them, the People API for addresses from Google Contacts and the Tasks API for Google Tasks). Then copy its ID and secret here.
   </p>
   <form onsubmit={save}>
     <label>

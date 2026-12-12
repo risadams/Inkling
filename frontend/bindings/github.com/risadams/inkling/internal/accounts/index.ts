@@ -19,5 +19,6 @@ export type {
     Shown,
     State,
     Status,
+    TaskList,
     Unsubscribing
 } from "./models.js";

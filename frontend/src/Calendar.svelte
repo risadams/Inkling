@@ -6,7 +6,7 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
-  import { addDays, answer, daysOf, daysShown, hours, midnight, on, place, readRange, sameDay, step, viewTitle, weekOf, type View } from './lib/calendar'
+  import { addDays, answer, daysOf, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
   import { span } from './lib/calendar'
@@ -104,6 +104,8 @@
   $effect(() => localStorage.setItem('inkling.calendar.view', view))
   const unit = $derived(VIEWS.find((v) => v.view === view)?.unit ?? 'week')
   const hourly = $derived(view === 'day' || view === 'week')
+  // A second time zone beside the hours, when the user chose one in the settings.
+  const secondZone = knownZone(localStorage.getItem(SECOND_ZONE) ?? '') ? (localStorage.getItem(SECOND_ZONE) ?? '') : ''
 
   const days = $derived(daysShown(view, shownDay))
   // Each account's calendars that Google shows, and their colours.
@@ -249,14 +251,20 @@
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
   {#if hourly}
-    <div class="week" class:stale={loading} role="group" aria-label={view === 'day' ? 'Day' : 'Week'} style:--columns={days.length}>
+    <div class="week" class:stale={loading} role="group" aria-label={view === 'day' ? 'Day' : 'Week'} style:--columns={days.length} style:--clocks={secondZone ? 2 : 1}>
       <div class="heads">
-        <span></span>
+        {#if secondZone}
+          <span class="zone mono" title={secondZone}>{zoneName(days[0], secondZone)}</span>
+          <span class="zone mono" title="Here">{zoneName(days[0])}</span>
+        {:else}
+          <span></span>
+        {/if}
         {#each days as day (+day)}
           <span class="head" class:now={sameDay(day, now)}><span class="meta">{weekday.format(day)}</span><span class="date">{day.getDate()}</span></span>
         {/each}
       </div>
       <div class="whole">
+        {#if secondZone}<span></span>{/if}
         <span class="mono all-day">all day</span>
         {#each days as day (+day)}
           <ul aria-label="{dayName.format(day)}, all day">
@@ -269,6 +277,14 @@
         {/each}
       </div>
       <div class="hours" bind:this={scroller}>
+        {#if secondZone}
+          {@const labels = zoneHours(days[0], secondZone)}
+          <div class="clock other" style:height="{24 * HOUR}px" role="list" aria-label="Hours in {secondZone}">
+            {#each labels as label, h (h)}
+              <span role="listitem" style:top="{h * HOUR}px">{h === 0 ? '' : label}</span>
+            {/each}
+          </div>
+        {/if}
         <div class="clock" style:height="{24 * HOUR}px">
           {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}
             <span style:top="{h * HOUR}px">{h === 0 ? '' : clock.format(new Date(2000, 0, 1, h))}</span>
@@ -702,7 +718,7 @@
   .whole,
   .hours {
     display: grid;
-    grid-template-columns: 64px repeat(var(--columns, 7), minmax(0, 1fr));
+    grid-template-columns: repeat(var(--clocks, 1), 64px) repeat(var(--columns, 7), minmax(0, 1fr));
   }
   .heads {
     border-bottom: 1px solid var(--edge);
@@ -761,6 +777,19 @@
   }
   .clock {
     position: relative;
+  }
+  .clock.other span {
+    color: var(--teal);
+  }
+  .zone {
+    align-self: end;
+    padding: 0 8px 6px 0;
+    text-align: right;
+    font-size: 11px;
+    color: var(--ink-mute);
+  }
+  .zone:first-child {
+    color: var(--teal);
   }
   .clock span {
     position: absolute;

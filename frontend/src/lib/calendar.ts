@@ -249,3 +249,37 @@ export function viewTitle(view: View, on: Date): string {
 export function readRange(days: Date[]): [string, string] {
   return [days[0].toISOString(), addDays(days[days.length - 1], 1).toISOString()]
 }
+
+// A second time zone beside the hours: the user's choice, kept on this computer, or "".
+export const SECOND_ZONE = 'inkling.calendar.zone'
+
+/** Whether a time zone is one this computer knows: "Europe/London". */
+export function knownZone(zone: string): boolean {
+  if (!zone) return false
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * What the clock reads in another time zone at each of a day's 24 hours here, as the hours
+ * beside the grid show it: the hour, with the minutes where the zone is off by part of one.
+ */
+export function zoneHours(day: Date, zone: string): string[] {
+  const whole = new Intl.DateTimeFormat(undefined, { hour: 'numeric', timeZone: zone })
+  const part = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: zone })
+  const minutes = new Intl.DateTimeFormat('en', { minute: 'numeric', timeZone: zone })
+  return Array.from({ length: 24 }, (_, h) => {
+    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h)
+    return Number(minutes.format(at)) === 0 ? whole.format(at) : part.format(at)
+  })
+}
+
+/** A time zone's short name on a day: "GMT+1", "PST". */
+export function zoneName(day: Date, zone?: string): string {
+  const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short', timeZone: zone }).formatToParts(day)
+  return parts.find((p) => p.type === 'timeZoneName')?.value ?? zone ?? ''
+}

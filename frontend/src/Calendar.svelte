@@ -1,10 +1,11 @@
 <script lang="ts">
-  // The account's calendars, a week at a time: as kept on this computer, which reads them from
-  // Google every ten minutes; a week further off is read from Google when shown. Read only, for now.
+  // The account's calendars, as a day or a week of hours, a month of days, or an agenda of the
+  // weeks ahead: as kept on this computer, which reads them from Google every ten minutes; days
+  // further off are read from Google when shown.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
-  import { addDays, answer, daysOf, hours, isoRange, midnight, on, place, sameDay, weekOf, weekText } from './lib/calendar'
+  import { addDays, answer, daysOf, daysShown, hours, midnight, on, place, readRange, sameDay, step, viewTitle, weekOf, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
   import { span } from './lib/calendar'
@@ -18,7 +19,9 @@
     pick = () => {},
   }: { account: string; accounts?: Status[]; pick?: (name: string) => void } = $props()
 
-  let monday = $state(weekOf(new Date()))
+  // The day the view is on: the week, month or agenda shown is the one it falls in or starts.
+  let shownDay = $state(midnight(new Date()))
+  const monday = $derived(weekOf(shownDay))
   let agenda = $state<Agenda | null>(null)
   let loading = $state(false)
   let failed = $state('')
@@ -38,7 +41,7 @@
   let reread = $state(0)
   $effect(() => {
     void reread
-    const [from, to] = isoRange(monday)
+    const [from, to] = readRange(days)
     const name = account
     let current = true
     const read = (first: boolean) => {
@@ -68,7 +71,21 @@
     }
   })
 
-  const days = $derived(daysOf(monday))
+  // Shown as a day or a week of hours, a month of days, or an agenda: the user's choice, kept
+  // for next time. The agenda was called the list.
+  const VIEWS: { view: View; name: string; unit: string }[] = [
+    { view: 'day', name: 'Day', unit: 'day' },
+    { view: 'week', name: 'Week', unit: 'week' },
+    { view: 'month', name: 'Month', unit: 'month' },
+    { view: 'agenda', name: 'Agenda', unit: 'four weeks' },
+  ]
+  const kept = localStorage.getItem('inkling.calendar.view')
+  let view = $state<View>(kept === 'list' ? 'agenda' : VIEWS.some((v) => v.view === kept) ? (kept as View) : 'week')
+  $effect(() => localStorage.setItem('inkling.calendar.view', view))
+  const unit = $derived(VIEWS.find((v) => v.view === view)?.unit ?? 'week')
+  const hourly = $derived(view === 'day' || view === 'week')
+
+  const days = $derived(daysShown(view, shownDay))
   const shown = $derived((agenda?.calendars ?? []).filter((c) => c.shown))
   const colours = $derived(new Map(shown.map((c) => [c.id, c.colour])))
   const events = $derived((agenda?.events ?? []).filter((e) => !hidden.includes(e.calendarId)))
@@ -78,15 +95,11 @@
     hidden = show ? hidden.filter((h) => h !== id) : [...hidden, id]
   }
 
-  // Shown as a week of hours, or as a list of days; the user's choice, kept for next time.
-  let view = $state<'week' | 'list'>(localStorage.getItem('inkling.calendar.view') === 'list' ? 'list' : 'week')
-  $effect(() => localStorage.setItem('inkling.calendar.view', view))
-
   // The event opened in the week, by its calendar and ID.
   let opened = $state('')
   const openedEvent = $derived(events.find((e) => e.calendarId + '\n' + e.id === opened))
   $effect(() => {
-    void monday
+    void days
     opened = ''
   })
 
@@ -101,9 +114,10 @@
   // The hours open on seven in the morning.
   let scroller = $state<HTMLElement | null>(null)
   $effect(() => {
-    if (scroller && view === 'week') scroller.scrollTop = 7 * HOUR - 12
+    if (scroller && hourly) scroller.scrollTop = 7 * HOUR - 12
   })
   const HOUR = 48
+  const startsAt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
   const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
 
@@ -111,8 +125,9 @@
   // own arrows move it a month at a time.
   let month = $state(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   $effect(() => {
-    const thursday = addDays(monday, 3) // the week belongs to the month of its Thursday
-    month = new Date(thursday.getFullYear(), thursday.getMonth(), 1)
+    // A week belongs to the month of its Thursday; any other view, to its day's.
+    const of = view === 'week' ? addDays(monday, 3) : shownDay
+    month = new Date(of.getFullYear(), of.getMonth(), 1)
   })
   const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
   const monthWeeks = $derived.by(() => {
@@ -137,7 +152,7 @@
     {#each monthWeeks as week (+week[0])}
       <div class="mweek" class:shown={sameDay(week[0], monday)}>
         {#each week as day (+day)}
-          <button class="mday" class:other={day.getMonth() !== month.getMonth()} class:today={sameDay(day, now)} aria-label={dayName.format(day)} onclick={() => (monday = weekOf(day))}>{day.getDate()}</button>
+          <button class="mday" class:other={day.getMonth() !== month.getMonth()} class:today={sameDay(day, now)} aria-label={dayName.format(day)} onclick={() => (shownDay = day)}>{day.getDate()}</button>
         {/each}
       </div>
     {/each}
@@ -165,15 +180,16 @@
 
 <section class="calendar" aria-labelledby="calendar-heading" aria-busy={loading}>
   <header class="bar-top">
-    <div class="weeks" role="toolbar" aria-label="Weeks">
-      <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
-      <button class="ib" aria-label="Previous week" title="Previous week" onclick={() => (monday = addDays(monday, -7))}><Icon name="left" /></button>
-      <button class="ib" aria-label="Next week" title="Next week" onclick={() => (monday = addDays(monday, 7))}><Icon name="right" /></button>
+    <div class="weeks" role="toolbar" aria-label="Move">
+      <button class="quiet" onclick={() => (shownDay = midnight(new Date()))}>Today</button>
+      <button class="ib" aria-label="Previous {unit}" title="Previous {unit}" onclick={() => (shownDay = step(view, shownDay, -1))}><Icon name="left" /></button>
+      <button class="ib" aria-label="Next {unit}" title="Next {unit}" onclick={() => (shownDay = step(view, shownDay, 1))}><Icon name="right" /></button>
     </div>
-    <h2 id="calendar-heading">{weekText(monday)}</h2>
+    <h2 id="calendar-heading">{viewTitle(view, shownDay)}</h2>
     <span class="views" role="group" aria-label="View">
-      <button aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
-      <button aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
+      {#each VIEWS as v (v.view)}
+        <button aria-pressed={view === v.view} onclick={() => (view = v.view)}>{v.name}</button>
+      {/each}
     </span>
   </header>
   {#if failed}
@@ -183,17 +199,17 @@
   {/if}
   {#if editing}
     {#key editing}
-      <NewEvent {account} calendars={writable} day={monday} event={editing} close={() => (editing = null)} made={(e) => {
+      <NewEvent {account} calendars={writable} day={shownDay} event={editing} close={() => (editing = null)} made={(e) => {
           editing = null
-          monday = weekOf(span(e).start)
+          shownDay = midnight(span(e).start)
           reread++
           queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
         }} />
     {/key}
   {:else if creating}
-    <NewEvent {account} calendars={writable} day={sameDay(monday, weekOf(new Date())) ? new Date() : monday} close={() => (creating = false)} made={(e) => {
+    <NewEvent {account} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} close={() => (creating = false)} made={(e) => {
         creating = false
-        monday = weekOf(span(e).start)
+        shownDay = midnight(span(e).start)
         reread++
         queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
       }} />
@@ -201,8 +217,8 @@
   {#if loading && !agenda}
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
-  {#if view === 'week'}
-    <div class="week" class:stale={loading} role="group" aria-label="Week">
+  {#if hourly}
+    <div class="week" class:stale={loading} role="group" aria-label={view === 'day' ? 'Day' : 'Week'} style:--columns={days.length}>
       <div class="heads">
         <span></span>
         {#each days as day (+day)}
@@ -244,20 +260,44 @@
         {/each}
       </div>
     </div>
-    {#if openedEvent}
-      {@const said = answer(openedEvent.response)}
-      <aside class="opened" aria-label="Event">
-        <header>
-          <h3>{openedEvent.summary || '(No title)'}</h3>
-          <button class="quiet" onclick={() => (opened = '')}>Close</button>
-        </header>
-        <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-        <EventDetails event={openedEvent} {account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
-      </aside>
-    {/if}
+  {:else if view === 'month'}
+    <div class="month-grid" class:stale={loading} role="grid" aria-label="Month">
+      <div class="month-row heads-row" role="row">
+        {#each days.slice(0, 7) as d (+d)}<span class="meta" role="columnheader">{weekday.format(d)}</span>{/each}
+      </div>
+      {#each Array.from({ length: days.length / 7 }, (_, w) => days.slice(w * 7, w * 7 + 7)) as week (+week[0])}
+        <div class="month-row" role="row">
+          {#each week as day (+day)}
+            {@const listed = on(day, events)}
+            <div class="cell" class:other={day.getMonth() !== shownDay.getMonth()} class:now={sameDay(day, now)} role="gridcell" aria-label={dayName.format(day)}>
+              <button class="date" aria-label="Show {dayName.format(day)}" onclick={() => ((shownDay = day), (view = 'day'))}>{day.getDate()}</button>
+              <ul>
+                {#each listed.slice(0, listed.length > 4 ? 3 : 4) as e (e.calendarId + e.id)}
+                  {@const key = e.calendarId + '\n' + e.id}
+                  <li>
+                    <button class="chip" class:all={e.allDay} class:declined={e.response === 'declined'} aria-pressed={opened === key} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === key ? '' : key)}>
+                      {#if !e.allDay && +span(e).start >= +day}<span class="time mono">{startsAt.format(span(e).start)}</span>{/if}
+                      <span class="what">{e.summary || '(No title)'}</span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+              {#if listed.length > 4}
+                <button class="more" onclick={() => ((shownDay = day), (view = 'day'))}>{listed.length - 3} more</button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/each}
+    </div>
   {:else}
-  <ol class="days" class:stale={loading}>
-    {#each days as day (+day)}
+  <!-- The agenda lists the days with something on, and today, which says when it has nothing. -->
+  {@const listedDays = agenda ? days.filter((d) => sameDay(d, now) || on(d, events).length > 0) : days}
+  {#if agenda && listedDays.length === 0}
+    <p class="none meta agenda-none">Nothing in these four weeks.</p>
+  {/if}
+  <ol class="days" class:stale={loading} aria-label="Agenda">
+    {#each listedDays as day (+day)}
       {@const listed = on(day, events)}
       <li class="day" class:now={sameDay(day, new Date())} aria-label={dayName.format(day)}>
         <h3>{dayName.format(day)}{#if sameDay(day, new Date())}<span class="visually-hidden">, today</span>{/if}</h3>
@@ -284,6 +324,17 @@
       </li>
     {/each}
   </ol>
+  {/if}
+  {#if openedEvent && view !== 'agenda'}
+    {@const said = answer(openedEvent.response)}
+    <aside class="opened" aria-label="Event">
+      <header>
+        <h3>{openedEvent.summary || '(No title)'}</h3>
+        <button class="quiet" onclick={() => (opened = '')}>Close</button>
+      </header>
+      <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
+      <EventDetails event={openedEvent} {account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
+    </aside>
   {/if}
   {#if agenda?.read && !agenda.problem && !failed}
     <p class="meta read">Read from Google: {when(agenda.read)}</p>
@@ -493,11 +544,143 @@
     min-height: 0;
     flex: 1;
   }
+  .month-grid {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 420px;
+    padding: 0 12px 12px;
+  }
+  .month-row {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-left: 1px solid var(--rule);
+  }
+  .heads-row {
+    flex: none;
+    border-left: 0;
+    padding: 6px 0 4px;
+  }
+  .heads-row span {
+    padding-left: 8px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .cell {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    min-height: 92px;
+    padding: 4px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+  }
+  .month-row:nth-child(2) .cell {
+    border-top: 1px solid var(--rule);
+  }
+  .cell.other {
+    background: var(--paper-warm);
+  }
+  .cell.other .date {
+    color: var(--ink-mute);
+  }
+  .cell .date {
+    align-self: flex-start;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .cell .date:hover {
+    background: var(--rule);
+  }
+  .cell.now .date {
+    background: var(--rose);
+    color: var(--paper);
+    font-weight: 600;
+  }
+  .cell ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .chip {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 6px;
+    width: 100%;
+    padding: 1px 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    color: var(--ink);
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .chip:hover,
+  .chip[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--ink-of) 14%, transparent);
+  }
+  .chip.all {
+    background: color-mix(in srgb, var(--ink-of) 18%, transparent);
+    border-left: 3px solid var(--ink-of);
+  }
+  .chip .time {
+    flex: none;
+    min-width: 0;
+    color: var(--ink-of);
+    font-size: 11px;
+  }
+  .chip .what {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip.declined .what {
+    text-decoration: line-through;
+    color: var(--ink-mute);
+  }
+  .more {
+    align-self: flex-start;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--ink-mute);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .more:hover {
+    background: var(--rule);
+    color: var(--ink);
+  }
+  .agenda-none {
+    margin: 16px;
+  }
   .heads,
   .whole,
   .hours {
     display: grid;
-    grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+    grid-template-columns: 64px repeat(var(--columns, 7), minmax(0, 1fr));
   }
   .heads {
     border-bottom: 1px solid var(--edge);

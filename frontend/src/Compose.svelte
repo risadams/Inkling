@@ -3,6 +3,7 @@
   // every address again, and sends only from an address the account sends as. What is written
   // is saved as a Gmail draft two seconds after typing stops; Close keeps it, Discard deletes
   // it.
+  import Icon from './lib/Icon.svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import type { Identity } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
@@ -136,8 +137,8 @@
   <header>
     <h2 id="compose-heading">{start.draftId ? 'Draft' : start.threadId ? 'Reply' : start.subject.startsWith('Fwd:') ? 'Forward' : 'New message'}</h2>
     <span class="meta" role="status">{saving === 'saving' ? 'Saving…' : saving === 'saved' ? 'Saved to Drafts' : ''}</span>
-    <button class="link" onclick={keep}>Close</button>
-    <button class="link" onclick={discard}>Discard</button>
+    <button class="quiet" onclick={keep}>Close</button>
+    <button class="plain" onclick={discard}>Discard</button>
   </header>
   <form
     onsubmit={(e) => {
@@ -195,7 +196,7 @@
       <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch}
         >{sending ? 'Sending…' : 'Send'}</button
       >
-      <button type="button" onclick={attach}>Attach files</button>
+      <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
     </div>
   </form>
 </article>
@@ -272,7 +273,10 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--teal);
-    text-decoration: underline;
+    color: var(--rose);
+    font-style: italic;
+  }
+  .link:hover {
+    color: var(--rose-deep);
   }
 </style>

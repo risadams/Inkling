@@ -36,34 +36,35 @@
 </script>
 
 <div class="app">
-  <header>
-    <Mark />
-    <span class="name">Inkling</span>
-    <span class="meta version">
-      {#await version}
-        Asking the backend for its version…
-      {:then value}
-        Version {value}
-      {:catch}
-        <span role="alert">The backend didn't answer.</span>
-      {/await}
-    </span>
-  </header>
-
-  {#if failed}
-    <p class="problem trouble" role="alert">The accounts can't be read: {failed}</p>
-  {:else if known === null}
-    <p class="trouble meta">Opening…</p>
-  {:else if !known.client || editing}
-    <ClientSetup
-      current={known.client}
-      saved={() => {
-        editing = false
-        void refresh()
-      }}
-    />
+  {#if known?.client && !editing && !failed}
+    <Mailbox {accounts} {version} changed={() => void refresh()} editClient={() => (editing = true)} />
   {:else}
-    <Mailbox {accounts} changed={() => void refresh()} editClient={() => (editing = true)} />
+    <header>
+      <Mark />
+      <span class="name">Inkling</span>
+      <span class="meta version">
+        {#await version}
+          Asking the backend for its version…
+        {:then value}
+          Version {value}
+        {:catch}
+          <span role="alert">The backend didn't answer.</span>
+        {/await}
+      </span>
+    </header>
+    {#if failed}
+      <p class="problem trouble" role="alert">The accounts can't be read: {failed}</p>
+    {:else if known === null}
+      <p class="trouble meta">Opening…</p>
+    {:else}
+      <ClientSetup
+        current={known.client}
+        saved={() => {
+          editing = false
+          void refresh()
+        }}
+      />
+    {/if}
   {/if}
 </div>
 

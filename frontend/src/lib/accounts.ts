@@ -101,3 +101,6 @@ export function fileSize(bytes: number): string {
   const mb = bytes / 1_000_000
   return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
 }
+
+/** The inks the accounts are shown in, in turn: from the brand canvas. */
+export const INKS = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']

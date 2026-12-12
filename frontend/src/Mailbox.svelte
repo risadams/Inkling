@@ -1,6 +1,9 @@
 <script lang="ts">
-  // The accounts down the side, each with how its first sync is going, and the selected
-  // account's inbox beside them.
+  // The shell, as on the brand canvas: a bar along the top to switch between mail and the
+  // calendar and to search, the accounts and their folders down the side, the selected
+  // folder's conversations beside them, the one open beside those, and a line of status along
+  // the bottom. The accounts' workings (sync figures, what Google allows, removing) are under
+  // Accounts and settings.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
@@ -10,12 +13,19 @@
   import Compose from './Compose.svelte'
   import Calendar from './Calendar.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import { busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
+  import { INKS, busy, count, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
+  import Icon, { type IconName } from './lib/Icon.svelte'
+  import Mark from './lib/Mark.svelte'
 
-  let { accounts, changed, editClient }: { accounts: Status[]; changed: () => void; editClient: () => void } = $props()
+  let {
+    accounts,
+    changed,
+    editClient,
+    version,
+  }: { accounts: Status[]; changed: () => void; editClient: () => void; version: Promise<string> } = $props()
 
-  const inks = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+  const inks = INKS
 
   let chosen = $state('')
   const selected = $derived(accounts.find((a) => a.name === chosen) ?? accounts[0])
@@ -255,11 +265,31 @@
     }
   }
 
-  // Whether the calendar is shown, in place of the list of mail.
+  // Whether the calendar is shown, in place of the mail; and the accounts' workings.
   let calendarOpen = $state(false)
+  let settingsOpen = $state(false)
+
+  function showMail() {
+    calendarOpen = false
+  }
+  function openCalendar() {
+    calendarOpen = true
+    settingsOpen = false
+    reading = ''
+  }
+  function pick(name: string) {
+    chosen = name
+    reading = ''
+    folder = 'INBOX'
+    clearSearch()
+  }
+
+  const FOLDER_ICONS: Record<string, IconName> = { INBOX: 'inbox', STARRED: 'star', DRAFT: 'draft', SENT: 'sent', SPAM: 'spam', TRASH: 'trash' }
+  const folderIcon = (f: Folder): IconName => FOLDER_ICONS[f.id] ?? 'tag'
 
   function showFolder(id: string) {
     calendarOpen = false
+    settingsOpen = false
     folder = id
     reading = ''
     clearSearch()
@@ -302,182 +332,326 @@
         <dd>{what}</dd>
       {/each}
     </dl>
-    <button onclick={() => (helping = false)}>Close</button>
+    <button class="quiet" onclick={() => (helping = false)}>Close</button>
   </div>
 {/if}
-<div class="panes">
-  <nav aria-label="Accounts">
-    <div class="meta heading">Accounts</div>
-    {#each accounts as account, i (account.name)}
-      <div class="account" class:current={account.name === selected?.name}>
-        <button class="pick" onclick={() => {
-            chosen = account.name
-            reading = ''
-            folder = 'INBOX'
-            clearSearch()
-          }} aria-current={account.name === selected?.name ? 'true' : undefined}>
-          <span class="email mono" style:color={inks[i % inks.length]}>{account.email}</span>
-          <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
-        </button>
-        {#if account.name === selected?.name && folders.length > 0}
-          <ul class="folders" aria-label="Folders">
-            {#each folders as f (f.id)}
-              <li>
-                <button class="folder" class:open={!calendarOpen && f.id === folder} aria-current={!calendarOpen && f.id === folder ? 'true' : undefined} title={f.name} style:padding-left="{8 + depth(f) * 12}px" onclick={() => showFolder(f.id)}
-                  ><span class="name">{f.system ? f.name : f.name.split('/').at(-1)}</span
-                  >{#if f.unread}<span class="mono unread-count"><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
-                >
-              </li>
-            {/each}
-          </ul>
-        {/if}
-        {#if account.name === selected?.name}
-          <button class="folder" class:open={calendarOpen} aria-current={calendarOpen ? 'true' : undefined} onclick={() => {
-              calendarOpen = true
-              reading = ''
-            }}><span class="name">Calendar</span></button>
-        {/if}
-        {#if busy(account)}
-          <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
-            <span style:width="{syncDone(account) * 100}%"></span>
-          </div>
-        {/if}
-        <dl class="mono">
-          {#if account.inboxMs}<dt>Inbox in</dt><dd>{seconds(account.inboxMs)}</dd>{/if}
-          {#if busy(account) || quotaShare(account.quota) > 0}<dt>Quota</dt><dd>{quotaShare(account.quota)}% in the last minute</dd>{/if}
-          {#if account.quota.average}<dt>Average</dt><dd>{account.quota.average}% of the quota</dd>{/if}
-          {#if account.headers}<dt>Headers</dt><dd>{count(account.headersKept)} / {count(account.headers)}</dd>{/if}
-          {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
-          {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
-        </dl>
-        {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
-        {#if checks[account.name]}
-          {@const c = checks[account.name]}
-          <div class="check small" role="status" aria-label="What Google allows {account.email}">
-            {#if typeof c === 'string'}
-              <p class="problem">{c}</p>
-            {:else}
-              <p>
-                {#if c.sendAs}<span class="problem">Can't read the addresses it sends as: {c.sendAs}</span>{:else}Sends as {(c.identities ?? []).length}
-                  {(c.identities ?? []).length === 1 ? 'address' : 'addresses'}: <span class="mono">{(c.identities ?? []).map((i) => i.email).join(', ')}</span>{/if}
-              </p>
-              <p>{#if c.label}<span class="problem">Can't make and delete a label: {c.label}</span>{:else}Made a label and deleted it again.{/if}</p>
-              {#if c.left}<p class="problem">Please delete the label “{c.left}” in Gmail.</p>{/if}
-            {/if}
-          </div>
-        {/if}
-        <div class="actions">
-          {#if account.needsSignIn}
-            <button class="quiet" onclick={() => signIn(account.email)} disabled={signing !== null}>Sign in again</button>
-          {/if}
-          {#if removing === account.name}
-            <p class="small">Remove {account.email}? Inkling signs it out with Google and deletes its mail from this computer.</p>
-            <button class="quiet" onclick={() => remove(account.name)}>Remove</button>
-            <button class="quiet" onclick={() => (removing = '')}>Keep</button>
-          {:else}
-            <button class="link" onclick={() => (removing = account.name)}>Remove…</button>
-            {#if !account.needsSignIn && account.stage === 'done'}
-              <button class="link" onclick={() => checkNow(account.name)}>Check now</button>
-            {/if}
-            {#if !account.needsSignIn}
-              <button
-                class="link"
-                onclick={() => check(account.name)}
-                disabled={checking !== ''}
-                title="Reads the addresses this account sends as, then makes a label named “Inkling check” and deletes it again">{checking === account.name ? 'Checking…' : 'Check access'}</button
-              >
-            {/if}
-          {/if}
-        </div>
-      </div>
-    {/each}
-    {#if removeFailed}<p class="problem small" role="alert">{removeFailed}</p>{/if}
-
-    <div class="add">
-      {#if signing}
-        <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
-        <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
-      {:else}
-        <button class="primary" onclick={() => signIn()}>{accounts.length ? 'Add an account' : 'Sign in with Google'}</button>
-      {/if}
-      {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
-      <button class="link" onclick={editClient}>Change the Google client…</button>
-    </div>
-  </nav>
-
-  {#if selected && calendarOpen}
-    {#key selected.name}<Calendar account={selected.name} />{/key}
-  {:else}
-  <section aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
-    <header>
-      <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
-      {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>
-        <button class="quiet new" onclick={() => (composing = blank())}>New message</button>{/if}
-    </header>
-    {#if selected}
+<div class="shell">
+  <header class="top">
+    <div class="brand"><Mark /><span class="name">Inkling</span></div>
+    <nav class="views" aria-label="Mail or calendar">
+      <button aria-current={calendarOpen ? undefined : 'page'} onclick={showMail}><Icon name="mail" />Mail</button>
+      <button aria-current={calendarOpen ? 'page' : undefined} disabled={!selected} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
+    </nav>
+    {#if selected && !calendarOpen}
       <div class="search">
+        <Icon name="search" />
         <input
           type="search"
           aria-label="Search mail"
           placeholder="Search subjects, people and recent mail"
           bind:this={searchBox}
           bind:value={query}
+          onfocus={() => (settingsOpen = false)}
           onkeydown={(e) => {
             if (e.key === 'Escape') clearSearch()
           }}
         />
+        <kbd aria-hidden="true">/</kbd>
       </div>
     {/if}
-    {#if sentNote}
-      <p class="done" role="status">Sent.</p>
-    {/if}
-    {#if done}
-      <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
-    {/if}
-    {#if !selected}
-      <p class="empty">Sign in to an account, and its inbox shows here as soon as the first screen of it arrives.</p>
-    {:else if inboxFailed}
-      <p class="problem empty" role="alert">{inboxFailed}</p>
-    {:else if inbox.length === 0 && searched}
-      <p class="empty">Nothing found for “{searched}”. Older mail is searched by its subject and people only: its text isn't kept.</p>
-    {:else if inbox.length === 0}
-      <p class="empty">{busy(selected) ? `Fetching ${folderName}…` : `Nothing in ${folderName}.`}</p>
+    <div class="tools">
+      {#if selected && !selected.needsSignIn && selected.stage === 'done'}
+        <button class="ib" aria-label="Check for new mail" title="Check for new mail" onclick={() => checkNow(selected.name)}><Icon name="refresh" /></button>
+      {/if}
+      <button class="ib" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)" onclick={() => (helping = true)}><Icon name="keys" /></button>
+      <button class="ib" aria-label="Accounts and settings" title="Accounts and settings" aria-pressed={settingsOpen} onclick={() => {
+          settingsOpen = !settingsOpen
+          calendarOpen = false
+        }}><Icon name="settings" /></button>
+    </div>
+  </header>
+
+  <div class="panes">
+    {#if selected && calendarOpen}
+      {#key selected.name}<Calendar account={selected.name} {accounts} {pick} />{/key}
     {:else}
-      <ul aria-label="Conversations">
-        {#each inbox as c (c.ThreadID)}
-          <li class:unread={c.Unread} class:current={reading === c.ThreadID}>
-            <button class="open" aria-current={reading === c.ThreadID ? 'true' : undefined} onclick={() => (reading = c.ThreadID)}>
-            <div class="line">
-              {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
-              <span class="who">{writers(c.From)}</span>
-              {#if c.Messages > 1}<span class="mono n">{c.Messages}</span>{/if}
-              <span class="mono date">{#if c.Attachments}<span title="Has an attachment">📎</span> {/if}{when(c.Newest)}</span>
-            </div>
-            <div class="subject">{c.Subject || '(no subject)'}</div>
-            <div class="snippet">{c.Snippet}</div>
+      <nav class="side" aria-label="Accounts">
+        <div class="side-action">
+          <button class="ink" disabled={!selected} onclick={() => ((composing = blank()), (settingsOpen = false))}><Icon name="pen" size={18} />Compose</button>
+        </div>
+        {#each accounts as account, i (account.name)}
+          {@const current = account.name === selected?.name}
+          <div class="account" class:current>
+            <button class="account-head pick" aria-current={current ? 'true' : undefined} onclick={() => pick(account.name)}>
+              <span class="meta email ellipsis" style:color={inks[i % inks.length]}>{account.email}</span>
             </button>
-          </li>
+            <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
+            {#if busy(account)}
+              <div class="bar" role="progressbar" aria-label="Sync of {account.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(account) * 100)}>
+                <span style:width="{syncDone(account) * 100}%"></span>
+              </div>
+              <span class="stage mono">Quota {quotaShare(account.quota)}% in the last minute</span>
+            {/if}
+            {#if account.problem}<p class="problem small">{account.problem}</p>{/if}
+            {#if account.needsSignIn}
+              <button class="quiet again" onclick={() => signIn(account.email)} disabled={signing !== null}>Sign in again</button>
+            {/if}
+            {#if current && folders.length > 0}
+              <ul class="folders" aria-label="Folders">
+                {#each folders as f (f.id)}
+                  {@const open = !settingsOpen && f.id === folder && !searched}
+                  <li>
+                    <button class="row" aria-current={open ? 'true' : undefined} title={f.name} style:padding-left="{12 + depth(f) * 14}px" onclick={() => showFolder(f.id)}
+                      ><span class="folder-icon" style:color={f.system ? undefined : inks[i % inks.length]}><Icon name={folderIcon(f)} size={14} /></span><span class="label">{f.system ? f.name : f.name.split('/').at(-1)}</span
+                      >{#if f.unread}<span class="count" class:strong={f.id === 'INBOX'}><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
+                    >
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
         {/each}
-      </ul>
-      {#if next}
-        <button class="quiet more" disabled={more} onclick={() => selected && showMore(selected.name)}>{more ? 'Loading…' : 'Show more'}</button>
+        {#if removeFailed}<p class="problem small pad" role="alert">{removeFailed}</p>{/if}
+
+        <div class="add">
+          {#if signing}
+            <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
+            <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
+          {:else if accounts.length === 0}
+            <button class="primary" onclick={() => signIn()}>Sign in with Google</button>
+          {:else}
+            <button class="row" onclick={() => signIn()}><Icon name="plus" size={14} /><span class="label">Add account</span></button>
+          {/if}
+          {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
+        </div>
+      </nav>
+
+      {#if settingsOpen}
+        <section class="settings" aria-labelledby="settings-heading">
+          <header class="pane-head">
+            <h1 id="settings-heading">Accounts and settings</h1>
+            <button class="ib" aria-label="Close settings" onclick={() => (settingsOpen = false)}><Icon name="close" /></button>
+          </header>
+          {#each accounts as account, i (account.name)}
+            <div class="settings-account" role="group" aria-label={account.email}>
+              <h2 class="meta" style:color={inks[i % inks.length]}>{account.email}</h2>
+              <p class="stage" class:problem={account.problem}>{stageText(account)}</p>
+              <dl class="mono">
+                {#if account.inboxMs}<dt>Inbox in</dt><dd>{seconds(account.inboxMs)}</dd>{/if}
+                {#if busy(account) || quotaShare(account.quota) > 0}<dt>Quota</dt><dd>{quotaShare(account.quota)}% in the last minute</dd>{/if}
+                {#if account.quota.average}<dt>Average</dt><dd>{account.quota.average}% of the quota</dd>{/if}
+                {#if account.headers}<dt>Headers</dt><dd>{count(account.headersKept)} / {count(account.headers)}</dd>{/if}
+                {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
+                {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
+              </dl>
+              {#if checks[account.name]}
+                {@const c = checks[account.name]}
+                <div class="check small" role="status" aria-label="What Google allows {account.email}">
+                  {#if typeof c === 'string'}
+                    <p class="problem">{c}</p>
+                  {:else}
+                    <p>
+                      {#if c.sendAs}<span class="problem">Can't read the addresses it sends as: {c.sendAs}</span>{:else}Sends as {(c.identities ?? []).length}
+                        {(c.identities ?? []).length === 1 ? 'address' : 'addresses'}: <span class="mono">{(c.identities ?? []).map((i) => i.email).join(', ')}</span>{/if}
+                    </p>
+                    <p>{#if c.label}<span class="problem">Can't make and delete a label: {c.label}</span>{:else}Made a label and deleted it again.{/if}</p>
+                    {#if c.left}<p class="problem">Please delete the label “{c.left}” in Gmail.</p>{/if}
+                  {/if}
+                </div>
+              {/if}
+              <div class="actions">
+                {#if removing === account.name}
+                  <p class="small">Remove {account.email}? Inkling signs it out with Google and deletes its mail from this computer.</p>
+                  <button class="quiet" onclick={() => remove(account.name)}>Remove</button>
+                  <button class="quiet" onclick={() => (removing = '')}>Keep</button>
+                {:else}
+                  {#if !account.needsSignIn && account.stage === 'done'}
+                    <button class="quiet" onclick={() => checkNow(account.name)}>Check now</button>
+                  {/if}
+                  {#if !account.needsSignIn}
+                    <button
+                      class="quiet"
+                      onclick={() => check(account.name)}
+                      disabled={checking !== ''}
+                      title="Reads the addresses this account sends as, then makes a label named “Inkling check” and deletes it again">{checking === account.name ? 'Checking…' : 'Check access'}</button
+                    >
+                  {/if}
+                  <button class="link" onclick={() => (removing = account.name)}>Remove…</button>
+                {/if}
+              </div>
+            </div>
+          {/each}
+          <div class="settings-account">
+            <h2 class="meta">Google client</h2>
+            <p class="small">Inkling signs in to Google through a client of your own.</p>
+            <div class="actions"><button class="quiet" onclick={editClient}>Change the Google client…</button></div>
+          </div>
+        </section>
+      {:else}
+        <section class="list" aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
+          <header class="pane-head">
+            <div class="titles">
+              <h1 id="inbox-heading">{searched ? 'Search' : folderName}</h1>
+              {#if selected}<span class="meta">{count(inbox.length)} {searched ? 'found' : 'shown'} · {selected.email}</span>{/if}
+            </div>
+          </header>
+          {#if sentNote}
+            <p class="done" role="status">Sent.</p>
+          {/if}
+          {#if done}
+            <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
+          {/if}
+          {#if !selected}
+            <p class="empty">Sign in to an account, and its inbox shows here as soon as the first screen of it arrives.</p>
+          {:else if inboxFailed}
+            <p class="problem empty" role="alert">{inboxFailed}</p>
+          {:else if inbox.length === 0 && searched}
+            <p class="empty">Nothing found for “{searched}”. Older mail is searched by its subject and people only: its text isn't kept.</p>
+          {:else if inbox.length === 0}
+            <p class="empty">{busy(selected) ? `Fetching ${folderName}…` : `Nothing in ${folderName}.`}</p>
+          {:else}
+            <ul aria-label="Conversations">
+              {#each inbox as c (c.ThreadID)}
+                <li class:unread={c.Unread} class:current={reading === c.ThreadID}>
+                  <button class="open" aria-current={reading === c.ThreadID ? 'true' : undefined} onclick={() => (reading = c.ThreadID)}>
+                    <div class="line">
+                      {#if c.Unread}<span class="dot"><span class="visually-hidden">Unread</span></span>{:else}<span class="nodot"></span>{/if}
+                      <span class="who">{writers(c.From)}</span>
+                      {#if c.Messages > 1}<span class="mono n">{c.Messages}</span>{/if}
+                      <span class="mono date">{#if c.Attachments}<span class="clip" role="img" aria-label="Has an attachment" title="Has an attachment"><Icon name="clip" size={13} /></span>{/if}{when(c.Newest)}</span>
+                    </div>
+                    <div class="subject">{c.Subject || '(no subject)'}</div>
+                    <div class="snippet">{c.Snippet}</div>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+            {#if next}
+              <button class="quiet more" disabled={more} onclick={() => selected && showMore(selected.name)}>{more ? 'Loading…' : 'Show more'}</button>
+            {/if}
+          {/if}
+        </section>
+        {#if selected && composing}
+          {#key composing}
+            <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
+          {/key}
+        {:else if selected && reading}
+          <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
+            void loadInbox(selected.name)
+            changed()
+          }} acted={(action, thread) => acted(selected.name, thread, action)} reply={(d) => (composing = d)} />
+        {/if}
       {/if}
     {/if}
-  </section>
-  {/if}
-  {#if selected && composing}
-    {#key composing}
-      <Compose account={selected.name} draft={composing} close={() => (composing = null)} sent={() => wasSent(selected.name)} />
-    {/key}
-  {:else if selected && reading && !calendarOpen}
-    <Reader account={selected.name} threadID={reading} {folder} labels={folders.filter((f) => !f.system)} close={() => (reading = '')} opened={() => {
-      void loadInbox(selected.name)
-      changed()
-    }} acted={(action, thread) => acted(selected.name, thread, action)} reply={(d) => (composing = d)} />
-  {/if}
+  </div>
+
+  <footer class="status">
+    {#if selected}
+      <span class="state" class:problem={selected.problem}>
+        {#if !busy(selected) && !selected.problem && !selected.needsSignIn}<span class="ok"><Icon name="check" size={13} /></span>{/if}
+        <span class="meta">{stageText(selected)}{#if selected.checked && !busy(selected)}{` · checked ${when(selected.checked)}`}{/if}</span>
+      </span>
+    {/if}
+    <span class="meta promise">No tracking · no telemetry · no AI</span>
+    <span class="meta"><kbd>?</kbd> shortcuts</span>
+    <span class="meta">
+      {#await version}
+        Asking the backend for its version…
+      {:then value}
+        Version {value}
+      {:catch}
+        <span role="alert">The backend didn't answer.</span>
+      {/await}
+    </span>
+  </footer>
 </div>
 
 <style>
+  .shell {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .top {
+    flex: none;
+    height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 14px;
+    background: var(--paper-warm);
+    border-bottom: 1px solid var(--edge);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .brand .name {
+    font-size: 19px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .views {
+    display: flex;
+    align-self: stretch;
+    gap: 2px;
+  }
+  .views button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    color: var(--ink-mute);
+  }
+  .views button:hover:not(:disabled) {
+    color: var(--ink);
+  }
+  .views [aria-current='page'] {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .views [aria-current='page']::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 6px;
+    height: 4px;
+    border-radius: 3px 6px 4px 5px;
+    background: var(--rose);
+    opacity: 0.85;
+  }
+  .search {
+    flex: 1 1 320px;
+    max-width: 520px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    color: var(--ink-mute);
+  }
+  .search > :global(.icon) {
+    position: absolute;
+    left: 10px;
+  }
+  .search input {
+    width: 100%;
+    padding: 0 40px 0 34px;
+  }
+  .search kbd {
+    position: absolute;
+    right: 8px;
+  }
+  .tools {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
   .help {
     position: fixed;
     top: 15%;
@@ -488,16 +662,18 @@
     padding: 16px 20px;
     background: var(--paper);
     border: 1px solid var(--edge);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+    border-radius: 8px;
+    box-shadow: 0 10px 36px rgb(26 22 20 / 18%);
   }
   .help h2 {
     margin: 0 0 8px;
-    font-size: 16px;
+    font-size: 18px;
+    font-weight: 500;
   }
   .help dl {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 4px 16px;
+    gap: 6px 16px;
     margin: 0 0 12px;
   }
   .help dd {
@@ -508,47 +684,39 @@
     min-height: 0;
     display: flex;
   }
-  nav {
-    flex: none;
-    width: 280px;
-    display: flex;
-    flex-direction: column;
-    overflow-y: auto;
-    background: var(--paper-warm);
-    border-right: 1px solid var(--edge);
-  }
-  .heading {
-    padding: 14px 14px 6px;
-  }
   .account {
-    padding: 8px 14px 10px;
-    border-top: 1px dashed var(--rule);
     display: flex;
     flex-direction: column;
-    gap: 6px;
-  }
-  .account.current {
-    background: color-mix(in srgb, var(--rose) 8%, transparent);
   }
   .pick {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 0;
+    width: 100%;
     border: 0;
     background: none;
     text-align: left;
   }
-  .email {
+  .pick .email {
     font-weight: 500;
-    overflow-wrap: anywhere;
+    text-transform: none;
+    letter-spacing: 0.02em;
+  }
+  .account:not(.current) .pick:hover .email {
+    text-decoration: underline;
   }
   .stage {
-    color: var(--ink-soft);
+    padding: 0 14px 4px;
+    font-size: 12px;
+    color: var(--ink-mute);
+  }
+  .account .problem,
+  .again {
+    margin: 2px 14px 6px;
+  }
+  .again {
+    align-self: flex-start;
   }
   .bar {
     height: 4px;
+    margin: 2px 14px 6px;
     border-radius: 3px 6px 4px 5px;
     background: var(--paper-deep);
     overflow: hidden;
@@ -559,33 +727,34 @@
     background: var(--rose);
     transition: width 0.4s;
   }
-  dl {
+  .folders {
     margin: 0;
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: 1px 10px;
-    color: var(--ink-mute);
+    padding: 0;
+    list-style: none;
   }
-  dd {
-    margin: 0;
-  }
-  .check p {
-    margin: 0 0 4px;
-  }
-  .actions {
+  .folder-icon {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+  }
+  .count.strong {
+    font-weight: 500;
+    color: var(--ink);
   }
   .add {
     margin-top: auto;
-    padding: 14px;
+    padding: 4px 0;
     border-top: 1px solid var(--edge);
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+    gap: 6px;
+  }
+  .add .row {
+    min-height: 36px;
+    color: var(--ink-mute);
+  }
+  .add .primary,
+  .add .quiet,
+  .add p {
+    margin: 8px 12px;
   }
   .link {
     padding: 0;
@@ -603,81 +772,88 @@
     font-size: 13px;
     color: var(--ink-soft);
   }
-  section {
+  .pad {
+    padding: 8px 14px;
+  }
+  .pane-head {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+    padding: 16px 16px 12px;
+  }
+  .titles {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.1;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .list,
+  .settings {
     flex: 1 1 0;
     min-width: 0;
     display: flex;
     flex-direction: column;
     overflow-y: auto;
   }
-  section.narrow {
-    flex: 0 0 380px;
+  .list.narrow {
+    flex: 0 0 400px;
+    border-right: 1px solid var(--edge);
   }
-  section header {
+  .settings .pane-head .ib {
+    margin-left: auto;
+  }
+  .settings-account {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 16px 16px 12px;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+    padding: 14px 16px;
+    border-top: 1px dashed var(--rule);
   }
-  h1 {
+  .settings-account h2 {
     margin: 0;
-    font-size: 24px;
     font-weight: 500;
-    letter-spacing: -0.01em;
   }
-  .folders {
+  .settings-account .stage {
     margin: 0;
     padding: 0;
-    list-style: none;
-  }
-  .folders li {
-    border: 0;
-  }
-  .folder {
-    display: flex;
-    width: 100%;
-    gap: 8px;
-    padding: 3px 8px;
-    border: 0;
-    border-radius: 4px;
-    background: none;
+    font-size: 14px;
     color: var(--ink-soft);
-    text-align: left;
   }
-  .folder:hover {
-    background: var(--paper-deep);
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 2px 12px;
+    color: var(--ink-mute);
   }
-  .folder.open {
-    background: var(--paper-deep);
-    color: var(--ink);
-    font-weight: 600;
+  dd {
+    margin: 0;
   }
-  .folder .name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .check p {
+    margin: 0 0 4px;
   }
-  .unread-count {
-    margin-left: auto;
-    color: var(--rose);
-  }
-  .new {
-    margin-left: auto;
-  }
-  .search {
-    padding: 0 16px 12px;
-  }
-  .search input {
-    width: 100%;
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
   .more {
     margin: 12px 16px 16px;
+    align-self: flex-start;
   }
   .done {
     margin: 0 16px 10px;
     padding: 6px 10px;
-    background: var(--paper-deep);
+    border-radius: 8px;
+    background: var(--paper-warm);
   }
   .empty {
     padding: 0 16px;
@@ -688,11 +864,11 @@
     padding: 0;
     list-style: none;
   }
-  li {
+  .list li {
     border-top: 1px dashed var(--rule);
   }
-  li.current {
-    background: color-mix(in srgb, var(--rose) 8%, transparent);
+  .list li.current {
+    background: color-mix(in srgb, var(--rose) 12%, transparent);
   }
   .open {
     display: block;
@@ -703,6 +879,9 @@
     color: inherit;
     font: inherit;
     text-align: left;
+  }
+  .open:hover {
+    background: var(--rule);
   }
   .line {
     display: flex;
@@ -737,7 +916,16 @@
   .date {
     margin-left: auto;
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 6px;
     color: var(--ink-mute);
+  }
+  .unread .date {
+    color: var(--ink-soft);
+  }
+  .clip {
+    display: flex;
   }
   .subject,
   .snippet {
@@ -747,5 +935,36 @@
   .snippet {
     font-size: 13px;
     color: var(--ink-mute);
+  }
+  .unread .snippet {
+    color: var(--ink-soft);
+  }
+  .status {
+    flex: none;
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 18px;
+    padding: 0 14px;
+    background: var(--paper-warm);
+    border-top: 1px solid var(--edge);
+    color: var(--ink-mute);
+  }
+  .status .state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .status .ok {
+    display: flex;
+    color: #4d7c43;
+  }
+  .status .promise {
+    margin-left: auto;
+  }
+  .status kbd {
+    font-size: 11px;
+    line-height: 15px;
   }
 </style>

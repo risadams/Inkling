@@ -8,9 +8,15 @@
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
   import { span } from './lib/calendar'
-  import { reason, when } from './lib/accounts'
+  import { INKS, reason, when } from './lib/accounts'
+  import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import Icon from './lib/Icon.svelte'
 
-  let { account }: { account: string } = $props()
+  let {
+    account,
+    accounts = [],
+    pick = () => {},
+  }: { account: string; accounts?: Status[]; pick?: (name: string) => void } = $props()
 
   let monday = $state(weekOf(new Date()))
   let agenda = $state<Agenda | null>(null)
@@ -99,29 +105,81 @@
   })
   const HOUR = 48
   const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
-  const dayShort = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric' })
+  const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+
+  // The month beside the week, to go to a week by its days; it follows the week shown, and its
+  // own arrows move it a month at a time.
+  let month = $state(new Date(new Date().getFullYear(), new Date().getMonth(), 1))
+  $effect(() => {
+    const thursday = addDays(monday, 3) // the week belongs to the month of its Thursday
+    month = new Date(thursday.getFullYear(), thursday.getMonth(), 1)
+  })
+  const monthName = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' })
+  const monthWeeks = $derived.by(() => {
+    const weeks: Date[][] = []
+    for (let first = weekOf(month); first.getMonth() === month.getMonth() || +first < +month; first = addDays(first, 7)) weeks.push(daysOf(first))
+    return weeks
+  })
+  const initials = $derived(daysOf(weekOf(new Date())).map((d) => weekday.format(d).slice(0, 1)))
 </script>
 
-<section class="calendar" aria-labelledby="calendar-heading" aria-busy={loading}>
-  <header>
-    <h2 id="calendar-heading">{weekText(monday)}</h2>
-    <div class="weeks" role="toolbar" aria-label="Weeks">
-      <button class="quiet" onclick={() => (monday = addDays(monday, -7))}>Previous week</button>
-      <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
-      <button class="quiet" onclick={() => (monday = addDays(monday, 7))}>Next week</button>
-      {#if writable.length > 0}<button class="quiet" aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}>New event</button>{/if}
-      <span class="views">
-        <button class="quiet" aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
-        <button class="quiet" aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
-      </span>
+<nav class="side" aria-label="Calendar accounts">
+  <div class="side-action">
+    <button class="ink" disabled={writable.length === 0} aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}><Icon name="plus" size={18} />New event</button>
+  </div>
+  <div class="month" role="group" aria-label="Month">
+    <div class="month-head">
+      <span class="month-name">{monthName.format(month)}</span>
+      <button class="ib small-ib" aria-label="Previous month" onclick={() => (month = new Date(month.getFullYear(), month.getMonth() - 1, 1))}><Icon name="left" size={12} /></button>
+      <button class="ib small-ib" aria-label="Next month" onclick={() => (month = new Date(month.getFullYear(), month.getMonth() + 1, 1))}><Icon name="right" size={12} /></button>
     </div>
+    <div class="mweek initials" aria-hidden="true">{#each initials as d, n (n)}<span>{d}</span>{/each}</div>
+    {#each monthWeeks as week (+week[0])}
+      <div class="mweek" class:shown={sameDay(week[0], monday)}>
+        {#each week as day (+day)}
+          <button class="mday" class:other={day.getMonth() !== month.getMonth()} class:today={sameDay(day, now)} aria-label={dayName.format(day)} onclick={() => (monday = weekOf(day))}>{day.getDate()}</button>
+        {/each}
+      </div>
+    {/each}
+  </div>
+  {#each accounts as a, i (a.name)}
+    {#if a.name === account}
+      <div class="account-head"><span class="meta ellipsis acct" style:color={INKS[i % INKS.length]}>{a.email}</span></div>
+      {#if shown.length > 0}
+        <ul class="legend" aria-label="Calendars">
+          {#each shown as c (c.id)}
+            <li>
+              <label class="row">
+                <input type="checkbox" style:accent-color={c.colour || 'var(--teal)'} checked={!hidden.includes(c.id)} onchange={(e) => toggle(c.id, e.currentTarget.checked)} />
+                <span class="label">{c.name}</span>
+              </label>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else}
+      <button class="account-head other-account" onclick={() => pick(a.name)}><span class="meta ellipsis acct" style:color={INKS[i % INKS.length]}>{a.email}</span></button>
+    {/if}
+  {/each}
+</nav>
+
+<section class="calendar" aria-labelledby="calendar-heading" aria-busy={loading}>
+  <header class="bar-top">
+    <div class="weeks" role="toolbar" aria-label="Weeks">
+      <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
+      <button class="ib" aria-label="Previous week" title="Previous week" onclick={() => (monday = addDays(monday, -7))}><Icon name="left" /></button>
+      <button class="ib" aria-label="Next week" title="Next week" onclick={() => (monday = addDays(monday, 7))}><Icon name="right" /></button>
+    </div>
+    <h2 id="calendar-heading">{weekText(monday)}</h2>
+    <span class="views" role="group" aria-label="View">
+      <button aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
+      <button aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
+    </span>
   </header>
   {#if failed}
-    <p class="problem" role="alert">Couldn't read the calendar: {failed}</p>
+    <p class="problem note" role="alert">Couldn't read the calendar: {failed}</p>
   {:else if agenda?.problem}
-    <p class="problem" role="alert">Couldn't read the calendar again: {agenda.problem}. Shown as read {when(agenda.read)}.</p>
-  {:else if agenda?.read}
-    <p class="meta read">Read from Google: {when(agenda.read)}</p>
+    <p class="problem note" role="alert">Couldn't read the calendar again: {agenda.problem}. Shown as read {when(agenda.read)}.</p>
   {/if}
   {#if editing}
     {#key editing}
@@ -140,19 +198,6 @@
         queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
       }} />
   {/if}
-  {#if shown.length > 0}
-    <ul class="legend" aria-label="Calendars">
-      {#each shown as c (c.id)}
-        <li>
-          <label>
-            <input type="checkbox" checked={!hidden.includes(c.id)} onchange={(e) => toggle(c.id, e.currentTarget.checked)} />
-            <span class="dot" style:background={c.colour || 'var(--teal)'}></span>
-            {c.name}
-          </label>
-        </li>
-      {/each}
-    </ul>
-  {/if}
   {#if loading && !agenda}
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
@@ -161,11 +206,11 @@
       <div class="heads">
         <span></span>
         {#each days as day (+day)}
-          <span class="head" class:now={sameDay(day, now)}>{dayShort.format(day)}</span>
+          <span class="head" class:now={sameDay(day, now)}><span class="meta">{weekday.format(day)}</span><span class="date">{day.getDate()}</span></span>
         {/each}
       </div>
       <div class="whole">
-        <span class="meta small">All day</span>
+        <span class="mono all-day">all day</span>
         {#each days as day (+day)}
           <ul aria-label="{dayName.format(day)}, all day">
             {#each on(day, events).filter((e) => e.allDay) as e (e.calendarId + e.id)}
@@ -240,6 +285,9 @@
     {/each}
   </ol>
   {/if}
+  {#if agenda?.read && !agenda.problem && !failed}
+    <p class="meta read">Read from Google: {when(agenda.read)}</p>
+  {/if}
 </section>
 
 <style>
@@ -249,44 +297,118 @@
     flex-direction: column;
     min-width: 0;
     overflow: auto;
-    padding: 16px 20px;
   }
-  header {
+  .bar-top {
+    flex: none;
     display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
+    align-items: center;
     flex-wrap: wrap;
+    gap: 6px;
+    min-height: 56px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--edge);
   }
   h2 {
-    margin: 0;
-    font-family: var(--serif);
-    font-size: 22px;
+    margin: 0 0 0 6px;
+    font-size: 24px;
+    line-height: 1.1;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
   .weeks {
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 2px;
   }
+  .note,
   .read {
-    margin: 4px 0 0;
+    margin: 8px 16px;
+  }
+  .calendar > :global(form) {
+    margin: 12px 16px 0;
+  }
+  .month {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 12px 10px;
+  }
+  .month-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-left: 2px;
+  }
+  .month-name {
+    margin-right: auto;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .small-ib {
+    width: 24px;
+    height: 24px;
+  }
+  .mweek {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    border-radius: 8px;
+  }
+  .mweek.shown {
+    background: color-mix(in srgb, var(--rose) 12%, transparent);
+    color: var(--ink);
+  }
+  .initials span {
+    text-align: center;
+    font: 400 12px/24px var(--mono);
+    color: var(--ink-mute);
+  }
+  .mday {
+    justify-self: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    font: 400 12px var(--mono);
+    color: inherit;
+  }
+  .mday:hover {
+    background: var(--rule);
+  }
+  .mday.other {
+    color: var(--ink-mute);
+  }
+  .mday.today {
+    background: var(--rose);
+    color: var(--paper);
+    font-weight: 500;
+  }
+  .acct {
+    font-weight: 500;
+    text-transform: none;
+    letter-spacing: 0.02em;
+  }
+  .other-account {
+    width: 100%;
+    border: 0;
+    background: none;
+    text-align: left;
+  }
+  .other-account:hover .acct {
+    text-decoration: underline;
   }
   .legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    margin: 12px 0 4px;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
-  .dot {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    vertical-align: middle;
+  .legend input {
+    margin: 0;
   }
   .days {
-    margin: 8px 0 0;
+    margin: 8px 16px 0;
     padding: 0;
     list-style: none;
   }
@@ -344,39 +466,81 @@
     font-style: italic;
   }
   .views {
-    margin-left: 12px;
+    margin-left: auto;
     display: inline-flex;
     gap: 2px;
   }
+  .views button {
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .views button:hover {
+    background: var(--rule);
+  }
   .views [aria-pressed='true'] {
-    background: var(--paper-deep);
+    background: color-mix(in srgb, var(--rose) 12%, transparent);
+    color: var(--rose-deep);
+    font-weight: 600;
   }
   .week {
     display: flex;
     flex-direction: column;
     min-height: 0;
     flex: 1;
-    margin-top: 8px;
-    border-top: 1px solid var(--rule);
   }
   .heads,
   .whole,
   .hours {
     display: grid;
-    grid-template-columns: 3.5em repeat(7, minmax(0, 1fr));
+    grid-template-columns: 64px repeat(7, minmax(0, 1fr));
+  }
+  .heads {
+    border-bottom: 1px solid var(--edge);
   }
   .head {
-    padding: 4px;
-    font-size: 13px;
-    color: var(--ink-soft);
-    text-align: center;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 52px;
+    padding: 0 8px;
+    border-left: 1px solid var(--rule);
+  }
+  .head .date {
+    font-size: 20px;
+    font-weight: 500;
   }
   .head.now {
-    color: var(--rose-deep);
-    font-weight: 600;
+    background: color-mix(in srgb, var(--rose) 5%, transparent);
+  }
+  .head.now .meta {
+    color: var(--rose);
+    font-weight: 500;
+  }
+  .head.now .date {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--rose);
+    color: var(--paper);
+    font-size: 18px;
   }
   .whole {
-    border-bottom: 1px solid var(--rule);
+    align-items: center;
+    min-height: 30px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .all-day {
+    white-space: nowrap;
+    padding-right: 8px;
+    text-align: right;
+    color: var(--ink-mute);
   }
   .whole ul {
     margin: 0;
@@ -395,9 +559,9 @@
   }
   .clock span {
     position: absolute;
-    right: 6px;
+    right: 8px;
     transform: translateY(-50%);
-    font-size: 11px;
+    font: 400 12px var(--mono);
     color: var(--ink-mute);
   }
   .column {
@@ -414,46 +578,74 @@
     box-sizing: border-box;
   }
   .block {
-    display: block;
+    display: flex;
+    flex-direction: column;
     width: 100%;
     height: 100%;
     overflow: hidden;
-    padding: 1px 4px;
+    padding: 3px 7px;
     border: 0;
-    border-left: 3px solid var(--ink-of);
-    border-radius: 3px;
-    background: color-mix(in srgb, var(--ink-of) 22%, var(--paper));
-    color: var(--ink);
-    font-size: 12px;
+    border-radius: 4px;
+    background: var(--ink-of);
+    color: var(--paper);
+    font-size: 13px;
     text-align: left;
-    line-height: 1.25;
+    line-height: 1.3;
+  }
+  .block .what {
+    flex: none;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .block[aria-pressed='true'] {
-    outline: 2px solid var(--ink-of);
+    box-shadow:
+      0 0 0 2px var(--paper),
+      0 0 0 4px var(--rose);
   }
   .block .time {
     display: block;
-    color: var(--ink-mute);
-    font-size: 11px;
+    min-width: 0;
+    font: 400 12px var(--mono);
+    color: inherit;
+    opacity: 0.9;
   }
   .block.declined {
     text-decoration: line-through;
-    background: var(--paper);
+    background: var(--paper-deep);
+    box-shadow: inset 0 0 0 1px var(--ink-of);
+    color: var(--ink-mute);
   }
   .block.tentative {
-    background: repeating-linear-gradient(45deg, var(--paper), var(--paper) 4px, color-mix(in srgb, var(--ink-of) 18%, var(--paper)) 4px, color-mix(in srgb, var(--ink-of) 18%, var(--paper)) 8px);
+    background: var(--paper-deep);
+    box-shadow: inset 0 0 0 1px var(--ink-of);
+    color: var(--ink-of);
   }
   .now-line {
     left: 0;
     right: 0;
-    height: 0;
-    border-top: 2px solid var(--rose);
+    height: 2px;
+    background: var(--rose);
     z-index: 1;
   }
+  .now-line::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--rose);
+  }
   .opened {
-    margin-top: 8px;
-    padding: 8px 12px;
+    margin: 12px 16px;
+    padding: 14px 16px 16px;
     border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: var(--paper);
+    box-shadow: 0 10px 36px rgb(26 22 20 / 12%);
   }
   .opened header {
     display: flex;
@@ -462,6 +654,9 @@
   }
   .opened h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 20px;
+    line-height: 1.2;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
 </style>

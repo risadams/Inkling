@@ -9,6 +9,7 @@
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
+  import Icon from './lib/Icon.svelte'
   import { shortcut } from './lib/keys'
   import { fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
@@ -218,6 +219,19 @@
     void Links.Forget()
   }
 
+  /** The first letter of whoever wrote, for the round mark beside their name. */
+  function initial(a: Address): string {
+    return (a.name || a.email || '?').trim().charAt(0).toUpperCase()
+  }
+
+  /** A colour for whoever wrote, the same each time: one of the accounts' inks. */
+  function hue(a: Address): string {
+    const inks = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+    let n = 0
+    for (const ch of a.email ?? '') n = (n * 31 + ch.charCodeAt(0)) >>> 0
+    return inks[n % inks.length]
+  }
+
   function person(a: Address): string {
     return a.name || a.email
   }
@@ -229,26 +243,30 @@
 
 <svelte:window onkeydown={onKey} />
 <article aria-labelledby="reading-heading">
+  <div class="tools" role="toolbar" aria-label="Conversation">
+    {#if !loading && messages.length}
+      {#if folder === 'SPAM'}
+        <button class="ib" title="Not spam" aria-label="Not spam" disabled={acting} onclick={() => act('notspam')}><Icon name="inbox" /></button>
+      {:else if folder === 'TRASH'}
+        <button class="ib" title="Restore" aria-label="Restore" disabled={acting} onclick={() => act('untrash')}><Icon name="restore" /></button>
+      {:else}
+        <button class="ib" title="Archive" aria-label="Archive" disabled={acting} onclick={() => act('archive')}><Icon name="archive" /></button>
+      {/if}
+      {#if folder !== 'TRASH'}<button class="ib" title="Delete" aria-label="Delete" disabled={acting} onclick={() => act('trash')}><Icon name="trash" /></button>{/if}
+      <span class="rule" aria-hidden="true"></span>
+      {#if labels.length > 0}
+        <button class="ib" title="Labels" aria-label="Labels" aria-expanded={choosing} onclick={() => (choosing = !choosing)}><Icon name="tag" /></button>
+      {/if}
+      <button class="ib star" title={starred ? 'Starred' : 'Star'} aria-label={starred ? 'Starred' : 'Star'} disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}><Icon name="star" /></button>
+      <button class="ib" title="Mark unread" aria-label="Mark unread" disabled={acting} onclick={() => act('unread')}><Icon name="mail" /></button>
+    {/if}
+    <button class="ib close" title="Close" aria-label="Close" onclick={close}><Icon name="close" /></button>
+  </div>
   <header>
     <h2 id="reading-heading">{loading ? 'Opening…' : subject}</h2>
-    <button class="link" onclick={close}>Close</button>
+    {#if !loading && messages.length > 1}<span class="meta">{messages.length} messages</span>{/if}
   </header>
   {#if !loading && messages.length}
-    <div class="tools" role="toolbar" aria-label="Conversation">
-      {#if folder === 'SPAM'}
-        <button disabled={acting} onclick={() => act('notspam')}>Not spam</button>
-      {:else if folder === 'TRASH'}
-        <button disabled={acting} onclick={() => act('untrash')}>Restore</button>
-      {:else}
-        <button disabled={acting} onclick={() => act('archive')}>Archive</button>
-      {/if}
-      <button disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}>{starred ? '★ Starred' : '☆ Star'}</button>
-      {#if folder !== 'TRASH'}<button disabled={acting} onclick={() => act('trash')}>Delete</button>{/if}
-      <button disabled={acting} onclick={() => act('unread')}>Mark unread</button>
-      {#if labels.length > 0}
-        <button aria-expanded={choosing} onclick={() => (choosing = !choosing)}>Labels</button>
-      {/if}
-    </div>
     {#if choosing}
       <fieldset class="labels">
         <legend>Labels</legend>
@@ -285,15 +303,24 @@
   <ol aria-label="Messages">
     {#each messages as m (m.id)}
       <li class:open={open === m.id}>
-        <button class="who" aria-expanded={open === m.id} onclick={() => (open = m.id)}>
-          {#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}
-          <span class="from" title={m.from.email}>{person(m.from)}</span>
+        <button class="who" class:big={open === m.id} aria-expanded={open === m.id} onclick={() => (open = m.id)}>
+          <span class="avatar" aria-hidden="true" style:--hue={hue(m.from)}>{initial(m.from)}</span>
+          <span class="names">
+            <span class="from" title={m.from.email}>{#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}{person(m.from)}</span>
+            {#if open === m.id}
+              <span class="mono addresses">{m.from.email}{#if m.to?.length} · to {people(m.to)}{/if}{#if m.cc?.length} · cc {people(m.cc)}{/if}</span>
+            {/if}
+          </span>
           <span class="mono date">{when(m.received)}</span>
         </button>
         {#if open === m.id}
-          <div class="meta">
-            {#if m.to?.length}<div>To {people(m.to)}</div>{/if}
-            {#if m.cc?.length}<div>Cc {people(m.cc)}</div>{/if}
+          <div class="details">
+            {#if m.blocked}
+              <div class="blocked" role="note">
+                <Icon name="image" />
+                {m.blocked === 1 ? '1 remote image was' : `${m.blocked} remote images were`} blocked.
+              </div>
+            {/if}
             {#if m.attachments?.length}
               <ul class="files" aria-label="Attachments">
                 {#each m.attachments as file, n (n)}
@@ -303,7 +330,9 @@
                       disabled={saving === `${m.id}/${n}`}
                       onclick={() => saveFile(m.id, n)}
                     >
-                      📎 {file.name || 'Unnamed file'} <span class="mono">{fileSize(file.size)}</span>
+                      <span class="file-icon"><Icon name="draft" size={18} /></span>
+                      <span class="file"><span class="file-name">{file.name || 'Unnamed file'}</span> <span class="mono">{fileSize(file.size)}</span></span>
+                      <span class="save">Save</span>
                     </button>
                   </li>
                 {/each}
@@ -312,18 +341,13 @@
             {/if}
             <div class="replies">
               {#if m.draft}
-                <button onclick={() => editDraft(m.id)}>Edit draft</button>
+                <button class="quiet" onclick={() => editDraft(m.id)}>Edit draft</button>
               {:else}
-                <button onclick={() => startReply(m.id, false)}>Reply</button>
-                <button onclick={() => startReply(m.id, true)}>Reply all</button>
-                <button onclick={() => startForward(m.id)}>Forward</button>
+                <button class="quiet" onclick={() => startReply(m.id, false)}><Icon name="reply" size={14} />Reply</button>
+                <button class="plain" onclick={() => startReply(m.id, true)}>Reply all</button>
+                <button class="plain" onclick={() => startForward(m.id)}>Forward<Icon name="forward" size={14} /></button>
               {/if}
             </div>
-            {#if m.blocked}
-              <div class="blocked" role="note">
-                {m.blocked === 1 ? '1 remote image was' : `${m.blocked} remote images were`} blocked.
-              </div>
-            {/if}
           </div>
           {#if m.frame}
             <div class="body"><MessageFrame address={m.frame} title={`Message from ${person(m.from)}`} /></div>
@@ -342,49 +366,57 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--edge);
     background: var(--paper);
+  }
+  .tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .rule {
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+    background: var(--edge);
+  }
+  .close {
+    margin-left: auto;
+  }
+  .star[aria-pressed='true'] {
+    color: var(--ochre);
+  }
+  .star[aria-pressed='true'] :global(.icon) {
+    fill: currentColor;
   }
   header {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 16px 16px 12px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 22px 24px 14px;
   }
   h2 {
-    flex: 1;
     margin: 0;
-    font-size: 20px;
+    font-size: 28px;
+    line-height: 1.15;
     font-weight: 500;
-  }
-  .files {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    list-style: none;
-    margin: 6px 0 2px;
-    padding: 0;
-  }
-  .replies {
-    display: flex;
-    gap: 8px;
-    margin: 6px 0 2px;
+    letter-spacing: -0.015em;
   }
   .labels {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 12px;
-    margin: 0 16px 12px;
-    border: 1px solid var(--edge);
+    margin: 0 24px 12px;
     padding: 8px 12px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
   }
   .labels legend {
     padding: 0 4px;
-  }
-  .tools {
-    display: flex;
-    gap: 8px;
-    padding: 0 16px 12px;
   }
   ol {
     flex: 1;
@@ -392,8 +424,9 @@
     display: flex;
     flex-direction: column;
     margin: 0;
-    padding: 0;
+    padding: 0 24px;
     list-style: none;
+    overflow-y: auto;
   }
   li {
     border-top: 1px dashed var(--rule);
@@ -406,47 +439,153 @@
   }
   .who {
     display: flex;
+    align-items: center;
     width: 100%;
-    gap: 8px;
-    padding: 10px 16px;
+    gap: 10px;
+    padding: 9px 0;
     border: 0;
     background: none;
+    color: var(--ink-mute);
     text-align: left;
   }
+  .who.big {
+    padding: 14px 0 10px;
+    color: var(--ink);
+  }
+  .avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--hue) 18%, transparent);
+    color: var(--hue);
+    font-size: 13px;
+  }
+  .big .avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 18px;
+    font-weight: 500;
+  }
+  .names {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .from {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-soft);
+    font-weight: 500;
+  }
+  .big .from {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .addresses {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--ink-mute);
+  }
   .dot {
-    align-self: center;
     flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--rose);
   }
-  .from {
-    font-weight: 600;
-  }
   .date {
     margin-left: auto;
+    flex: none;
     color: var(--ink-mute);
   }
-  .meta {
-    padding: 0 16px 8px;
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 0 12px;
     font-size: 13px;
     color: var(--ink-mute);
   }
   .blocked {
-    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    background: var(--paper-warm);
     color: var(--ink-soft);
+    font-size: 14px;
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .files li {
+    border: 0;
+  }
+  .files button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+    background: none;
+    text-align: left;
+  }
+  .files button:hover {
+    background: var(--rule);
+  }
+  .file-icon {
+    display: flex;
+    color: #8a5a3c;
+  }
+  .file {
+    display: flex;
+    flex-direction: column;
+  }
+  .file-name {
+    font-weight: 500;
+    color: var(--ink);
+  }
+  .save {
+    margin-left: 8px;
+    font-weight: 500;
+    color: var(--ink-soft);
+  }
+  .replies {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .replies button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
   }
   .body {
     flex: 1;
     min-height: 0;
+    margin-bottom: 16px;
     background: #fff;
   }
   .ask {
-    margin: 0 16px 12px;
+    margin: 0 24px 12px;
     padding: 10px 12px;
     border: 1px solid var(--edge);
     border-left: 3px solid var(--ochre);
+    border-radius: 4px;
     background: var(--paper-warm);
   }
   .ask p {
@@ -466,16 +605,9 @@
   }
   .empty,
   .problem {
-    padding: 0 16px;
+    padding: 0 24px;
   }
   .empty {
     color: var(--ink-mute);
-  }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--teal);
-    text-decoration: underline;
   }
 </style>

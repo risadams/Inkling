@@ -445,3 +445,18 @@ func (p *Provider) Original(ctx context.Context, messageID string) ([]Line, erro
 	}
 	return lines, nil
 }
+
+// Raw fetches a message whole, as it came: every line of its header and every part, as the
+// text of an .eml file.
+func (p *Provider) Raw(ctx context.Context, messageID string) ([]byte, error) {
+	var m struct {
+		Raw string `json:"raw"`
+	}
+	if err := p.get(ctx, costFull, "/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"?format=raw", &m); err != nil {
+		return nil, err
+	}
+	if m.Raw == "" {
+		return nil, fmt.Errorf("gmail: message %s came without its text", messageID)
+	}
+	return unbase64(m.Raw)
+}

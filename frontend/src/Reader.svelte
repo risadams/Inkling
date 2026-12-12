@@ -136,6 +136,30 @@
     node.focus()
   }
 
+  // Saving mail as .eml files, whole as it came: one message where the user says, or every
+  // message of the conversation in a folder they choose. "" when they decided not to.
+  let exported = $state('')
+  async function exportMessage(messageID: string) {
+    failed = ''
+    exported = ''
+    try {
+      const path = await Accounts.ExportMessage(account, threadID, messageID)
+      if (path) exported = `Saved to ${path}`
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+  async function exportAll() {
+    failed = ''
+    exported = ''
+    try {
+      const folder = await Accounts.ExportConversation(account, threadID)
+      if (folder) exported = `Saved ${messages.length === 1 ? 'the message' : `the ${messages.length} messages`} in ${folder}`
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+
   async function saveFile(messageID: string, n: number) {
     failed = ''
     saved = ''
@@ -388,6 +412,7 @@
       <button class="ib" title="Mark unread" aria-label="Mark unread" disabled={acting} onclick={() => act('unread')}><Icon name="mail" /></button>
     {/if}
     <button class="ib" title="Print" aria-label="Print" onclick={() => void print()}><Icon name="printer" /></button>
+    <button class="ib" title="Save as .eml files" aria-label="Save as .eml files" onclick={() => void exportAll()}><Icon name="download" /></button>
     {#if !view}
       <button class="ib open-window" title="Open in a window of its own" aria-label="Open in a window of its own" onclick={() => void popOut()}><Icon name="window" /></button>
     {/if}
@@ -410,6 +435,7 @@
       </fieldset>
     {/if}
   {/if}
+  {#if exported}<p class="meta exported" role="status">{exported}</p>{/if}
   {#if failed}
     <p class="problem" role="alert">{failed}</p>
   {/if}
@@ -535,6 +561,7 @@
                 <button class="plain unsubscribe" aria-expanded={unsubscribing === m.id} onclick={() => (unsubscribing = unsubscribing === m.id ? '' : m.id)}>Unsubscribe</button>
               {/if}
               <button class="plain headers-toggle" class:alone={!!m.unsubscribe && !unsubscribed[m.id]} aria-expanded={original === m.id} onclick={() => showOriginal(m.id)}>Original headers</button>
+              {#if !m.draft}<button class="plain save-eml" onclick={() => void exportMessage(m.id)}>Save as .eml</button>{/if}
             </div>
             {#if unsubscribing === m.id && m.unsubscribe}
               <div class="unsubscribing" role="group" aria-label="Unsubscribe">

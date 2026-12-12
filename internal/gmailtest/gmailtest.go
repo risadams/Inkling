@@ -385,8 +385,13 @@ func (g *Gmail) message(id string, q url.Values) (int, http.Header, []byte) {
 		return success(g.resource(n, false, q["metadataHeaders"]))
 	case "", "full":
 		return success(g.resource(n, true, nil))
+	case "raw":
+		r := g.resource(n, true, nil)
+		var text strings.Builder
+		g.write(&text, n, r["payload"].(map[string]any), 0)
+		return success(map[string]any{"id": r["id"], "threadId": r["threadId"], "labelIds": r["labelIds"], "raw": base64.URLEncoding.EncodeToString([]byte(text.String()))})
 	default:
-		return failure(http.StatusBadRequest, "invalidArgument", "gmailtest serves metadata and full, not "+format)
+		return failure(http.StatusBadRequest, "invalidArgument", "gmailtest serves metadata, full and raw, not "+format)
 	}
 }
 
@@ -522,6 +527,49 @@ func (g *Gmail) parts(n int, m accounttest.Message, payload map[string]any) {
 	}
 	payload["parts"] = parts
 	payload["headers"] = append(payload["headers"].([]map[string]string), map[string]string{"name": "Content-Type", "value": "multipart/mixed; boundary=mixed"})
+}
+
+// write writes a part as the text of a message, as format=raw gives it: its header, then its
+// own content in base64, or its parts between boundaries. An attachment is the file FileOf
+// makes for it.
+func (g *Gmail) write(w *strings.Builder, n int, part map[string]any, depth int) {
+	headers, _ := part["headers"].([]map[string]string)
+	parts, _ := part["parts"].([]any)
+	boundary := fmt.Sprintf("part-%d-%d", n, depth)
+	for _, h := range headers {
+		if strings.EqualFold(h["name"], "Content-Type") && len(parts) > 0 {
+			media, _, _ := mime.ParseMediaType(h["value"])
+			w.WriteString("Content-Type: " + mime.FormatMediaType(media, map[string]string{"boundary": boundary}) + "\r\n")
+			continue
+		}
+		w.WriteString(h["name"] + ": " + h["value"] + "\r\n")
+	}
+	if len(parts) == 0 {
+		w.WriteString("Content-Transfer-Encoding: base64\r\n\r\n")
+		var data []byte
+		body, _ := part["body"].(map[string]any)
+		if encoded, ok := body["data"].(string); ok {
+			data, _ = base64.URLEncoding.DecodeString(encoded)
+		} else if id, ok := body["attachmentId"].(string); ok && !strings.HasPrefix(id, "pic-") {
+			var i int
+			if _, err := fmt.Sscanf(id[strings.LastIndex(id, "-")+1:], "%d", &i); err == nil {
+				data = FileOf(g.account.Message(n), i)
+			}
+		}
+		encoded := base64.StdEncoding.EncodeToString(data)
+		for len(encoded) > 76 {
+			w.WriteString(encoded[:76] + "\r\n")
+			encoded = encoded[76:]
+		}
+		w.WriteString(encoded + "\r\n")
+		return
+	}
+	w.WriteString("\r\n")
+	for _, p := range parts {
+		w.WriteString("--" + boundary + "\r\n")
+		g.write(w, n, p.(map[string]any), depth+1)
+	}
+	w.WriteString("--" + boundary + "--\r\n")
 }
 
 func leaf(contentType, filename, data string) map[string]any {

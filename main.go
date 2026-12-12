@@ -80,6 +80,10 @@ func main() {
 		func(name string) (string, error) {
 			return app.Dialog.SaveFile().SetFilename(name).CanCreateDirectories(true).PromptForSingleSelection()
 		},
+		func() (string, error) {
+			return app.Dialog.OpenFile().SetTitle("Save the messages in a folder").CanChooseDirectories(true).
+				CanChooseFiles(false).CanCreateDirectories(true).PromptForSingleSelection()
+		},
 		func() ([]string, error) {
 			return app.Dialog.OpenFile().SetTitle("Attach files").CanChooseFiles(true).PromptForMultipleSelection()
 		},

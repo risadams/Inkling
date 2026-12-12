@@ -143,6 +143,12 @@ export interface Event {
      */
     "reminders": number[] | null;
     "ownReminders": boolean;
+
+    /**
+     * UID is its iCalendar UID, which invitations to it by email give; every time of a
+     * repeating event has its series'.
+     */
+    "uid": string;
 }
 
 /**

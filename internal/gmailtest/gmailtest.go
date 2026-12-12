@@ -58,27 +58,28 @@ type Gmail struct {
 	byID    map[string]int   // a message's place, the newest being 0
 	threads map[string][]int // a conversation's messages, oldest first
 
-	mu         sync.Mutex
-	pictures   map[string]pictured // messages given pictures by a test
-	fetched    []string            // the attachments asked for, in order
-	sent       []Sent              // what was sent, in order
-	unverified []string            // send-as addresses Gmail hasn't verified
-	replyTo    map[string]string   // Reply-To headers a test gave messages
-	uploads    int                 // messages that came by the upload endpoint
-	saved      map[string]Sent     // drafts saved through the API, by draft ID
-	savedSoFar int
-	units      int
-	requests   []string
-	refuse     []int // the statuses to answer the next fetches with, instead of the message
-	gone       map[string]bool
-	held       int                 // how many of the newest messages haven't arrived yet
-	relabeled  map[string][]string // the labels on messages whose labels have changed
-	history    []change            // what changed, oldest first
-	historyID  int64               // the newest change's ID
-	forgotten  int64               // changes up to this ID are no longer kept
-	made       []accounttest.Label // labels made through the API, in the order they were made
-	madeSoFar  int
-	forbid     map[string]bool // paths answered as a permission the token lacks
+	mu          sync.Mutex
+	pictures    map[string]pictured // messages given pictures by a test
+	invitations map[string]string   // iCalendar messages carry, by ID, as a test gave it
+	fetched     []string            // the attachments asked for, in order
+	sent        []Sent              // what was sent, in order
+	unverified  []string            // send-as addresses Gmail hasn't verified
+	replyTo     map[string]string   // Reply-To headers a test gave messages
+	uploads     int                 // messages that came by the upload endpoint
+	saved       map[string]Sent     // drafts saved through the API, by draft ID
+	savedSoFar  int
+	units       int
+	requests    []string
+	refuse      []int // the statuses to answer the next fetches with, instead of the message
+	gone        map[string]bool
+	held        int                 // how many of the newest messages haven't arrived yet
+	relabeled   map[string][]string // the labels on messages whose labels have changed
+	history     []change            // what changed, oldest first
+	historyID   int64               // the newest change's ID
+	forgotten   int64               // changes up to this ID are no longer kept
+	made        []accounttest.Label // labels made through the API, in the order they were made
+	madeSoFar   int
+	forbid      map[string]bool // paths answered as a permission the token lacks
 }
 
 // New serves an account.
@@ -473,6 +474,19 @@ func (g *Gmail) parts(n int, m accounttest.Message, payload map[string]any) {
 			"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/alternative; boundary=alt"}},
 			"parts":   []any{text, leaf("text/html; charset=UTF-8", "", body.HTML)}}
 	}
+	g.mu.Lock()
+	ics, invites := g.invitations[m.ID]
+	g.mu.Unlock()
+	if invites {
+		// As Google sends one: the invitation beside the text, among its alternatives.
+		alternatives := []any{content}
+		if content["mimeType"] == "multipart/alternative" {
+			alternatives = content["parts"].([]any)
+		}
+		content = map[string]any{"mimeType": "multipart/alternative", "filename": "", "body": map[string]any{"size": 0},
+			"headers": []map[string]string{{"name": "Content-Type", "value": "multipart/alternative; boundary=alt"}},
+			"parts":   append(slices.Clone(alternatives), leaf("text/calendar; charset=UTF-8; method=REQUEST", "", ics))}
+	}
 	if len(m.Attachments) == 0 {
 		for k, v := range content {
 			if k != "headers" {
@@ -778,6 +792,17 @@ type Picture struct {
 type pictured struct {
 	html   string
 	images []Picture
+}
+
+// Invitation has a message carry an invitation, as Google sends one: an iCalendar part among
+// the ways the message may be read.
+func (g *Gmail) Invitation(id, ics string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.invitations == nil {
+		g.invitations = map[string]string{}
+	}
+	g.invitations[id] = ics
 }
 
 // Pictures gives a message HTML of a test's own that shows pictures attached to it, by cid:.

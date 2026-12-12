@@ -157,6 +157,12 @@ CREATE TABLE calendar_kept (
 	read    TEXT NOT NULL
 ) STRICT;
 `,
+	// 7: the event a message invites to, by its iCalendar UID, from the invitation in it.
+	// Bodies kept before this step don't say, and are fetched again when opened.
+	`
+ALTER TABLE bodies ADD COLUMN invitation TEXT NOT NULL DEFAULT '';
+UPDATE bodies SET parts_known = 0;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

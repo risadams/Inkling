@@ -124,6 +124,33 @@ func (s *Store) Event(ctx context.Context, calendarID, id string) (e calendar.Ev
 	return e, err == nil, err
 }
 
+// Invited finds the kept events an invitation by email is to, by their iCalendar UID: the
+// event, or each kept time of a repeating one, by when they start.
+func (s *Store) Invited(ctx context.Context, uid string) ([]calendar.Event, error) {
+	if uid == "" {
+		return nil, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM events WHERE json_extract(data, '$.uid') = ? ORDER BY starts`, uid)
+	if err != nil {
+		return nil, err
+	}
+	var events []calendar.Event
+	for rows.Next() {
+		var data string
+		var e calendar.Event
+		if err := rows.Scan(&data); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(data), &e); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, closeRows(rows)
+}
+
 // SetResponse keeps what the account answered the invitation to a kept event, as Google has
 // taken it: to the event with that ID, or, with every, to every kept time of the repeating
 // event with that ID. Events that aren't kept are passed over.

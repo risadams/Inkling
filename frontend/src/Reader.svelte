@@ -11,6 +11,8 @@
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
   import Icon from './lib/Icon.svelte'
+  import EventDetails from './lib/EventDetails.svelte'
+  import { hours, span } from './lib/calendar'
   import { shortcut } from './lib/keys'
   import { fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
@@ -75,6 +77,8 @@
   // A picture shown over the conversation, fetched from Gmail when asked for and kept while
   // the conversation is open. Go shows only pictures a browser draws without running anything.
   const SHOWN = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+  // The day of an event a message invites to.
+  const invitedDay = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
   const previews: Record<string, string> = {}
   let preview = $state<{ messageID: string; n: number; name: string; src: string } | null>(null)
   let previewing = $state('')
@@ -415,6 +419,14 @@
                 {m.blocked === 1 ? '1 remote image was' : `${m.blocked} remote images were`} blocked.
               </div>
             {/if}
+            {#if m.invitation}
+              {@const e = m.invitation.event}
+              <section class="invitation" aria-label="Invitation">
+                <h3><Icon name="calendar" size={16} />{e.summary || '(No title)'}</h3>
+                <p class="meta">{invitedDay.format(span(e).start)} · {hours(e, span(e).start)}{#if m.invitation.every} · repeats{/if}</p>
+                <EventDetails event={e} {account} everyFirst={m.invitation.every} />
+              </section>
+            {/if}
             {#if m.attachments?.length}
               <ul class="files" aria-label="Attachments">
                 {#each m.attachments as file, n (n)}
@@ -478,6 +490,25 @@
 </article>
 
 <style>
+  .invitation {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--edge);
+    border-left: 3px solid var(--teal);
+  }
+  .invitation h3 {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 0;
+    font-size: 1rem;
+  }
+  .invitation .meta {
+    margin: 0;
+  }
   .headers-toggle {
     margin-left: auto;
     color: var(--ink-mute);

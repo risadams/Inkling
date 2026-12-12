@@ -223,6 +223,10 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 	return answer(out)
 }
 
+// UID is an event's iCalendar UID, as Google gives it, and as its invitations by email do:
+// the same for every time a repeating event happens.
+func UID(e accounttest.Event) string { return e.ID + "@calendar.example" }
+
 // instance is one time an event happens, as Google gives it.
 type instance struct {
 	start, end time.Time
@@ -232,7 +236,7 @@ type instance struct {
 func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Location) instance {
 	repeats := len(e.Recurrence) > 0
 	j := map[string]any{
-		"kind": "calendar#event", "id": e.ID, "status": e.Status, "summary": e.Summary,
+		"kind": "calendar#event", "id": e.ID, "iCalUID": UID(e), "status": e.Status, "summary": e.Summary,
 		"organizer": c.person(e.Organiser),
 	}
 	if e.Description != "" {

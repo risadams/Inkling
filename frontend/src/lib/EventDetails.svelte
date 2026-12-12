@@ -11,6 +11,7 @@
     changeable = false,
     edit = () => {},
     deleted = () => {},
+    everyFirst = false,
   }: {
     event: Event
     account: string
@@ -19,6 +20,9 @@
     changeable?: boolean
     edit?: () => void
     deleted?: () => void
+    // Whether an answer to a repeating event is for every time until the user says otherwise:
+    // so for an invitation to the whole series.
+    everyFirst?: boolean
   } = $props()
 
   // Deleting asks first, here, and for a repeating event which times.
@@ -46,7 +50,8 @@
   ]
   let answering = $state('')
   // For a repeating event: whether the answer is for every time, or this one.
-  let every = $state(false)
+  // svelte-ignore state_referenced_locally
+  let every = $state(everyFirst)
   // As the event says, until the user answers here.
   let mine = $derived(event.response)
   async function respond(response: string) {

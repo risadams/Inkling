@@ -58,6 +58,9 @@ type Body struct {
 	// in metadata form doesn't. Keeping a body with them sets the message's; nil leaves them.
 	// Bodies the store gives back leave it nil: the header has them.
 	Attachments []Attachment
+	// Invitation is the iCalendar UID of the event the message invites to, from the
+	// invitation in it (METHOD:REQUEST); "" when it has none.
+	Invitation string
 }
 
 // Inline is an image attached to a message and shown in its body.
@@ -139,7 +142,7 @@ func (s *Store) PutBodies(ctx context.Context, bodies []Body) error {
 			if err != nil {
 				return err
 			}
-			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML); err != nil {
+			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML, b.Invitation); err != nil {
 				return err
 			}
 			if b.Attachments != nil {
@@ -264,8 +267,9 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 		{&w.threadOf, `SELECT thread FROM messages WHERE id = ?`},
 		{&w.clearLabels, `DELETE FROM message_labels WHERE message = ?`},
 		{&w.label, `INSERT OR IGNORE INTO message_labels (label, message) VALUES (?, ?)`},
-		{&w.body, `INSERT INTO bodies (message, text, html, parts_known) VALUES (?, ?, ?, 1)
-			ON CONFLICT (message) DO UPDATE SET text = excluded.text, html = excluded.html, parts_known = 1`},
+		{&w.body, `INSERT INTO bodies (message, text, html, parts_known, invitation) VALUES (?, ?, ?, 1, ?)
+			ON CONFLICT (message) DO UPDATE SET text = excluded.text, html = excluded.html, parts_known = 1,
+				invitation = excluded.invitation`},
 		{&w.inline, `INSERT INTO inline (message, cid, type, attachment, data) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (message, cid) DO UPDATE SET type = excluded.type, attachment = excluded.attachment,
 				data = coalesce(excluded.data, CASE WHEN inline.attachment = excluded.attachment THEN inline.data END)`},

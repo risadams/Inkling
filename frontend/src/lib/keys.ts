@@ -31,6 +31,7 @@ export function shortcut(e: KeyLike): string {
 export const SHORTCUTS: [string, string][] = [
   ['j / k', 'Next / previous conversation'],
   ['c', 'New message'],
+  ['x', 'Choose the conversation, to act on several'],
   ['/', 'Search'],
   ['e', 'Archive'],
   ['#', 'Delete'],

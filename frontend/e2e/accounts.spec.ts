@@ -1348,3 +1348,57 @@ test('opens an attachment in its own app, and says why when it won\'t', async ({
   await expect(page.getByRole('alert')).toContainText('could run as a program')
   expect(errors).toEqual([])
 })
+
+test('acts on several conversations at once, each in its own account', async ({ page, open, errors }) => {
+  const work = account({ stage: 'done' })
+  const home = account({ name: 'b0123456789', email: 'two@example.org', stage: 'done' })
+  let archived: string[] = []
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [work, home] }),
+    'accounts.Folders': () => [{ id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 3 }],
+    'accounts.List': (name: unknown) =>
+      listing(
+        (name === work.name ? [conversation(5), conversation(4), conversation(1)] : [conversation(3, { ThreadID: 'h3' })]).filter((c) => !archived.includes(`${String(name)}/${c.ThreadID}`)),
+      ),
+    'accounts.Act': (name: unknown, thread: unknown, action: unknown) => {
+      if (action === 'archive') archived.push(`${String(name)}/${String(thread)}`)
+      if (action === 'unarchive') archived = archived.filter((x) => x !== `${String(name)}/${String(thread)}`)
+    },
+  })
+  const list = page.getByRole('list', { name: 'Conversations' })
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+
+  // One, then a shift-click takes in everything between.
+  await list.getByRole('checkbox', { name: 'Choose Subject 5' }).click()
+  await list.getByRole('checkbox', { name: 'Choose Subject 1' }).click({ modifiers: ['Shift'] })
+  const tools = page.getByRole('toolbar', { name: 'Chosen conversations' })
+  await expect(tools).toContainText('3 chosen')
+  await expect(page.getByRole('checkbox', { name: 'Choose every conversation shown' })).toBeChecked()
+
+  await tools.getByRole('button', { name: 'Mark read' }).click()
+  for (const t of ['t5', 't4', 't1']) expect(backend.calls).toContainEqual(['accounts.Act', work.name, t, 'read'])
+  await expect(tools).toHaveCount(0)
+
+  // In the shared inbox, each goes to its own account; then they come back with Undo.
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /^Shared inbox/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(4)
+  await list.getByRole('checkbox', { name: 'Choose Subject 4' }).click()
+  await list.getByRole('checkbox', { name: 'Choose Subject 3' }).click()
+  await tools.getByRole('button', { name: 'Archive' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'archived' })).toHaveText(/2 conversations archived\./)
+  expect(backend.calls).toContainEqual(['accounts.Act', work.name, 't4', 'archive'])
+  expect(backend.calls).toContainEqual(['accounts.Act', home.name, 'h3', 'archive'])
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(4)
+  expect(backend.calls).toContainEqual(['accounts.Act', home.name, 'h3', 'unarchive'])
+
+  // From the keyboard: x chooses, Escape lets go.
+  await list.getByRole('button', { name: /Subject 5/ }).click()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.keyboard.press('x')
+  await expect(tools).toContainText('1 chosen')
+  await page.keyboard.press('Escape')
+  await expect(tools).toHaveCount(0)
+  expect(errors).toEqual([])
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addresses, answer, AGENDA_DAYS, dateText, daysOf, daysShown, hours, localTime, on, place, readRange, span, step, viewTitle, weekOf } from './calendar'
+import { addDays, addresses, answer, AGENDA_DAYS, dateText, daysOf, daysShown, hours, localTime, on, place, readRange, span, step, viewTitle, weekOf, knownZone, zoneHours, zoneName } from './calendar'
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d: Date) => d.toISOString()
@@ -151,5 +151,28 @@ describe('views', () => {
     expect(viewTitle('month', wed)).toContain('2026')
     expect(viewTitle('day', wed)).toContain('16')
     expect(viewTitle('week', wed)).toBe(viewTitle('week', new Date(2026, 11, 20)))
+  })
+})
+
+describe('a second time zone', () => {
+  const day = new Date(2026, 11, 12)
+  it('reads the hours here, in the zone here', () => {
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+    const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric' })
+    expect(zoneHours(day, here)).toEqual(Array.from({ length: 24 }, (_, h) => clock.format(new Date(2026, 11, 12, h))))
+  })
+  it('reads the hours elsewhere, with minutes where the zone is off by part of an hour', () => {
+    const utc = zoneHours(day, 'UTC')
+    const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', timeZone: 'UTC' })
+    expect(utc).toEqual(Array.from({ length: 24 }, (_, h) => clock.format(new Date(2026, 11, 12, h))))
+    // India is off by half an hour: its clock shows its minutes, unless here is off by a half hour too.
+    const offHere = new Date(2026, 11, 12).getTimezoneOffset() % 60 !== 0
+    if (!offHere) expect(zoneHours(day, 'Asia/Kolkata')[0]).toMatch(/30/)
+  })
+  it('knows a zone, and names it', () => {
+    expect(knownZone('Europe/London')).toBe(true)
+    expect(knownZone('Mars/Olympus')).toBe(false)
+    expect(knownZone('')).toBe(false)
+    expect(zoneName(day, 'UTC')).toMatch(/UTC|GMT/)
   })
 })

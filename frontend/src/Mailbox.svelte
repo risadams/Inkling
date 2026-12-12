@@ -19,6 +19,7 @@
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import LabelManager from './lib/LabelManager.svelte'
+  import { SECOND_ZONE } from './lib/calendar'
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
   import type { Command } from './lib/palette'
@@ -185,6 +186,10 @@
   const keptHold = Number(localStorage.getItem('inkling.send.hold') ?? 10)
   let holdFor = $state(HOLDS.includes(keptHold) ? keptHold : 10)
   $effect(() => localStorage.setItem('inkling.send.hold', String(holdFor)))
+  // A second time zone beside the calendar's hours, kept on this computer.
+  const ZONES = Intl.supportedValuesOf('timeZone')
+  let secondZone = $state(localStorage.getItem(SECOND_ZONE) ?? '')
+  $effect(() => localStorage.setItem(SECOND_ZONE, secondZone))
   // The account the composer writes in when it isn't the one shown, and why a message came back.
   let composingIn = $state('')
   let composeProblem = $state('')
@@ -803,6 +808,16 @@
             <h2 class="meta">Inbox</h2>
             <label class="small"><input type="checkbox" bind:checked={splitInbox} /> Split the inbox into Gmail's tabs: Primary, Social, Promotions, Updates and Forums</label>
             <p class="small">For an account that sorts its mail into them in Gmail.</p>
+          </div>
+          <div class="settings-account">
+            <h2 class="meta">Calendar</h2>
+            <label class="small"
+              >A second time zone beside the hours:
+              <select bind:value={secondZone}>
+                <option value="">None</option>
+                {#each ZONES as z (z)}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
+              </select></label
+            >
           </div>
           <div class="settings-account">
             <h2 class="meta">Google client</h2>

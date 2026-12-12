@@ -309,6 +309,17 @@ export function PreviewAttachment(name: string, threadID: string, messageID: str
 }
 
 /**
+ * ProposeTime proposes a new time for an event the account was invited to, to its organiser,
+ * by email: Google's API has no call for it. The email says the time in words, in zone, with
+ * the user's note, and brings an iCalendar COUNTER for the organiser's calendar program to
+ * offer them. It goes from the address the account was invited at, if the account sends as
+ * it, and nothing about the event changes until the organiser changes it.
+ */
+export function ProposeTime(name: string, calendarID: string, eventID: string, start: string, end: string, zone: string, note: string): $CancellablePromise<void> {
+    return $Call.ByID(3710786238, name, calendarID, eventID, start, end, zone, note);
+}
+
+/**
  * QuickAdd makes an event in a calendar from a line of plain language, as Google reads it
  * ("Lunch with Sam on Friday at 1pm"), and keeps it, as CreateEvent does a new one.
  */

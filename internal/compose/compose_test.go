@@ -285,3 +285,45 @@ func TestRichTextGoesWithItsTwin(t *testing.T) {
 		t.Errorf("with a file: %q", got)
 	}
 }
+
+// A message with a calendar file sends it beside its text, as calendar programs do, with its
+// method in its type.
+func TestACalendarFileBesideTheText(t *testing.T) {
+	ics := "BEGIN:VCALENDAR\r\nMETHOD:COUNTER\r\nBEGIN:VEVENT\r\nUID:x\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+	d := Draft{
+		From: store.Address{Email: "user@example.com"}, To: []store.Address{{Email: "sam@example.org"}},
+		Subject: "New time", Text: "How about 2?", Calendar: ics,
+	}
+	raw, err := Write(d, time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := netmail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	media, params, _ := mime.ParseMediaType(m.Header.Get("Content-Type"))
+	if media != "multipart/alternative" {
+		t.Fatalf("sent as %s", media)
+	}
+	r := multipart.NewReader(m.Body, params["boundary"])
+	var kinds []string
+	var calendar string
+	for {
+		p, err := r.NextPart()
+		if err != nil {
+			break
+		}
+		kinds = append(kinds, p.Header.Get("Content-Type"))
+		if strings.HasPrefix(p.Header.Get("Content-Type"), "text/calendar") {
+			body, _ := io.ReadAll(quotedprintable.NewReader(p))
+			calendar = string(body)
+		}
+	}
+	if len(kinds) != 2 || kinds[0] != "text/plain; charset=utf-8" || kinds[1] != "text/calendar; charset=utf-8; method=COUNTER" {
+		t.Errorf("parts %q", kinds)
+	}
+	if calendar != ics {
+		t.Errorf("calendar %q", calendar)
+	}
+}

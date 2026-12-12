@@ -3,6 +3,7 @@
   import type { Event } from '../../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
   import { reason } from './accounts'
+  import { dateText, localTime, span } from './calendar'
 
   let {
     event,
@@ -24,6 +25,46 @@
     // so for an invitation to the whole series.
     everyFirst?: boolean
   } = $props()
+
+  // A new time proposed to the organiser of an invitation, by email, as Google's API has no
+  // call for it; the event stays as it is until they change it. It starts from the time now.
+  let proposing = $state(false)
+  let proposeDay = $state('')
+  let proposeFrom = $state('')
+  let proposeTo = $state('')
+  let proposeNote = $state('')
+  let proposed = $state('')
+  let sending = $state(false)
+  const clock = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  function startProposing() {
+    const { start, end } = span(event)
+    proposeDay = dateText(start)
+    proposeFrom = event.allDay ? '09:00' : clock(start)
+    proposeTo = event.allDay ? '10:00' : clock(end)
+    proposeNote = ''
+    proposed = ''
+    proposing = true
+  }
+  async function propose(e: SubmitEvent) {
+    e.preventDefault()
+    failed = ''
+    const start = localTime(proposeDay, proposeFrom)
+    const end = localTime(proposeDay, proposeTo)
+    if (!start || !end || new Date(end) <= new Date(start)) {
+      failed = 'Give a day, and a time that ends after it starts.'
+      return
+    }
+    sending = true
+    try {
+      await Accounts.ProposeTime(account, event.calendarId, event.id, start, end, Intl.DateTimeFormat().resolvedOptions().timeZone, proposeNote)
+      proposing = false
+      proposed = `Proposed to ${event.organiser.name || event.organiser.email}. The event stays as it is until they change it.`
+    } catch (error) {
+      failed = `Couldn't propose it: ${reason(error)}`
+    } finally {
+      sending = false
+    }
+  }
 
   // Saved as an iCalendar file, for another calendar to add, where the user chooses.
   let saved = $state('')
@@ -138,6 +179,24 @@
       <label><input type="radio" name="scope-{event.calendarId}-{event.id}" checked={every} onchange={() => (every = true)} /> Every time</label>
     </div>
   {/if}
+  {#if event.organiser.email && !event.allDay}
+    {#if proposing}
+      <form class="propose" aria-label="Propose a new time" onsubmit={propose}>
+        <label>Day <input type="date" required bind:value={proposeDay} /></label>
+        <label>From <input type="time" required bind:value={proposeFrom} /></label>
+        <label>To <input type="time" required bind:value={proposeTo} /></label>
+        <label class="wide">Note <input bind:value={proposeNote} placeholder="Optional" /></label>
+        <p class="meta wide">Inkling emails {event.organiser.name || event.organiser.email} from your address, with the time for their calendar to offer them.</p>
+        <span class="wide">
+          <button class="quiet" disabled={sending}>{sending ? 'Sending…' : 'Send the proposal'}</button>
+          <button class="link" type="button" onclick={() => (proposing = false)}>Cancel</button>
+        </span>
+      </form>
+    {:else}
+      <p class="propose-link"><button class="link" onclick={startProposing}>Propose a new time</button></p>
+    {/if}
+    {#if proposed}<p class="meta propose-link" role="status">{proposed}</p>{/if}
+  {/if}
 {/if}
 <dl>
   {#if event.kind}
@@ -200,6 +259,20 @@
     margin: 0 0 4px 14px;
     font-size: 12px;
     color: var(--ink-mute);
+  }
+  .propose {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 6px 10px;
+    margin: 6px 0 6px 14px;
+    font-size: 13px;
+  }
+  .propose .wide {
+    grid-column: 1 / -1;
+  }
+  .propose-link {
+    margin: 2px 0 4px 14px;
+    font-size: 13px;
   }
   .going [aria-pressed='true'] {
     background: var(--paper-deep);

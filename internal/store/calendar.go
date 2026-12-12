@@ -80,29 +80,11 @@ func (s *Store) CalendarsBetween(ctx context.Context, from, to time.Time, loc *t
 	k.From, k.To = time.Unix(fromS, 0), time.Unix(toS, 0)
 	k.Read, _ = time.Parse(time.RFC3339Nano, read)
 
-	rows, err := s.db.QueryContext(ctx, `SELECT data FROM calendars ORDER BY place`)
-	if err != nil {
-		return Calendars{}, false, err
-	}
-	order := map[string]int{}
-	for rows.Next() {
-		var data string
-		var c calendar.Calendar
-		if err = rows.Scan(&data); err == nil {
-			err = json.Unmarshal([]byte(data), &c)
-		}
-		if err != nil {
-			_ = rows.Close()
-			return Calendars{}, false, err
-		}
-		order[c.ID] = len(k.Calendars)
-		k.Calendars = append(k.Calendars, c)
-	}
-	if err = rows.Close(); err != nil {
+	if k.Calendars, err = s.KeptCalendars(ctx); err != nil {
 		return Calendars{}, false, err
 	}
 
-	rows, err = s.db.QueryContext(ctx, `SELECT data FROM events WHERE starts < ? AND ends > ? ORDER BY starts`,
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM events WHERE starts < ? AND ends > ? ORDER BY starts`,
 		to.Add(slack).Unix(), from.Add(-slack).Unix())
 	if err != nil {
 		return Calendars{}, false, err
@@ -189,4 +171,41 @@ func (s *Store) SetResponse(ctx context.Context, calendarID, id, response string
 		}
 		return nil
 	})
+}
+
+// PutEvent keeps one event, as Google gave it, in a kept calendar. In a calendar that isn't
+// kept it is passed over.
+func (s *Store) PutEvent(ctx context.Context, e calendar.Event) error {
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	start, end := calendar.Span(e, time.UTC)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO events (calendar, id, starts, ends, data)
+		SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM calendars WHERE id = ?)
+		ON CONFLICT (calendar, id) DO UPDATE SET starts = excluded.starts, ends = excluded.ends, data = excluded.data`,
+		e.CalendarID, e.ID, start.Unix(), end.Unix(), string(data), e.CalendarID)
+	return err
+}
+
+// KeptCalendars lists the account's calendars as kept, the main one first.
+func (s *Store) KeptCalendars(ctx context.Context) ([]calendar.Calendar, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT data FROM calendars ORDER BY place`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var cals []calendar.Calendar
+	for rows.Next() {
+		var data string
+		var c calendar.Calendar
+		if err = rows.Scan(&data); err == nil {
+			err = json.Unmarshal([]byte(data), &c)
+		}
+		if err != nil {
+			return nil, err
+		}
+		cals = append(cals, c)
+	}
+	return cals, rows.Err()
 }

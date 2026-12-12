@@ -153,3 +153,31 @@ export function place<T extends Timed>(day: Date, events: T[]): Placed<T>[] {
   close()
   return placed
 }
+
+const two = (n: number) => String(n).padStart(2, '0')
+
+/** dateText writes d's day here, as 2006-01-02. */
+export function dateText(d: Date): string {
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
+/** localTime writes a day and a time of it, here, as RFC 3339 with this place's offset then:
+ * what Google is given for an event's start or end. null when either can't be read. */
+export function localTime(day: string, time: string): string | null {
+  const [y, m, d] = day.split('-').map(Number)
+  const [h, min] = time.split(':').map(Number)
+  if ([y, m, d, h, min].some((n) => !Number.isInteger(n))) return null
+  const at = new Date(y, m - 1, d, h, min)
+  if (at.getDate() !== d || at.getHours() !== h) return null // no such day, or a time the clocks skip
+  const off = -at.getTimezoneOffset()
+  const sign = off < 0 ? '-' : '+'
+  return `${dateText(at)}T${two(h)}:${two(min)}:00${sign}${two(Math.floor(Math.abs(off) / 60))}:${two(Math.abs(off) % 60)}`
+}
+
+/** addresses reads the addresses typed into a field, however they are separated. */
+export function addresses(text: string): string[] {
+  return text
+    .split(/[\s,;]+/)
+    .map((a) => a.trim())
+    .filter((a) => a !== '')
+}

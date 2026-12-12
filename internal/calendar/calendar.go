@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -379,4 +380,83 @@ func (p *Provider) Respond(ctx context.Context, calendarID, eventID, response st
 	e.Attendees[me]["responseStatus"] = response
 	var answered event
 	return p.send(ctx, http.MethodPatch, path+"?sendUpdates=all", map[string]any{"attendees": e.Attendees}, &answered)
+}
+
+// Draft is an event to make.
+type Draft struct {
+	Summary  string   `json:"summary"`
+	Location string   `json:"location"`
+	Notes    string   `json:"notes"`
+	AllDay   bool     `json:"allDay"`
+	Start    string   `json:"start"`    // an RFC 3339 time, or for an event of whole days a date (2006-01-02)
+	End      string   `json:"end"`      // likewise; for whole days, the day after the last
+	TimeZone string   `json:"timeZone"` // whose clock it goes by, by its name in the time zone database
+	Guests   []string `json:"guests"`   // whom to invite, by address
+	Meeting  bool     `json:"meeting"`  // whether Google makes it a video call
+}
+
+// Check says what is wrong with n, if anything.
+func (n Draft) Check() error {
+	if n.AllDay {
+		s, err1 := time.Parse(time.DateOnly, n.Start)
+		e, err2 := time.Parse(time.DateOnly, n.End)
+		if err1 != nil || err2 != nil || !e.After(s) {
+			return errors.New("an event of whole days needs a first day, and a day after its last")
+		}
+	} else {
+		s, err1 := time.Parse(time.RFC3339, n.Start)
+		e, err2 := time.Parse(time.RFC3339, n.End)
+		if err1 != nil || err2 != nil || e.Before(s) {
+			return errors.New("an event needs a start, and an end no earlier")
+		}
+		if _, err := time.LoadLocation(n.TimeZone); n.TimeZone == "" || err != nil {
+			return fmt.Errorf("no such time zone: %q", n.TimeZone)
+		}
+	}
+	for _, g := range n.Guests {
+		if !strings.Contains(g, "@") || strings.ContainsAny(g, " \t\r\n,;<>") {
+			return fmt.Errorf("not an address to invite: %q", g)
+		}
+	}
+	return nil
+}
+
+// Create makes an event in a calendar. Google invites the guests. A video call it is asked for
+// is made with the event, though Google may still be making it when it answers.
+func (p *Provider) Create(ctx context.Context, calendarID string, n Draft) (Event, error) {
+	if err := n.Check(); err != nil {
+		return Event{}, err
+	}
+	body := map[string]any{"summary": n.Summary}
+	if n.Location != "" {
+		body["location"] = n.Location
+	}
+	if n.Notes != "" {
+		body["description"] = n.Notes
+	}
+	if n.AllDay {
+		body["start"], body["end"] = map[string]any{"date": n.Start}, map[string]any{"date": n.End}
+	} else {
+		body["start"] = map[string]any{"dateTime": n.Start, "timeZone": n.TimeZone}
+		body["end"] = map[string]any{"dateTime": n.End, "timeZone": n.TimeZone}
+	}
+	if len(n.Guests) > 0 {
+		var guests []map[string]any
+		for _, g := range n.Guests {
+			guests = append(guests, map[string]any{"email": g})
+		}
+		body["attendees"] = guests
+	}
+	q := url.Values{"sendUpdates": {"all"}}
+	if n.Meeting {
+		q.Set("conferenceDataVersion", "1")
+		body["conferenceData"] = map[string]any{"createRequest": map[string]any{
+			"requestId": rand.Text(), "conferenceSolutionKey": map[string]any{"type": "hangoutsMeet"},
+		}}
+	}
+	var made event
+	if err := p.send(ctx, http.MethodPost, "/calendars/"+url.PathEscape(calendarID)+"/events?"+q.Encode(), body, &made); err != nil {
+		return Event{}, err
+	}
+	return made.read(calendarID), nil
 }

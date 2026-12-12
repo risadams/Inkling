@@ -35,10 +35,11 @@ type Calendar struct {
 
 	mu       sync.Mutex
 	requests []string
-	refuse   []int            // the statuses to answer the next requests with
-	unshown  map[string]bool  // calendars the user doesn't show, by ID
-	answers  map[string]given // what the account answered invitations, by the event's ID: one time, or a whole series
-	given    int              // answers given so far
+	refuse   []int                          // the statuses to answer the next requests with
+	unshown  map[string]bool                // calendars the user doesn't show, by ID
+	answers  map[string]given               // what the account answered invitations, by the event's ID: one time, or a whole series
+	made     map[string][]accounttest.Event // events made through the API, by calendar
+	given    int                            // answers given so far
 }
 
 // New serves account's calendars.
@@ -104,8 +105,15 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 			return c.patch(id, event, req), nil
 		}
 	}
+	if req.Method == http.MethodPost && len(parts) == 3 && parts[0] == "calendars" && parts[2] == "events" {
+		id, err := url.PathUnescape(parts[1])
+		if err != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad calendar ID"), nil
+		}
+		return c.create(id, req), nil
+	}
 	if req.Method != http.MethodGet {
-		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading, and answering invitations, are served"), nil
+		return problem(http.StatusMethodNotAllowed, "notAllowed", "only reading, making events and answering invitations are served"), nil
 	}
 	switch {
 	case len(parts) == 3 && parts[0] == "users" && parts[1] == "me" && parts[2] == "calendarList":
@@ -176,7 +184,7 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 		return problem(http.StatusInternalServerError, "backendError", "no such time zone: "+cal.TimeZone)
 	}
 	var all []instance
-	for _, e := range cal.Events {
+	for _, e := range c.eventsOf(cal) {
 		if e.Status == "cancelled" {
 			continue
 		}
@@ -345,7 +353,7 @@ func (c *Calendar) find(calendarID, id string) (instance, bool) {
 	if err != nil {
 		return instance{}, false
 	}
-	for _, e := range cal.Events {
+	for _, e := range c.eventsOf(cal) {
 		if e.Status == "cancelled" || !strings.HasPrefix(id, e.ID) {
 			continue
 		}
@@ -435,4 +443,89 @@ func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Respons
 	c.answers[id] = given{answer, c.given}
 	c.mu.Unlock()
 	return c.event(calendarID, id)
+}
+
+// eventsOf is a calendar's events: the account's, then those made through the API.
+func (c *Calendar) eventsOf(cal accounttest.Calendar) []accounttest.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append(slices.Clone(cal.Events), c.made[cal.ID]...)
+}
+
+// Made lists the events made through the API in a calendar, in the order they were made.
+func (c *Calendar) Made(calendarID string) []accounttest.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.made[calendarID])
+}
+
+// create makes an event, as Google does: in a calendar the account may write to, with the
+// account its organiser, and among its guests when there are others.
+func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
+	if i < 0 {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	cal := c.account.Calendars[i]
+	if cal.Access != "owner" && cal.Access != "writer" {
+		return problem(http.StatusForbidden, "requiredAccessLevel", "You need to have writer access to this calendar.")
+	}
+	var body struct {
+		Summary     string `json:"summary"`
+		Location    string `json:"location"`
+		Description string `json:"description"`
+		Start, End  struct {
+			Date     string `json:"date"`
+			DateTime string `json:"dateTime"`
+			TimeZone string `json:"timeZone"`
+		}
+		Attendees []struct {
+			Email string `json:"email"`
+		} `json:"attendees"`
+		ConferenceData *struct {
+			CreateRequest struct {
+				RequestID string `json:"requestId"`
+			} `json:"createRequest"`
+		} `json:"conferenceData"`
+	}
+	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
+		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
+	}
+	self := accounttest.Address{Email: c.account.Email}
+	e := accounttest.Event{Summary: body.Summary, Location: body.Location, Description: body.Description, Status: "confirmed", Organiser: self}
+	var err1, err2 error
+	if body.Start.Date != "" {
+		e.AllDay = true
+		e.Start, err1 = time.Parse(time.DateOnly, body.Start.Date)
+		e.End, err2 = time.Parse(time.DateOnly, body.End.Date)
+	} else {
+		if _, err := time.LoadLocation(body.Start.TimeZone); body.Start.TimeZone == "" || err != nil {
+			return problem(http.StatusBadRequest, "timeRangeEmpty", "a time zone is needed")
+		}
+		e.Start, err1 = time.Parse(time.RFC3339, body.Start.DateTime)
+		e.End, err2 = time.Parse(time.RFC3339, body.End.DateTime)
+	}
+	if err1 != nil || err2 != nil || e.End.Before(e.Start) || e.AllDay && !e.End.After(e.Start) {
+		return problem(http.StatusBadRequest, "timeRangeEmpty", "The specified time range is empty.")
+	}
+	if len(body.Attendees) > 0 {
+		e.Attendees = []accounttest.Attendee{{Address: self, Response: "accepted"}}
+		for _, a := range body.Attendees {
+			e.Attendees = append(e.Attendees, accounttest.Attendee{Address: accounttest.Address{Email: a.Email}, Response: "needsAction"})
+		}
+	}
+	c.mu.Lock()
+	if c.made == nil {
+		c.made = map[string][]accounttest.Event{}
+	}
+	n := len(c.made[calendarID]) + 1
+	e.ID = fmt.Sprintf("made%d", n)
+	// Google makes a call only when the request says it knows of them (conferenceDataVersion).
+	if body.ConferenceData != nil && body.ConferenceData.CreateRequest.RequestID != "" && req.URL.Query().Get("conferenceDataVersion") == "1" {
+		e.Meeting = fmt.Sprintf("https://meet.example/made-%d", n)
+	}
+	c.made[calendarID] = append(c.made[calendarID], e)
+	c.mu.Unlock()
+	loc, _ := time.LoadLocation(cal.TimeZone)
+	return answer(c.instance(e, e.Start, loc).json)
 }

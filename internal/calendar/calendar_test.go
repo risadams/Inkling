@@ -299,3 +299,75 @@ func TestOnlyTheAccountsAnswerChanges(t *testing.T) {
 		t.Errorf("sent %q,\nwant %q", s.bodies, want)
 	}
 }
+
+func TestMakingAnEvent(t *testing.T) {
+	a := accounttest.New(1, accounttest.Small)
+	google := calendartest.New(a)
+	p := New(google)
+	ctx := context.Background()
+	main := a.Calendars[0].ID
+	var readOnly string
+	for _, c := range a.Calendars {
+		if c.Access == "reader" {
+			readOnly = c.ID
+		}
+	}
+
+	e, err := p.Create(ctx, main, Draft{
+		Summary: "Planning", Location: "Room 1", Notes: "Bring the figures",
+		Start: "2027-03-01T10:00:00+01:00", End: "2027-03-01T11:30:00+01:00", TimeZone: "Europe/Paris",
+		Guests: []string{"sam@example.com"}, Meeting: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, f := Span(e, time.UTC)
+	if e.Summary != "Planning" || e.Location != "Room 1" || e.Notes != "Bring the figures" || !s.Equal(time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)) || f.Sub(s) != 90*time.Minute {
+		t.Errorf("made %+v", e)
+	}
+	if !e.Organiser.Self || e.Response != "accepted" || len(e.Guests) != 2 || e.Guests[1].Email != "sam@example.com" || e.Guests[1].Response != "needsAction" {
+		t.Errorf("guests %+v, organiser %+v", e.Guests, e.Organiser)
+	}
+	if !strings.HasPrefix(e.Meeting, "https://") {
+		t.Errorf("no call made: %q", e.Meeting)
+	}
+	reqs := google.Requests()
+	if last := reqs[len(reqs)-1]; !strings.Contains(last, "sendUpdates=all") {
+		t.Errorf("the guests aren't told: %s", last)
+	}
+
+	// Whole days, nobody invited, no call.
+	day, err := p.Create(ctx, main, Draft{Summary: "Away", AllDay: true, Start: "2027-03-02", End: "2027-03-04"})
+	if err != nil || !day.AllDay || day.Start != "2027-03-02" || day.End != "2027-03-04" || len(day.Guests) != 0 || day.Meeting != "" {
+		t.Errorf("made %+v (%v)", day, err)
+	}
+	if made := google.Made(main); len(made) != 2 {
+		t.Errorf("Google holds %d made, want 2", len(made))
+	}
+
+	// What isn't sent: drafts that can't be events, and calendars the account can only read.
+	n := len(google.Requests())
+	for _, bad := range []Draft{
+		{Summary: "x", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T09:00:00Z", TimeZone: "UTC"},
+		{Summary: "x", Start: "tomorrow", End: "2027-03-01T09:00:00Z", TimeZone: "UTC"},
+		{Summary: "x", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z", TimeZone: "Nowhere/Else"},
+		{Summary: "x", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z"},
+		{Summary: "x", AllDay: true, Start: "2027-03-02", End: "2027-03-02"},
+		{Summary: "x", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z", TimeZone: "UTC", Guests: []string{"sam"}},
+		{Summary: "x", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z", TimeZone: "UTC", Guests: []string{"a@example.com, b@example.com"}},
+	} {
+		if _, err := p.Create(ctx, main, bad); err == nil {
+			t.Errorf("made %+v", bad)
+		}
+	}
+	if len(google.Requests()) != n {
+		t.Errorf("%d requests for drafts that can't be events", len(google.Requests())-n)
+	}
+	if readOnly == "" {
+		t.Fatal("no calendar the account can only read")
+	}
+	var refused *Error
+	if _, err := p.Create(ctx, readOnly, Draft{Summary: "x", AllDay: true, Start: "2027-03-02", End: "2027-03-03"}); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Errorf("a calendar it can only read: %v", err)
+	}
+}

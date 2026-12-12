@@ -39,6 +39,41 @@ export interface Calendar {
 }
 
 /**
+ * Draft is an event to make.
+ */
+export interface Draft {
+    "summary": string;
+    "location": string;
+    "notes": string;
+    "allDay": boolean;
+
+    /**
+     * an RFC 3339 time, or for an event of whole days a date (2006-01-02)
+     */
+    "start": string;
+
+    /**
+     * likewise; for whole days, the day after the last
+     */
+    "end": string;
+
+    /**
+     * whose clock it goes by, by its name in the time zone database
+     */
+    "timeZone": string;
+
+    /**
+     * whom to invite, by address
+     */
+    "guests": string[] | null;
+
+    /**
+     * whether Google makes it a video call
+     */
+    "meeting": boolean;
+}
+
+/**
  * Event is one time something happens in a calendar.
  */
 export interface Event {

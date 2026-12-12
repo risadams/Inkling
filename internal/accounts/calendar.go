@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"sync"
 	"time"
 
@@ -226,4 +227,49 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 	default:
 	}
 	return nil
+}
+
+// CreateEvent makes an event in one of the account's calendars, one the user may write to.
+// Google invites the guests; the event is kept at once, and the calendars read again.
+func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d calendar.Draft) (calendar.Event, error) {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return calendar.Event{}, fmt.Errorf("there is no account %q", name)
+	}
+	y.mu.Lock()
+	p := y.calendar
+	y.mu.Unlock()
+	db := y.database()
+	if p == nil || db == nil {
+		return calendar.Event{}, errors.New("the account isn't connected yet")
+	}
+	if err := d.Check(); err != nil {
+		return calendar.Event{}, err
+	}
+	// Only a calendar kept here, and one the user may write to.
+	cals, err := db.KeptCalendars(ctx)
+	if err != nil {
+		return calendar.Event{}, err
+	}
+	i := slices.IndexFunc(cals, func(c calendar.Calendar) bool { return c.ID == calendarID })
+	if i < 0 {
+		return calendar.Event{}, errors.New("that calendar isn't one of the account's, as kept here")
+	}
+	if a := cals[i].Access; a != "owner" && a != "writer" {
+		return calendar.Event{}, fmt.Errorf("%s can only be read, not written to", cals[i].Name)
+	}
+	e, err := p.Create(ctx, calendarID, d)
+	if err != nil {
+		return calendar.Event{}, err
+	}
+	if err := db.PutEvent(ctx, e); err != nil {
+		return e, err
+	}
+	select {
+	case y.calendarKick <- struct{}{}:
+	default:
+	}
+	return e, nil
 }

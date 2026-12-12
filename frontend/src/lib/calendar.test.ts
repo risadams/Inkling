@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, answer, daysOf, hours, on, place, span, weekOf } from './calendar'
+import { addDays, addresses, answer, dateText, daysOf, hours, localTime, on, place, span, weekOf } from './calendar'
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d: Date) => d.toISOString()
@@ -94,5 +94,25 @@ describe('placing a day', () => {
     const got = place(day, [ev('a', 9, 0, 12, 0), ev('b', 9, 0, 10, 0), ev('c', 9, 0, 10, 0), ev('e', 11, 0, 11, 30)])
     expect(got.map((p) => p.lanes)).toEqual([3, 3, 3, 3])
     expect(got.find((p) => p.event.id === 'e')!.lane).toBe(1)
+  })
+})
+
+describe('writing times for Google', () => {
+  it('writes a time here with its offset, the same moment', () => {
+    const t = localTime('2026-12-11', '09:30')!
+    expect(t).toMatch(/^2026-12-11T09:30:00[+-]\d\d:\d\d$/)
+    expect(new Date(t).getTime()).toBe(local(2026, 12, 11, 9, 30).getTime())
+    const summer = localTime('2027-07-01', '18:05')!
+    expect(new Date(summer).getTime()).toBe(local(2027, 7, 1, 18, 5).getTime())
+  })
+  it("won't write what can't be", () => {
+    expect(localTime('2026-02-30', '09:00')).toBeNull()
+    expect(localTime('', '09:00')).toBeNull()
+    expect(localTime('2026-12-11', '')).toBeNull()
+  })
+  it('writes days, and reads addresses however they are separated', () => {
+    expect(dateText(local(2027, 1, 4, 23))).toBe('2027-01-04')
+    expect(addresses(' a@example.com, b@example.com;c@example.com\nd@example.com ')).toEqual(['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'])
+    expect(addresses(' ')).toEqual([])
   })
 })

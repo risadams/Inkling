@@ -75,3 +75,18 @@ export interface Person {
     "name": string;
     "email": string;
 }
+
+/**
+ * Scheduled is a message to send later, waiting as a Gmail draft.
+ */
+export interface Scheduled {
+    "draftId": string;
+    "at": string;
+    "subject": string;
+
+    /**
+     * Missed says its time went by unsent, as when Inkling was closed: it waits for the
+     * user to say whether it still goes.
+     */
+    "missed": boolean;
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"time"
 
@@ -158,9 +157,8 @@ func (s *Service) wake(ctx context.Context, db *store.Store, p *gmail.Provider) 
 			_ = db.Unsnooze(ctx, thread)
 			continue
 		}
-		var gone *gmail.Error
 		err = p.ModifyThread(ctx, thread, []string{"INBOX"}, []string{label})
-		if errors.As(err, &gone) && gone.Status == http.StatusNotFound {
+		if gone(err) {
 			_ = db.Unsnooze(ctx, thread)
 			continue
 		}

@@ -68,13 +68,13 @@ test('writes in its own window, holds the message with Undo, sends it and closes
   await message.click()
   await page.keyboard.type('See you at noon')
 
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sending in' })).toBeVisible()
   await page.getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByRole('textbox', { name: 'Message' })).toContainText('See you at noon')
   expect(backend.calls.filter(([m]) => m === 'accounts.Send')).toEqual([])
 
-  await page.getByRole('article', { name: 'Draft' }).getByRole('button', { name: 'Send' }).click()
+  await page.getByRole('article', { name: 'Draft' }).getByRole('button', { name: 'Send', exact: true }).click()
   await page.getByRole('button', { name: 'Send now' }).click()
   await expect.poll(() => backend.calls.filter(([m]) => m === 'windows.Done')).toEqual([['windows.Done', 'TOKEN1']])
   const sent = backend.calls.filter(([m]) => m === 'accounts.Send')

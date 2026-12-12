@@ -186,6 +186,17 @@ CREATE TABLE IF NOT EXISTS snoozed (
 	until_s INTEGER NOT NULL
 ) STRICT;
 `,
+	// 12: messages to send later, each waiting as a Gmail draft, by the draft's ID: when it
+	// goes, in Unix seconds, its subject to show, and whether its time went by unsent, as
+	// when Inkling was closed, which asks before it goes.
+	`
+CREATE TABLE IF NOT EXISTS scheduled (
+	draft   TEXT PRIMARY KEY,
+	at_s    INTEGER NOT NULL,
+	subject TEXT NOT NULL,
+	missed  INTEGER NOT NULL DEFAULT 0
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

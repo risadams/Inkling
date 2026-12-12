@@ -15,6 +15,7 @@
   import { resigned, signed } from './lib/signature'
   import RichEditor from './lib/RichEditor.svelte'
   import { htmlToText, resignedHTML, signedHTML, textToHTML } from './lib/rich'
+  import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
   import { loadTemplates, ownHTML, ownText, saveTemplates, startedHTML, startedText, withTemplate, type Template } from './lib/templates'
 
   // hold is how long the mailbox holds a message before it goes, in seconds: with any, Send
@@ -26,10 +27,21 @@
     draft,
     close,
     sent,
+    later = () => close(),
     hold = 0,
     problem = '',
     alone = false,
-  }: { account: string; draft: Draft; close: () => void; sent: (held?: Draft) => void; hold?: number; problem?: string; alone?: boolean } = $props()
+  }: {
+    account: string
+    draft: Draft
+    close: () => void
+    sent: (held?: Draft) => void
+    // later is told the time a message is to be sent at, once it waits in Drafts for it.
+    later?: (at: Date) => void
+    hold?: number
+    problem?: string
+    alone?: boolean
+  } = $props()
 
   const start = untrack(() => draft)
   let from = $state(start.from.email)
@@ -245,6 +257,47 @@
     close()
   }
 
+  // Sending later: the message waits in Drafts, and Inkling sends it at the time, while it
+  // runs (internal/accounts).
+  let choosingLater = $state(false)
+  let laterDay = $state('')
+  let laterTime = $state('08:00')
+  const laterChoices = $derived(choosingLater ? snoozeChoices(new Date()) : [])
+  async function sendLater(at: Date) {
+    if (wrong.length > 0 || nobody || sending) return
+    if (at.getTime() <= Date.now()) {
+      failed = 'Choose a time still to come.'
+      return
+    }
+    await saves
+    sending = true
+    failed = ''
+    try {
+      await Accounts.SendLater(account, current(), at.toISOString())
+      choosingLater = false
+      later(at)
+    } catch (error) {
+      failed = reason(error)
+    } finally {
+      sending = false
+    }
+  }
+  // Enter in the day or time schedules it: in the form, it would otherwise send it now.
+  function pickedKey(e: KeyboardEvent) {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    sendAtPicked()
+  }
+  function sendAtPicked() {
+    const [y, m, d] = laterDay.split('-').map(Number)
+    const [h, min] = laterTime.split(':').map(Number)
+    if ([y, m, d, h, min].some((n) => !Number.isInteger(n))) {
+      failed = 'Give a day and a time.'
+      return
+    }
+    void sendLater(new Date(y, m - 1, d, h, min))
+  }
+
   async function send() {
     if (wrong.length > 0 || nobody || sending) return
     await saves
@@ -364,9 +417,25 @@
         </div>
       </div>
     {/if}
+    {#if choosingLater}
+      <div class="later" role="group" aria-label="Send at">
+        {#each laterChoices as c (c.label)}
+          <button type="button" class="quiet" disabled={sending} onclick={() => void sendLater(c.at)}>{c.label} <span class="meta">{snoozeWhen(c.at)}</span></button>
+        {/each}
+        <span class="pick">
+          <input type="date" aria-label="Day to send" bind:value={laterDay} onkeydown={pickedKey} />
+          <input type="time" aria-label="Time to send" bind:value={laterTime} onkeydown={pickedKey} />
+          <button type="button" class="quiet" disabled={sending} onclick={sendAtPicked}>Send then</button>
+        </span>
+        <p class="meta">It waits in Drafts, and goes at that time while Inkling is open. If Inkling is closed then, it asks when it next opens.</p>
+      </div>
+    {/if}
     <div class="buttons">
       <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch}
         >{sending ? 'Sending…' : 'Send'}</button
+      >
+      <button type="button" class="quiet" aria-expanded={choosingLater} disabled={sending || nobody || wrong.length > 0 || !from || tooMuch} onclick={() => (choosingLater = !choosingLater)}
+        >Send later</button
       >
       <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
       <button type="button" class="plain" aria-expanded={templatesOpen} onclick={openTemplates}>Templates</button>
@@ -378,6 +447,24 @@
 </article>
 
 <style>
+  .later {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 16px 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+  }
+  .later .pick {
+    display: flex;
+    gap: 6px;
+  }
+  .later p {
+    flex-basis: 100%;
+    margin: 0;
+  }
   article {
     flex: 1 1 0;
     min-width: 0;

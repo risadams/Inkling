@@ -8,6 +8,7 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
 	"strings"
 	"sync/atomic"
 
@@ -17,9 +18,11 @@ import (
 	"github.com/risadams/inkling/internal/about"
 	"github.com/risadams/inkling/internal/accounts"
 	"github.com/risadams/inkling/internal/bridge"
+	"github.com/risadams/inkling/internal/defaultmail"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/frame"
 	"github.com/risadams/inkling/internal/links"
+	"github.com/risadams/inkling/internal/mailto"
 	"github.com/risadams/inkling/internal/shell"
 	"github.com/risadams/inkling/internal/windows"
 )
@@ -35,6 +38,9 @@ func main() {
 	// reach it through this. It is empty for the first moments of a launch, when there is no
 	// window yet to open or to keep from closing.
 	var started atomic.Pointer[shell.Shell]
+	// Writing to a mailto: address a second launch hands over, once there is a window to
+	// write in.
+	var writing atomic.Pointer[func(string)]
 
 	// Before the app is made: a second launch exits from inside application.New.
 	letRunningCopyComeForward()
@@ -117,6 +123,7 @@ func main() {
 			application.NewService(accountService),
 			application.NewService(clicked),
 			application.NewService(composeWindows),
+			application.NewService(defaultmail.New()),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
@@ -126,7 +133,13 @@ func main() {
 		// brings its window back: that is what starting Inkling means while it sits in the tray.
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: about.Identifier,
-			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
+			OnSecondInstanceLaunch: func(second application.SecondInstanceData) {
+				if address, ok := mailto.Find(second.Args); ok {
+					if write := writing.Load(); write != nil {
+						(*write)(address)
+						return
+					}
+				}
 				if inkling := started.Load(); inkling != nil {
 					inkling.Open()
 				}
@@ -177,6 +190,19 @@ func main() {
 	})
 	addNotifications(app, inkling, notices, accountService)
 	showUnread, showComing := addTray(app, inkling)
+
+	// A mailto: link Inkling was started for, as the default mail app: by its arguments on
+	// Windows and Linux, and by Apple's event on a Mac, once the app runs.
+	write := func(address string) { writeTo(address, accountService, composeWindows, inkling) }
+	writing.Store(&write)
+	if address, ok := mailto.Find(os.Args[1:]); ok {
+		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { write(address) })
+	}
+	app.Event.OnApplicationEvent(events.Common.ApplicationLaunchedWithUrl, func(e *application.ApplicationEvent) {
+		if address, ok := mailto.Find([]string{e.Context().URL()}); ok {
+			write(address)
+		}
+	})
 
 	startAccounts(accountService)
 	go followUnread(accountService, showUnread)

@@ -115,5 +115,11 @@ Section "uninstall"
     !insertmacro wails.unassociateFiles
     !insertmacro wails.unassociateCustomProtocols
 
+    # What Inkling wrote, for the user alone, when asked to be the default mail app
+    # (internal/defaultmail).
+    DeleteRegValue HKCU "Software\RegisteredApplications" "Inkling"
+    DeleteRegKey HKCU "Software\Clients\Mail\Inkling"
+    DeleteRegKey HKCU "Software\Classes\Inkling.mailto"
+
     !insertmacro wails.deleteUninstaller
 SectionEnd

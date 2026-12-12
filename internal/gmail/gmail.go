@@ -131,6 +131,27 @@ func (p *Provider) List(ctx context.Context, q mail.Query, page string) ([]mail.
 	return refs, answer.NextPageToken, nil
 }
 
+// Find lists the messages Gmail's own search picks for what was typed, in Gmail's syntax
+// (from:, has:attachment, before: and the rest), newest first: at most most, up to 500. As in
+// Gmail, spam and the bin are left out unless the search asks for them.
+func (p *Provider) Find(ctx context.Context, typed string, most int) ([]mail.Ref, error) {
+	v := url.Values{"q": {typed}, "maxResults": {strconv.Itoa(min(max(most, 1), 500))}}
+	var answer struct {
+		Messages []struct {
+			ID       string `json:"id"`
+			ThreadID string `json:"threadId"`
+		} `json:"messages"`
+	}
+	if err := p.get(ctx, costList, "/gmail/v1/users/me/messages?"+v.Encode(), &answer); err != nil {
+		return nil, err
+	}
+	refs := make([]mail.Ref, 0, len(answer.Messages))
+	for _, m := range answer.Messages {
+		refs = append(refs, mail.Ref{ID: m.ID, ThreadID: m.ThreadID})
+	}
+	return refs, nil
+}
+
 // Headers fetches messages without their bodies.
 func (p *Provider) Headers(ctx context.Context, ids []string) ([]store.Header, error) {
 	v := url.Values{"format": {"metadata"}, "metadataHeaders": metadataHeaders}

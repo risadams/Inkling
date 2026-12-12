@@ -538,3 +538,30 @@ func TestMissingNamesWhatIsntKept(t *testing.T) {
 		t.Errorf("nothing asked: %v %v", got, err)
 	}
 }
+
+func TestThreadsAreListedInTheOrderAsked(t *testing.T) {
+	ctx := context.Background()
+	account := accounttest.New(3, accounttest.Small)
+	s := loaded(t, account)
+	list, _, err := s.Conversations(ctx, "INBOX", Page{}, 3)
+	if err != nil || len(list) < 3 {
+		t.Fatalf("%d conversations: %v", len(list), err)
+	}
+	asked := []string{list[2].ThreadID, "no-such-thread", list[0].ThreadID, list[2].ThreadID, list[1].ThreadID}
+	got, err := s.Threads(ctx, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Conversation{list[2], list[0], list[1]}
+	if len(got) != len(want) {
+		t.Fatalf("%d conversations, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i].ThreadID != want[i].ThreadID || !got[i].Newest.Equal(want[i].Newest) || got[i].Subject != want[i].Subject || got[i].Unread != want[i].Unread {
+			t.Errorf("%d: %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	if none, err := s.Threads(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("none asked: %v, %v", none, err)
+	}
+}

@@ -329,3 +329,78 @@ func TestUnreadCountsEveryInbox(t *testing.T) {
 		}
 	})
 }
+
+func TestGmailsSearchFindsWhatTheStoreDoesnt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		var m accounttest.Message
+		for n := 0; ; n++ {
+			if m = account.Message(n); !m.Has("SPAM") && !m.Has("TRASH") && len(strings.Fields(m.Subject)) >= 2 {
+				break
+			}
+		}
+		word := ""
+		for _, w := range strings.Fields(m.Subject) {
+			if w = strings.ToLower(strings.Trim(w, ".,:;!?()[]\"'")); len(w) > len(word) {
+				word = w
+			}
+		}
+		// The store has lost it, as it would a message older than the sync keeps.
+		db, err := s.storeOf(a.Name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.DeleteMessages(t.Context(), []string{m.ID}); err != nil {
+			t.Fatal(err)
+		}
+		typed := "from:" + strings.ToLower(m.From.Email) + " subject:" + word
+		if missing, _ := db.Missing(t.Context(), []string{m.ID}, false); len(missing) != 1 {
+			t.Fatal("the store still has the message")
+		}
+
+		before := r.google.gmail.Units()
+		found, err := s.SearchGmail(t.Context(), a.Name, typed, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.ContainsFunc(found, func(c store.Conversation) bool { return c.ThreadID == m.ThreadID }) {
+			t.Fatalf("Gmail's search for %q doesn't find %q", typed, m.Subject)
+		}
+		for i := 1; i < len(found); i++ {
+			if found[i].Newest.After(found[i-1].Newest) {
+				t.Errorf("not newest first: %v before %v", found[i-1].Newest, found[i].Newest)
+			}
+		}
+		if spent := r.google.gmail.Units() - before; spent != gmailtest.CostList+gmailtest.CostMetadata {
+			t.Errorf("%d units: a list and one message's headers cost %d", spent, gmailtest.CostList+gmailtest.CostMetadata)
+		}
+		// It is kept now: the store's own search finds it, and asking Gmail again fetches nothing.
+		if missing, _ := db.Missing(t.Context(), []string{m.ID}, false); len(missing) != 0 {
+			t.Error("the message wasn't kept")
+		}
+		before = r.google.gmail.Units()
+		if _, err := s.SearchGmail(t.Context(), a.Name, typed, 50); err != nil {
+			t.Fatal(err)
+		}
+		if spent := r.google.gmail.Units() - before; spent != gmailtest.CostList {
+			t.Errorf("asked again, %d units, not a list's %d", spent, gmailtest.CostList)
+		}
+
+		// Nothing typed asks nothing.
+		before = r.google.gmail.Units()
+		if found, err := s.SearchGmail(t.Context(), a.Name, "   ", 50); err != nil || len(found) != 0 || r.google.gmail.Units() != before {
+			t.Errorf("nothing typed: %v, %v", found, err)
+		}
+	})
+}

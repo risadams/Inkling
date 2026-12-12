@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { busy, count, fileSize, initial, looksLikeClientID, merged, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
+import { busy, count, fileSize, initial, looksLikeClientID, merged, union, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
 
 const status = (over: Partial<Status>): Status => ({
   name: 'a1',
@@ -129,5 +129,22 @@ describe('initial', () => {
     expect(initial('you@example.org')).toBe('Y')
     expect(initial('  ada@example.com')).toBe('A')
     expect(initial('')).toBe('?')
+  })
+})
+
+describe('union', () => {
+  const c = (id: string, newest: string, subject = id) => ({ ThreadID: id, Newest: newest, Subject: subject, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false })
+
+  it("adds what Gmail found to the store's, each once, newest first", () => {
+    const here = [c('a', '2026-12-10T10:00:00Z', 'kept'), c('b', '2026-12-01T10:00:00Z')]
+    const gmail = [c('c', '2026-12-11T10:00:00Z'), c('a', '2026-12-10T10:00:00Z', 'from Gmail'), c('d', '2025-01-01T10:00:00Z'), c('c', '2026-12-11T10:00:00Z')]
+    const all = union(here, gmail)
+    expect(all.map((x) => x.ThreadID)).toEqual(['c', 'a', 'b', 'd'])
+    expect(all[1].Subject).toBe('kept')
+  })
+
+  it('is either list when the other is empty', () => {
+    expect(union([], [c('x', '2026-12-11T10:00:00Z')]).map((x) => x.ThreadID)).toEqual(['x'])
+    expect(union([c('y', '2026-12-11T10:00:00Z')], []).map((x) => x.ThreadID)).toEqual(['y'])
   })
 })

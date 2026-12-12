@@ -299,13 +299,17 @@ func (g *Gmail) list(q url.Values) (int, http.Header, []byte) {
 		size = n
 	}
 	var after time.Time
+	var finds func(accounttest.Message) bool
 	if search := q.Get("q"); search != "" {
-		seconds, ok := strings.CutPrefix(search, "after:")
-		s, err := strconv.ParseInt(seconds, 10, 64)
-		if !ok || err != nil {
-			return failure(http.StatusBadRequest, "invalidArgument", "gmailtest knows only after:<seconds>")
+		if seconds, ok := strings.CutPrefix(search, "after:"); ok {
+			s, err := strconv.ParseInt(seconds, 10, 64)
+			if err != nil {
+				return failure(http.StatusBadRequest, "invalidArgument", "after:<seconds>")
+			}
+			after = time.Unix(s, 0)
+		} else if finds = searching(search); finds == nil {
+			return failure(http.StatusBadRequest, "invalidArgument", "gmailtest knows from:, subject:, has:attachment and words, not "+search)
 		}
-		after = time.Unix(s, 0)
 	}
 	wanted := q["labelIds"]
 	from := 0
@@ -325,6 +329,9 @@ func (g *Gmail) list(q url.Values) (int, http.Header, []byte) {
 		}
 		if g.isGone(m.ID) || !picks(g.labelsOf(m), wanted) {
 			continue
+		}
+		if finds != nil && (!finds(m) || m.Has("SPAM") || m.Has("TRASH")) {
+			continue // as in Gmail, a search leaves out spam and the bin
 		}
 		if seen >= from {
 			if len(page) == size {
@@ -823,4 +830,41 @@ func FileOf(m accounttest.Message, n int) []byte {
 	a := m.Attachments[n]
 	seed := []byte(m.ID + "/" + a.Name + "\n")
 	return bytes.Repeat(seed, a.Size/len(seed)+1)[:a.Size]
+}
+
+// searching is as much of Gmail's search as the tests need: every term must be found, case
+// aside, in the subject or the sender; from: and subject: narrow a term to one of them, and
+// has:attachment asks for a file. Any other operator gives nil: the stand-in doesn't know it.
+func searching(search string) func(accounttest.Message) bool {
+	terms := strings.Fields(strings.ToLower(search))
+	for _, t := range terms {
+		if op, _, ok := strings.Cut(t, ":"); ok && op != "from" && op != "subject" && t != "has:attachment" {
+			return nil
+		}
+	}
+	return func(m accounttest.Message) bool {
+		from := strings.ToLower(m.From.Name + " " + m.From.Email)
+		subject := strings.ToLower(m.Subject)
+		for _, t := range terms {
+			switch {
+			case t == "has:attachment":
+				if len(m.Attachments) == 0 {
+					return false
+				}
+			case strings.HasPrefix(t, "from:"):
+				if !strings.Contains(from, strings.TrimPrefix(t, "from:")) {
+					return false
+				}
+			case strings.HasPrefix(t, "subject:"):
+				if !strings.Contains(subject, strings.TrimPrefix(t, "subject:")) {
+					return false
+				}
+			default:
+				if !strings.Contains(from, t) && !strings.Contains(subject, t) {
+					return false
+				}
+			}
+		}
+		return true
+	}
 }

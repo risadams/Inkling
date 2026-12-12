@@ -143,6 +143,25 @@ export function EditDraft(name: string, threadID: string, messageID: string): $C
 }
 
 /**
+ * ExportConversation saves every message of a conversation, whole as it came, as .eml files
+ * in a folder the user chooses, which they are asked first: numbered in the order they came,
+ * and named for their subject. A file already there is kept, and the new one named beside
+ * it. It gives the folder, or "" when the user decided not to.
+ */
+export function ExportConversation(name: string, threadID: string): $CancellablePromise<string> {
+    return $Call.ByID(1758143522, name, threadID);
+}
+
+/**
+ * ExportMessage saves one message of a conversation, whole as it came, as an .eml file where
+ * the user chooses, which they are asked first. It gives where it was saved, or "" when the
+ * user decided not to. The message is fetched from Gmail as it is.
+ */
+export function ExportMessage(name: string, threadID: string, messageID: string): $CancellablePromise<string> {
+    return $Call.ByID(1520236544, name, threadID, messageID);
+}
+
+/**
  * Folders lists an account's folders: Gmail's own first, then the user's labels by name,
  * each with what the store keeps of it.
  */

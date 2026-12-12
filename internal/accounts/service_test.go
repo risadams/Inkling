@@ -158,6 +158,7 @@ type rig struct {
 	keys     *keychain.Memory
 	frames   Framer
 	saveAs   func(string) (string, error)
+	pickDir  func() (string, error)
 	pick     func() ([]string, error)
 	pickICS  func() (string, error)
 	oneClick func(ctx context.Context, address string) error
@@ -194,6 +195,7 @@ func (r *rig) service(t *testing.T) *Service {
 		Now:              func() time.Time { return accounttest.Now },
 		Frames:           r.frames,
 		SaveAs:           r.saveAs,
+		PickFolder:       r.pickDir,
 		OpenFile:         r.openFile,
 		PickFiles:        r.pick,
 		PickCalendarFile: r.pickICS,

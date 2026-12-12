@@ -53,6 +53,9 @@ type Options struct {
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)
+	// PickFolder asks the user for a folder to save files in: the app's folder dialog. It
+	// gives "" when the user decided not to.
+	PickFolder func() (string, error)
 	// OpenFile opens a file in the app the system gives its kind. Required for
 	// OpenAttachment.
 	OpenFile func(path string) error

@@ -228,6 +228,31 @@
     }
   }
 
+  // An event typed as a line of plain language, which Google reads for when and what, into the
+  // shown account's main calendar; once made, it is shown, to be put right if Google read it
+  // otherwise.
+  let quick = $state('')
+  let quickAdding = $state(false)
+  let quickFailed = $state('')
+  async function quickAdd(e: SubmitEvent) {
+    e.preventDefault()
+    const target = targets.find((t) => t.account === account && t.calendar.primary) ?? targets.find((t) => t.account === account) ?? targets[0]
+    if (!quick.trim() || !target) return
+    quickFailed = ''
+    quickAdding = true
+    try {
+      const made = await Accounts.QuickAdd(target.account, target.calendar.id, quick.trim())
+      quick = ''
+      shownDay = midnight(span(made).start)
+      reread++
+      queueMicrotask(() => (opened = keyOf({ ...made, account: target.account })))
+    } catch (error) {
+      quickFailed = `Couldn't add it: ${reason(error)}`
+    } finally {
+      quickAdding = false
+    }
+  }
+
   const targets = $derived(names.flatMap((n) => writableIn(n).map((c) => ({ account: n, calendar: c }))))
   let into = $state('')
   let adding = $state(false)
@@ -390,6 +415,9 @@
 <nav class="side" aria-label="Calendar accounts">
   <div class="side-action">
     <button class="ink" disabled={writable.length === 0} aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}><Icon name="plus" size={18} />New event</button>
+    <form class="quick" onsubmit={quickAdd}>
+      <input aria-label="Add an event in words" placeholder="Lunch with Sam Friday 1pm" disabled={!loaded || targets.length === 0 || quickAdding} bind:value={quick} />
+    </form>
     <button class="link from-file" disabled={!loaded || targets.length === 0} onclick={() => void readFile()}>Add events from a file</button>
   </div>
   <div class="month" role="group" aria-label="Month">
@@ -449,6 +477,7 @@
     </span>
   </header>
   {#if dragFailed}<p class="problem note" role="alert">{dragFailed}</p>{/if}
+  {#if quickFailed}<p class="problem note" role="alert">{quickFailed}</p>{/if}
   {#if printFailed}<p class="problem note" role="alert">{printFailed}</p>{/if}
   {#if fileFailed}<p class="problem note" role="alert">Couldn't read the file: {fileFailed}</p>{/if}
   {#if exportFailed}<p class="problem note" role="alert">{exportFailed}</p>{/if}
@@ -876,6 +905,13 @@
   }
   .tentative .what {
     font-style: italic;
+  }
+  .quick {
+    margin-top: 10px;
+  }
+  .quick input {
+    width: 100%;
+    font-size: 13px;
   }
   .from-file {
     margin-top: 8px;

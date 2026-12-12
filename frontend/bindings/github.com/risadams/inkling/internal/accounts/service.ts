@@ -309,6 +309,14 @@ export function PreviewAttachment(name: string, threadID: string, messageID: str
 }
 
 /**
+ * QuickAdd makes an event in a calendar from a line of plain language, as Google reads it
+ * ("Lunch with Sam on Friday at 1pm"), and keeps it, as CreateEvent does a new one.
+ */
+export function QuickAdd(name: string, calendarID: string, text: string): $CancellablePromise<calendar$0.Event> {
+    return $Call.ByID(3750285477, name, calendarID, text);
+}
+
+/**
  * ReadEvents asks the user for an iCalendar file and reads its events, to be added to a
  * calendar (CreateEvent) once the user has seen them. Nothing is added here.
  */

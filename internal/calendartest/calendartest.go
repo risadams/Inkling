@@ -128,6 +128,13 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 		}
 		return c.instances(id, event, q), nil
 	}
+	if req.Method == http.MethodPost && len(parts) == 4 && parts[0] == "calendars" && parts[2] == "events" && parts[3] == "quickAdd" {
+		id, err := url.PathUnescape(parts[1])
+		if err != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad calendar ID"), nil
+		}
+		return c.quickAdd(id, q), nil
+	}
 	if len(parts) == 4 && parts[0] == "calendars" && parts[2] == "events" {
 		id, err1 := url.PathUnescape(parts[1])
 		event, err2 := url.PathUnescape(parts[3])
@@ -942,6 +949,33 @@ func (c *Calendar) Made(calendarID string) []accounttest.Event {
 type declining struct {
 	AutoDeclineMode string `json:"autoDeclineMode"`
 	DeclineMessage  string `json:"declineMessage"`
+}
+
+// quickAdd makes an event from a line of text, as Google's quickAdd does. Google reads the
+// line for a time and a place; this calls the event by the whole line, and puts it at 9 the
+// next morning, for an hour, in the calendar's time zone, as the day after Now.
+func (c *Calendar) quickAdd(calendarID string, q url.Values) *http.Response {
+	text := strings.TrimSpace(q.Get("text"))
+	if text == "" {
+		return problem(http.StatusBadRequest, "required", "Missing text.")
+	}
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
+	if i < 0 {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	loc, err := time.LoadLocation(c.account.Calendars[i].TimeZone)
+	if err != nil {
+		loc = time.UTC
+	}
+	day := accounttest.Now.In(loc).AddDate(0, 0, 1)
+	start := time.Date(day.Year(), day.Month(), day.Day(), 9, 0, 0, 0, loc)
+	body, _ := json.Marshal(map[string]any{
+		"summary": text,
+		"start":   map[string]any{"dateTime": start.Format(time.RFC3339), "timeZone": loc.String()},
+		"end":     map[string]any{"dateTime": start.Add(time.Hour).Format(time.RFC3339), "timeZone": loc.String()},
+	})
+	req, _ := http.NewRequest(http.MethodPost, "https://"+Host+base+"/calendars/"+url.PathEscape(calendarID)+"/events", bytes.NewReader(body))
+	return c.create(calendarID, req)
 }
 
 func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {

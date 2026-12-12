@@ -759,3 +759,22 @@ func (p *Provider) Delete(ctx context.Context, calendarID, eventID string) error
 	}
 	return err
 }
+
+// QuickAdd makes an event from a line of plain language, as Google reads it: "Lunch with Sam
+// on Friday at 1pm" is an event called "Lunch with Sam", on Friday from 1. Google invites
+// nobody it names and tells nobody.
+func (p *Provider) QuickAdd(ctx context.Context, calendarID, text string) (Event, error) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return Event{}, errors.New("say what the event is, and when")
+	}
+	if len(text) > 1000 {
+		return Event{}, errors.New("that is longer than one event's line")
+	}
+	q := url.Values{"text": {text}, "sendUpdates": {"none"}}
+	var made event
+	if err := p.send(ctx, http.MethodPost, "/calendars/"+url.PathEscape(calendarID)+"/events/quickAdd?"+q.Encode(), nil, &made); err != nil {
+		return Event{}, err
+	}
+	return made.read(calendarID), nil
+}

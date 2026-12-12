@@ -49,6 +49,9 @@ type Message struct {
 	// Warnings say why its sender may not be who they seem (internal/senders), in words for
 	// the user. A message the user sent has none.
 	Warnings []string `json:"warnings"`
+	// Unsubscribe is how its sender can be asked to stop their mail, or nil when they give no
+	// way to, or the user sent it.
+	Unsubscribe *Unsubscribing `json:"unsubscribe"`
 }
 
 // Invitation is an event a message invites the account to, so that it may be answered where
@@ -127,6 +130,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 				}
 			}
 			m.Warnings = senders.Check(h.From, h.Auth, writesTo)
+			m.Unsubscribe = unsubscribing(h.Unsubscribe)
 		}
 		if b := bodies[i]; b != nil {
 			b, images := s.inlineImages(ctx, y, db, b)

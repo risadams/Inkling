@@ -43,7 +43,7 @@ func TestADatabaseFromVersionOneTakesOnTheSyncPosition(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Undo steps 4, 3 and 2.
-	if _, err := s.DB().Exec(`ALTER TABLE messages DROP COLUMN auth; ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; ALTER TABLE messages DROP COLUMN reply_to; DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; DROP TABLE synced; PRAGMA user_version = 1`); err != nil {
+	if _, err := s.DB().Exec(`ALTER TABLE messages DROP COLUMN unsubscribe; ALTER TABLE messages DROP COLUMN auth; ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; ALTER TABLE messages DROP COLUMN reply_to; DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; DROP TABLE synced; PRAGMA user_version = 1`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

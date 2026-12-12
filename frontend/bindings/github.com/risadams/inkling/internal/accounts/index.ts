@@ -15,5 +15,6 @@ export type {
     Message,
     Quota,
     State,
-    Status
+    Status,
+    Unsubscribing
 } from "./models.js";

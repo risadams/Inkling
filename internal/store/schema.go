@@ -168,6 +168,11 @@ UPDATE bodies SET parts_known = 0;
 	`
 ALTER TABLE messages ADD COLUMN auth TEXT NOT NULL DEFAULT '';
 `,
+	// 9: how a message's sender says to stop their mail (List-Unsubscribe), as JSON. Messages
+	// kept before this step don't say, and offer no way to.
+	`
+ALTER TABLE messages ADD COLUMN unsubscribe TEXT NOT NULL DEFAULT '{}';
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

@@ -75,20 +75,21 @@ var addresses = &netmail.AddressParser{WordDecoder: words}
 
 func (m *message) header() store.Header {
 	h := store.Header{
-		ID:         m.ID,
-		ThreadID:   m.ThreadID,
-		Labels:     m.LabelIDs,
-		Snippet:    html.UnescapeString(m.Snippet), // Gmail writes it for HTML: &#39; for '
-		Size:       m.SizeEstimate,
-		Subject:    decode(m.Payload.header("Subject")),
-		MessageID:  strings.TrimSpace(m.Payload.header("Message-ID")),
-		InReplyTo:  strings.TrimSpace(m.Payload.header("In-Reply-To")),
-		References: strings.Fields(m.Payload.header("References")),
-		ListID:     strings.TrimSpace(m.Payload.header("List-Id")),
-		To:         addressList(m.Payload.header("To")),
-		Cc:         addressList(m.Payload.header("Cc")),
-		ReplyTo:    addressList(m.Payload.header("Reply-To")),
-		Auth:       authOf(m.Payload.header("Authentication-Results")),
+		ID:          m.ID,
+		ThreadID:    m.ThreadID,
+		Labels:      m.LabelIDs,
+		Snippet:     html.UnescapeString(m.Snippet), // Gmail writes it for HTML: &#39; for '
+		Size:        m.SizeEstimate,
+		Subject:     decode(m.Payload.header("Subject")),
+		MessageID:   strings.TrimSpace(m.Payload.header("Message-ID")),
+		InReplyTo:   strings.TrimSpace(m.Payload.header("In-Reply-To")),
+		References:  strings.Fields(m.Payload.header("References")),
+		ListID:      strings.TrimSpace(m.Payload.header("List-Id")),
+		To:          addressList(m.Payload.header("To")),
+		Cc:          addressList(m.Payload.header("Cc")),
+		ReplyTo:     addressList(m.Payload.header("Reply-To")),
+		Auth:        authOf(m.Payload.header("Authentication-Results")),
+		Unsubscribe: unsubscribeOf(m.Payload.header("List-Unsubscribe"), m.Payload.header("List-Unsubscribe-Post")),
 	}
 	if from := addressList(m.Payload.header("From")); len(from) > 0 {
 		h.From = from[0]

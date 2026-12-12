@@ -134,6 +134,9 @@ func main() {
 				func(ctx context.Context, account, threadID, messageID string) (string, error) {
 					return accounts.Printable(ctx, accountService, account, threadID, messageID)
 				},
+				func(ctx context.Context, title, from, to, zone string, shown []accounts.Shown) (string, error) {
+					return accounts.PrintableCalendar(ctx, accountService, title, from, to, zone, shown)
+				},
 				openPrint(func() *application.App { return app }, accountService))),
 		},
 		Assets: application.AssetOptions{

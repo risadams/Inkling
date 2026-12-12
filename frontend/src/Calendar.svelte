@@ -13,6 +13,7 @@
   import { INKS, reason, when } from './lib/accounts'
   import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import Icon from './lib/Icon.svelte'
+  import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
 
   let { account, accounts = [] }: { account: string; accounts?: Status[] } = $props()
 
@@ -212,6 +213,21 @@
   // never in them: adding them would invite people.
   let fromFile = $state<EventsRead | null>(null)
   let fileFailed = $state('')
+  // The days shown printed from a window of their own, as a list of each day's events from the
+  // calendars shown here; a month is its own days, without those of the months beside it.
+  let printFailed = $state('')
+  async function printDays() {
+    printFailed = ''
+    const printed = view === 'month' ? days.filter((d) => d.getMonth() === shownDay.getMonth()) : days
+    const [from, to] = readRange(printed)
+    const shown = names.flatMap((n) => shownIn(n).filter((c) => !hidden.includes(calendarKey(n, c.id))).map((c) => ({ account: n, calendar: c.id })))
+    try {
+      await Printing.PrintCalendar(viewTitle(view, shownDay), from, to, Intl.DateTimeFormat().resolvedOptions().timeZone, shown)
+    } catch (error) {
+      printFailed = `Couldn't print: ${reason(error)}`
+    }
+  }
+
   const targets = $derived(names.flatMap((n) => writableIn(n).map((c) => ({ account: n, calendar: c }))))
   let into = $state('')
   let adding = $state(false)
@@ -425,6 +441,7 @@
           if (e.key === 'Escape') words = ''
         }} />
     </div>
+    <button class="ib" title="Print" aria-label="Print" onclick={() => void printDays()}><Icon name="printer" /></button>
     <span class="views" role="group" aria-label="View">
       {#each VIEWS as v (v.view)}
         <button aria-pressed={view === v.view} onclick={() => (view = v.view)}>{v.name}</button>
@@ -432,6 +449,7 @@
     </span>
   </header>
   {#if dragFailed}<p class="problem note" role="alert">{dragFailed}</p>{/if}
+  {#if printFailed}<p class="problem note" role="alert">{printFailed}</p>{/if}
   {#if fileFailed}<p class="problem note" role="alert">Couldn't read the file: {fileFailed}</p>{/if}
   {#if exportFailed}<p class="problem note" role="alert">{exportFailed}</p>{/if}
   {#if exported}<p class="meta note" role="status">{exported}</p>{/if}

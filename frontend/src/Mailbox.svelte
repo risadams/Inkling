@@ -6,6 +6,8 @@
   // the bottom. The accounts' workings (sync figures, what Google allows, removing) are under
   // Accounts and settings.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import { Service as DefaultMail } from '../bindings/github.com/risadams/inkling/internal/defaultmail'
+  import type { State as DefaultMailState } from '../bindings/github.com/risadams/inkling/internal/defaultmail/models'
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { CancellablePromise } from '@wailsio/runtime'
@@ -314,6 +316,27 @@
   // conversation view on or off: a setting kept on this computer. Changed, the row open closes.
   let grouped = $state(localStorage.getItem('inkling.mail.conversations') !== 'off')
   $effect(() => localStorage.setItem('inkling.mail.conversations', grouped ? 'on' : 'off'))
+  // Whether Inkling is the system's default mail app, read as the settings open; and asking to
+  // be it, which on some systems opens their own settings for the user to choose.
+  let defaultMail = $state<DefaultMailState | null>(null)
+  let defaultMailNote = $state('')
+  $effect(() => {
+    if (!settingsOpen) return
+    defaultMailNote = ''
+    DefaultMail.State().then(
+      (st) => (defaultMail = st),
+      () => (defaultMail = null),
+    )
+  })
+  async function makeDefaultMail() {
+    try {
+      await DefaultMail.Make()
+      defaultMail = await DefaultMail.State()
+      defaultMailNote = defaultMail.is ? '' : (defaultMail.how || 'Asked. It may take a moment to show here.')
+    } catch (error) {
+      defaultMailNote = reason(error)
+    }
+  }
   function group(on: boolean) {
     grouped = on
     reading = ''
@@ -833,6 +856,21 @@
             >
             <p class="small">Off, each message is a row of its own, opened, marked and moved alone. A search still finds conversations.</p>
           </div>
+          {#if defaultMail}
+            <div class="settings-account">
+              <h2 class="meta">Default mail app</h2>
+              {#if defaultMail.is}
+                <p class="small">Inkling is the default mail app: an email link anywhere opens a new message here, from your first account.</p>
+              {:else}
+                <p class="small">Make Inkling the app an email link opens, anywhere on this computer: a new message here, from your first account.</p>
+                {#if defaultMail.can}
+                  <button class="quiet" onclick={makeDefaultMail}>Make Inkling the default mail app</button>
+                {/if}
+                {#if defaultMail.how && !defaultMail.can}<p class="small">{defaultMail.how}</p>{/if}
+              {/if}
+              {#if defaultMailNote}<p class="small" role="status">{defaultMailNote}</p>{/if}
+            </div>
+          {/if}
           <div class="settings-account">
             <h2 class="meta">Calendar</h2>
             <label class="small"

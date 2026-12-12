@@ -4,7 +4,7 @@
   // minutes; days further off are read from Google when shown. Each event keeps the account it
   // is in, which answers, changes and deletes it; a new event goes in the account chosen.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Agenda, EventsRead } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, answer, daysOf, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
@@ -207,6 +207,52 @@
     }
   })
   const foundDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+  // Events added from an iCalendar file: read by Go from a file the user chooses, shown here,
+  // and added to the calendar they choose only once they say so, one at a time. Guests are
+  // never in them: adding them would invite people.
+  let fromFile = $state<EventsRead | null>(null)
+  let fileFailed = $state('')
+  const targets = $derived(names.flatMap((n) => writableIn(n).map((c) => ({ account: n, calendar: c }))))
+  let into = $state('')
+  let adding = $state(false)
+  let added = $state(0)
+  let addFailures = $state<string[]>([])
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+  async function readFile() {
+    fileFailed = ''
+    try {
+      const read = await Accounts.ReadEvents()
+      if (!read.file) return
+      fromFile = read
+      added = 0
+      addFailures = []
+      const first = targets.find((t) => t.account === account && t.calendar.primary) ?? targets[0]
+      into = first ? calendarKey(first.account, first.calendar.id) : ''
+    } catch (error) {
+      fileFailed = reason(error)
+    }
+  }
+  async function addAll() {
+    const target = targets.find((t) => calendarKey(t.account, t.calendar.id) === into)
+    if (!fromFile || !target) return
+    adding = true
+    added = 0
+    addFailures = []
+    for (const d of (fromFile.events ?? [])) {
+      try {
+        await Accounts.CreateEvent(target.account, target.calendar.id, { ...d, timeZone: d.timeZone || here, guests: [] })
+        added++
+      } catch (error) {
+        addFailures.push(`${d.summary || '(No title)'}: ${reason(error)}`)
+      }
+    }
+    adding = false
+    reread++
+    const first = (fromFile.events ?? [])[0]
+    if (addFailures.length === 0) fromFile = null
+    if (first) shownDay = midnight(span(first).start)
+  }
+
   // An event found, shown on its day and opened.
   function goTo(e: Shown) {
     words = ''
@@ -218,6 +264,7 @@
 <nav class="side" aria-label="Calendar accounts">
   <div class="side-action">
     <button class="ink" disabled={writable.length === 0} aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}><Icon name="plus" size={18} />New event</button>
+    <button class="link from-file" disabled={!loaded || targets.length === 0} onclick={() => void readFile()}>Add events from a file</button>
   </div>
   <div class="month" role="group" aria-label="Month">
     <div class="month-head">
@@ -273,6 +320,7 @@
       {/each}
     </span>
   </header>
+  {#if fileFailed}<p class="problem note" role="alert">Couldn't read the file: {fileFailed}</p>{/if}
   {#each problems as problem (problem)}
     <p class="problem note" role="alert">{problem}</p>
   {/each}
@@ -286,6 +334,36 @@
           queueMicrotask(() => (opened = keyOf({ ...e, account: made })))
         }} />
     {/key}
+  {:else if fromFile}
+    {@const n = (fromFile.events ?? []).length}
+    <section class="from-file-panel" aria-label="Add events from a file">
+      <header>
+        <h3>{fromFile.file}</h3>
+        <button class="quiet" disabled={adding} onclick={() => (fromFile = null)}>Close</button>
+      </header>
+      <p class="meta">{n === 1 ? 'One event' : `${n} events`}{fromFile.skipped ? `; ${fromFile.skipped} couldn't be read` : ''}. Guests in the file aren't invited.</p>
+      {#if n > 0}
+        <ul class="file-events">
+          {#each (fromFile.events ?? []) as d, i (i)}
+            <li><span class="mono">{foundDay.format(span(d).start)}</span> {d.summary || '(No title)'}{#if d.repeat}<span class="place">&nbsp;· repeats</span>{/if}</li>
+          {/each}
+        </ul>
+        <div class="file-add">
+          <label>Add to
+            <select bind:value={into} disabled={adding}>
+              {#each targets as t (calendarKey(t.account, t.calendar.id))}
+                <option value={calendarKey(t.account, t.calendar.id)}>{t.calendar.name}{names.length > 1 ? ` (${emailOf(t.account)})` : ''}</option>
+              {/each}
+            </select>
+          </label>
+          <button class="quiet" disabled={adding || !into} onclick={() => void addAll()}>{n === 1 ? 'Add it' : `Add ${n} events`}</button>
+          {#if adding || added > 0}<span class="meta" role="status">Added {added} of {n}</span>{/if}
+        </div>
+      {/if}
+      {#if addFailures.length}
+        <ul class="problem" role="alert">{#each addFailures as f (f)}<li>Not added: {f}</li>{/each}</ul>
+      {/if}
+    </section>
   {:else if creating}
     <NewEvent {account} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} close={() => (creating = false)} made={(e) => {
         creating = false
@@ -622,6 +700,49 @@
   .tentative .what {
     font-style: italic;
   }
+  .from-file {
+    margin-top: 8px;
+    font-size: 13px;
+  }
+  .from-file-panel {
+    flex: none;
+    margin: 12px 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--paper-warm);
+  }
+  .from-file-panel header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .from-file-panel h3 {
+    margin: 0;
+    font-size: 15px;
+  }
+  .file-events {
+    max-height: 160px;
+    overflow: auto;
+    margin: 8px 0;
+    padding: 0;
+    list-style: none;
+    font-size: 14px;
+  }
+  .file-events .mono {
+    display: inline-block;
+    width: 130px;
+    font-size: 12px;
+    color: var(--ink-mute);
+  }
+  .file-add {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+  }
   .find {
     margin-left: auto;
     position: relative;
@@ -684,7 +805,8 @@
     flex: 1;
     min-width: 0;
   }
-  .found .place {
+  .found .place,
+  .file-events .place {
     color: var(--ink-mute);
   }
   .found .acct {

@@ -248,6 +248,14 @@ export function PreviewAttachment(name: string, threadID: string, messageID: str
 }
 
 /**
+ * ReadEvents asks the user for an iCalendar file and reads its events, to be added to a
+ * calendar (CreateEvent) once the user has seen them. Nothing is added here.
+ */
+export function ReadEvents(): $CancellablePromise<$models.EventsRead> {
+    return $Call.ByID(2608822050);
+}
+
+/**
  * Refresh asks for an account's changes at once, as the user's own work, instead of at the
  * next check. It doesn't wait for them.
  */
@@ -315,6 +323,15 @@ export function SaveClient(id: string, secret: string): $CancellablePromise<void
  */
 export function SaveDraft(name: string, d: compose$0.Draft): $CancellablePromise<string> {
     return $Call.ByID(1700239741, name, d);
+}
+
+/**
+ * SaveEvent saves an event as an iCalendar file, for another calendar to add, where the user
+ * chooses, which they are asked first. It gives where it was saved, or "" when the user
+ * decided not to.
+ */
+export function SaveEvent(e: calendar$0.Event): $CancellablePromise<string> {
+    return $Call.ByID(3452029018, e);
 }
 
 /**

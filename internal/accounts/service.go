@@ -59,6 +59,9 @@ type Options struct {
 	// PickFiles asks the user for files to attach: the app's open dialog. It gives none when
 	// the user decides not to. Required for PickFiles.
 	PickFiles func() ([]string, error)
+	// PickCalendarFile asks the user for an iCalendar file to add events from: "" when they
+	// chose none.
+	PickCalendarFile func() (string, error)
 	// Notify, when set, is told of mail that came into an account's inbox unread while
 	// Inkling followed it (not mail its first sync found), by the account's address.
 	Notify func(email string, arrived []store.Header)

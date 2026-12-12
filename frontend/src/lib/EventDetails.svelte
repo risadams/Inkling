@@ -25,6 +25,17 @@
     everyFirst?: boolean
   } = $props()
 
+  // Saved as an iCalendar file, for another calendar to add, where the user chooses.
+  let saved = $state('')
+  async function saveFile() {
+    failed = ''
+    try {
+      saved = await Accounts.SaveEvent(event)
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
+
   // Deleting asks first, here, and for a repeating event which times.
   let confirming = $state(false)
   let deleting = $state(false)
@@ -143,8 +154,20 @@
 </dl>
 {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
 {#if event.notes}<p class="notes">{notesText(event.notes)}</p>{/if}
+<p class="file">
+  <button class="link" onclick={() => void saveFile()}>Save as a calendar file</button>
+  {#if saved}<span class="meta" role="status">Saved to {saved}</span>{/if}
+</p>
 
 <style>
+  .file {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+    margin: 8px 0 0 14px;
+    font-size: 13px;
+  }
   .changes {
     display: flex;
     flex-wrap: wrap;

@@ -66,6 +66,26 @@ export interface Check {
 }
 
 /**
+ * EventsRead are the events of an iCalendar file the user chose, to add to a calendar.
+ */
+export interface EventsRead {
+    /**
+     * the file's name; "" when the user chose none
+     */
+    "file": string;
+
+    /**
+     * as drafts, without guests
+     */
+    "events": calendar$0.Draft[] | null;
+
+    /**
+     * events in it that couldn't be read
+     */
+    "skipped": number;
+}
+
+/**
  * Folder is one of an account's labels, as the page lists it.
  */
 export interface Folder {

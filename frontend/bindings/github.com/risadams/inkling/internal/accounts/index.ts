@@ -9,6 +9,7 @@ export {
 export type {
     Agenda,
     Check,
+    EventsRead,
     Folder,
     Invitation,
     Listing,

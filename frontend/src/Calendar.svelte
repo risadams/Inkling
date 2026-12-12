@@ -1,7 +1,8 @@
 <script lang="ts">
-  // The account's calendars, as a day or a week of hours, a month of days, or an agenda of the
-  // weeks ahead: as kept on this computer, which reads them from Google every ten minutes; days
-  // further off are read from Google when shown.
+  // Every account's calendars together, as a day or a week of hours, a month of days, or an
+  // agenda of the weeks ahead: as kept on this computer, which reads them from Google every ten
+  // minutes; days further off are read from Google when shown. Each event keeps the account it
+  // is in, which answers, changes and deletes it; a new event goes in the account chosen.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
@@ -13,55 +14,74 @@
   import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import Icon from './lib/Icon.svelte'
 
-  let {
-    account,
-    accounts = [],
-    pick = () => {},
-  }: { account: string; accounts?: Status[]; pick?: (name: string) => void } = $props()
+  let { account, accounts = [] }: { account: string; accounts?: Status[] } = $props()
+
+  // An event as shown: with the account it is in.
+  type Shown = Event & { account: string }
+  const calendarKey = (name: string, calendarId: string) => `${name}\n${calendarId}`
+  const keyOf = (e: Shown) => `${e.account}\n${e.calendarId}\n${e.id}`
+  // The accounts read: every one signed in, or the one chosen when none is listed.
+  const names = $derived.by(() => {
+    const signedIn = accounts.filter((a) => !a.needsSignIn).map((a) => a.name)
+    return signedIn.length > 0 ? signedIn : [account]
+  })
+  const emailOf = (name: string) => accounts.find((a) => a.name === name)?.email ?? name
 
   // The day the view is on: the week, month or agenda shown is the one it falls in or starts.
   let shownDay = $state(midnight(new Date()))
   const monday = $derived(weekOf(shownDay))
-  let agenda = $state<Agenda | null>(null)
+  // Each account's calendars and events for the days shown, and why one couldn't be read.
+  let agendas = $state<Record<string, Agenda>>({})
+  let failures = $state<Record<string, string>>({})
   let loading = $state(false)
-  let failed = $state('')
-  // Calendars the user has hidden here, by ID.
-  let hidden = $state<string[]>([])
+  const loaded = $derived(names.some((n) => agendas[n]))
+  // Calendars the user has hidden here, by account and ID, kept on this computer.
+  let hidden = $state<string[]>(readHidden())
+  function readHidden(): string[] {
+    try {
+      const kept: unknown = JSON.parse(localStorage.getItem('inkling.calendar.hidden') ?? '[]')
+      return Array.isArray(kept) ? kept.filter((k): k is string => typeof k === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  $effect(() => localStorage.setItem('inkling.calendar.hidden', JSON.stringify(hidden)))
 
   // The week shown, read when it changes, and again every half a minute for what the
   // account has read since: from this computer, which costs nothing.
   // A new event being written, and the calendars it can go in.
   let creating = $state(false)
   // An event of the user's being changed.
-  let editing = $state<Event | null>(null)
-  const changeable = (e: Event) => e.organiser.self && writable.some((c) => c.id === e.calendarId)
-  const writable = $derived((agenda?.calendars ?? []).filter((c) => c.access === 'owner' || c.access === 'writer'))
+  let editing = $state<Shown | null>(null)
+  const writableIn = (name: string) => (agendas[name]?.calendars ?? []).filter((c) => c.access === 'owner' || c.access === 'writer')
+  const changeable = (e: Shown) => e.organiser.self && writableIn(e.account).some((c) => c.id === e.calendarId)
+  const writable = $derived(writableIn(account))
 
   // Bumped to read the week again at once, as after answering an invitation.
   let reread = $state(0)
   $effect(() => {
     void reread
     const [from, to] = readRange(days)
-    const name = account
+    const reading = names
     let current = true
     const read = (first: boolean) => {
-      if (first) {
-        loading = true
-        failed = ''
-      }
-      Accounts.Agenda(name, from, to).then(
-        (got) => {
-          if (!current) return
-          agenda = got
-          failed = ''
-          loading = false
-        },
-        (error: unknown) => {
-          if (!current) return
-          failed = reason(error)
-          loading = false
-        },
-      )
+      if (first) loading = true
+      void Promise.all(
+        reading.map((name) =>
+          Accounts.Agenda(name, from, to).then(
+            (got) => {
+              if (!current) return
+              agendas[name] = got
+              delete failures[name]
+            },
+            (error: unknown) => {
+              if (current) failures[name] = reason(error)
+            },
+          ),
+        ),
+      ).then(() => {
+        if (current) loading = false
+      })
     }
     read(true)
     const timer = setInterval(() => read(false), 30_000)
@@ -86,18 +106,32 @@
   const hourly = $derived(view === 'day' || view === 'week')
 
   const days = $derived(daysShown(view, shownDay))
-  const shown = $derived((agenda?.calendars ?? []).filter((c) => c.shown))
-  const colours = $derived(new Map(shown.map((c) => [c.id, c.colour])))
-  const events = $derived((agenda?.events ?? []).filter((e) => !hidden.includes(e.calendarId)))
+  // Each account's calendars that Google shows, and their colours.
+  const shownIn = (name: string) => (agendas[name]?.calendars ?? []).filter((c) => c.shown)
+  const colours = $derived(new Map(names.flatMap((n) => shownIn(n).map((c) => [calendarKey(n, c.id), c.colour] as const))))
+  const colourOf = (e: Shown) => colours.get(calendarKey(e.account, e.calendarId)) || 'var(--teal)'
+  const events = $derived(
+    names.flatMap((n) => (agendas[n]?.events ?? []).filter((e) => !hidden.includes(calendarKey(n, e.calendarId))).map((e): Shown => ({ ...e, account: n }))),
+  )
+  // Read from Google: as long ago as the account read longest ago.
+  const read = $derived(names.map((n) => agendas[n]?.read ?? '').filter(Boolean).sort()[0] ?? '')
+  const problems = $derived(
+    names.flatMap((n) => {
+      const who = names.length > 1 ? `${emailOf(n)}: ` : ''
+      if (failures[n]) return [`Couldn't read the calendar: ${who}${failures[n]}`]
+      const a = agendas[n]
+      return a?.problem ? [`Couldn't read the calendar again: ${who}${a.problem}. Shown as read ${when(a.read)}.`] : []
+    }),
+  )
   const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 
-  function toggle(id: string, show: boolean) {
-    hidden = show ? hidden.filter((h) => h !== id) : [...hidden, id]
+  function toggle(key: string, show: boolean) {
+    hidden = show ? hidden.filter((h) => h !== key) : [...hidden, key]
   }
 
   // The event opened in the week, by its calendar and ID.
   let opened = $state('')
-  const openedEvent = $derived(events.find((e) => e.calendarId + '\n' + e.id === opened))
+  const openedEvent = $derived(events.find((e) => keyOf(e) === opened))
   $effect(() => {
     void days
     opened = ''
@@ -157,23 +191,21 @@
       </div>
     {/each}
   </div>
-  {#each accounts as a, i (a.name)}
-    {#if a.name === account}
-      <div class="account-head"><span class="meta ellipsis acct" style:color={INKS[i % INKS.length]}>{a.email}</span></div>
-      {#if shown.length > 0}
-        <ul class="legend" aria-label="Calendars">
-          {#each shown as c (c.id)}
-            <li>
-              <label class="row">
-                <input type="checkbox" style:accent-color={c.colour || 'var(--teal)'} checked={!hidden.includes(c.id)} onchange={(e) => toggle(c.id, e.currentTarget.checked)} />
-                <span class="label">{c.name}</span>
-              </label>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    {:else}
-      <button class="account-head other-account" onclick={() => pick(a.name)}><span class="meta ellipsis acct" style:color={INKS[i % INKS.length]}>{a.email}</span></button>
+  {#each accounts.length > 0 ? accounts : [{ name: account, email: '' }] as a, i (a.name)}
+    {@const calendars = shownIn(a.name)}
+    {#if a.email}<div class="account-head"><span class="meta ellipsis acct" style:color={INKS[i % INKS.length]}>{a.email}</span></div>{/if}
+    {#if calendars.length > 0}
+      <ul class="legend" aria-label={accounts.length > 1 ? `Calendars of ${a.email}` : 'Calendars'}>
+        {#each calendars as c (c.id)}
+          {@const key = calendarKey(a.name, c.id)}
+          <li>
+            <label class="row">
+              <input type="checkbox" style:accent-color={c.colour || 'var(--teal)'} checked={!hidden.includes(key)} onchange={(e) => toggle(key, e.currentTarget.checked)} />
+              <span class="label">{c.name}</span>
+            </label>
+          </li>
+        {/each}
+      </ul>
     {/if}
   {/each}
 </nav>
@@ -192,18 +224,17 @@
       {/each}
     </span>
   </header>
-  {#if failed}
-    <p class="problem note" role="alert">Couldn't read the calendar: {failed}</p>
-  {:else if agenda?.problem}
-    <p class="problem note" role="alert">Couldn't read the calendar again: {agenda.problem}. Shown as read {when(agenda.read)}.</p>
-  {/if}
+  {#each problems as problem (problem)}
+    <p class="problem note" role="alert">{problem}</p>
+  {/each}
   {#if editing}
     {#key editing}
-      <NewEvent {account} calendars={writable} day={shownDay} event={editing} close={() => (editing = null)} made={(e) => {
+      <NewEvent account={editing.account} calendars={writableIn(editing.account)} day={shownDay} event={editing} close={() => (editing = null)} made={(e) => {
+          const made = editing?.account ?? account
           editing = null
           shownDay = midnight(span(e).start)
           reread++
-          queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
+          queueMicrotask(() => (opened = keyOf({ ...e, account: made })))
         }} />
     {/key}
   {:else if creating}
@@ -211,10 +242,10 @@
         creating = false
         shownDay = midnight(span(e).start)
         reread++
-        queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
+        queueMicrotask(() => (opened = keyOf({ ...e, account })))
       }} />
   {/if}
-  {#if loading && !agenda}
+  {#if loading && !loaded}
     <p class="meta" role="status">Reading the calendar…</p>
   {/if}
   {#if hourly}
@@ -229,9 +260,9 @@
         <span class="mono all-day">all day</span>
         {#each days as day (+day)}
           <ul aria-label="{dayName.format(day)}, all day">
-            {#each on(day, events).filter((e) => e.allDay) as e (e.calendarId + e.id)}
+            {#each on(day, events).filter((e) => e.allDay) as e (keyOf(e))}
               <li>
-                <button class="block" class:declined={e.response === 'declined'} aria-pressed={opened === e.calendarId + '\n' + e.id} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === e.calendarId + '\n' + e.id ? '' : e.calendarId + '\n' + e.id)}>{e.summary || '(No title)'}</button>
+                <button class="block" class:declined={e.response === 'declined'} aria-pressed={opened === keyOf(e)} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === keyOf(e) ? '' : keyOf(e))}>{e.summary || '(No title)'}</button>
               </li>
             {/each}
           </ul>
@@ -245,11 +276,11 @@
         </div>
         {#each days as day (+day)}
           <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)}>
-            {#each place(day, events) as p (p.event.calendarId + p.event.id)}
+            {#each place(day, events) as p (keyOf(p.event))}
               {@const e = p.event}
-              {@const key = e.calendarId + '\n' + e.id}
+              {@const key = keyOf(e)}
               <li style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
-                <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} aria-pressed={opened === key} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === key ? '' : key)}>
+                <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} aria-pressed={opened === key} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === key ? '' : key)}>
                   <span class="what">{e.summary || '(No title)'}</span>
                   <span class="time">{hours(e, day)}</span>
                 </button>
@@ -272,10 +303,10 @@
             <div class="cell" class:other={day.getMonth() !== shownDay.getMonth()} class:now={sameDay(day, now)} role="gridcell" aria-label={dayName.format(day)}>
               <button class="date" aria-label="Show {dayName.format(day)}" onclick={() => ((shownDay = day), (view = 'day'))}>{day.getDate()}</button>
               <ul>
-                {#each listed.slice(0, listed.length > 4 ? 3 : 4) as e (e.calendarId + e.id)}
-                  {@const key = e.calendarId + '\n' + e.id}
+                {#each listed.slice(0, listed.length > 4 ? 3 : 4) as e (keyOf(e))}
+                  {@const key = keyOf(e)}
                   <li>
-                    <button class="chip" class:all={e.allDay} class:declined={e.response === 'declined'} aria-pressed={opened === key} style:--ink-of={colours.get(e.calendarId) || 'var(--teal)'} onclick={() => (opened = opened === key ? '' : key)}>
+                    <button class="chip" class:all={e.allDay} class:declined={e.response === 'declined'} aria-pressed={opened === key} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === key ? '' : key)}>
                       {#if !e.allDay && +span(e).start >= +day}<span class="time mono">{startsAt.format(span(e).start)}</span>{/if}
                       <span class="what">{e.summary || '(No title)'}</span>
                     </button>
@@ -292,8 +323,8 @@
     </div>
   {:else}
   <!-- The agenda lists the days with something on, and today, which says when it has nothing. -->
-  {@const listedDays = agenda ? days.filter((d) => sameDay(d, now) || on(d, events).length > 0) : days}
-  {#if agenda && listedDays.length === 0}
+  {@const listedDays = loaded ? days.filter((d) => sameDay(d, now) || on(d, events).length > 0) : days}
+  {#if loaded && listedDays.length === 0}
     <p class="none meta agenda-none">Nothing in these four weeks.</p>
   {/if}
   <ol class="days" class:stale={loading} aria-label="Agenda">
@@ -301,21 +332,21 @@
       {@const listed = on(day, events)}
       <li class="day" class:now={sameDay(day, new Date())} aria-label={dayName.format(day)}>
         <h3>{dayName.format(day)}{#if sameDay(day, new Date())}<span class="visually-hidden">, today</span>{/if}</h3>
-        {#if agenda && listed.length === 0}
+        {#if loaded && listed.length === 0}
           <p class="none meta">Nothing</p>
         {:else}
           <ul class="events">
-            {#each listed as e (e.calendarId + e.id)}
+            {#each listed as e (keyOf(e))}
               {@const said = answer(e.response)}
               <li class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'}>
                 <details>
                   <summary>
-                    <span class="bar" style:background={colours.get(e.calendarId) || 'var(--teal)'}></span>
+                    <span class="bar" style:background={colourOf(e)}></span>
                     <span class="time mono">{hours(e, day)}</span>
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <EventDetails event={e} {account} answered={() => reread++} changeable={changeable(e)} edit={() => ((editing = e), (creating = false))} deleted={() => reread++} />
+                  <EventDetails event={e} account={e.account} answered={() => reread++} changeable={changeable(e)} edit={() => ((editing = e), (creating = false))} deleted={() => reread++} />
                 </details>
               </li>
             {/each}
@@ -333,11 +364,11 @@
         <button class="quiet" onclick={() => (opened = '')}>Close</button>
       </header>
       <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-      <EventDetails event={openedEvent} {account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
+      <EventDetails event={openedEvent} account={openedEvent.account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
     </aside>
   {/if}
-  {#if agenda?.read && !agenda.problem && !failed}
-    <p class="meta read">Read from Google: {when(agenda.read)}</p>
+  {#if read && problems.length === 0}
+    <p class="meta read">Read from Google: {when(read)}</p>
   {/if}
 </section>
 
@@ -440,15 +471,6 @@
     font-weight: 500;
     text-transform: none;
     letter-spacing: 0.02em;
-  }
-  .other-account {
-    width: 100%;
-    border: 0;
-    background: none;
-    text-align: left;
-  }
-  .other-account:hover .acct {
-    text-decoration: underline;
   }
   .legend {
     margin: 0;

@@ -622,7 +622,7 @@
 
   <div class="panes">
     {#if selected && calendarOpen}
-      {#key selected.name}<Calendar account={selected.name} {accounts} {pick} />{/key}
+      {#key selected.name}<Calendar account={selected.name} {accounts} />{/key}
     {:else}
       <nav class="sidebar" aria-label="Accounts">
         <div class="rail">

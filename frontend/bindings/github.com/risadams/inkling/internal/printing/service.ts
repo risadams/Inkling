@@ -10,10 +10,22 @@
 // @ts-ignore: Unused imports
 import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as accounts$0 from "../accounts/models.js";
+
 /**
  * Print prints a conversation, or the one message of it messageID names ("" for all): a
  * window shows it, and the system's print dialog opens over that.
  */
 export function Print(account: string, threadID: string, messageID: string, subject: string): $CancellablePromise<void> {
     return $Call.ByID(4016899731, account, threadID, messageID, subject);
+}
+
+/**
+ * PrintCalendar prints the days from from to to, RFC 3339 times, of the calendars shown, each
+ * event at its time in zone, under title: what the calendar shows, as a list of days.
+ */
+export function PrintCalendar(title: string, $from: string, to: string, zone: string, shown: accounts$0.Shown[] | null): $CancellablePromise<void> {
+    return $Call.ByID(651492657, title, $from, to, zone, shown);
 }

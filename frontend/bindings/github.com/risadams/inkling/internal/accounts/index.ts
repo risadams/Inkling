@@ -15,6 +15,7 @@ export type {
     Listing,
     Message,
     Quota,
+    Shown,
     State,
     Status,
     Unsubscribing

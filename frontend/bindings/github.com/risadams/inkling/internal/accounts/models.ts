@@ -222,6 +222,14 @@ export interface Quota {
 }
 
 /**
+ * Shown is one calendar shown in the calendar, of one account.
+ */
+export interface Shown {
+    "account": string;
+    "calendar": string;
+}
+
+/**
  * State is what the page shows about the accounts.
  */
 export interface State {

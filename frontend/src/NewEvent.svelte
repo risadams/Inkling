@@ -57,10 +57,14 @@
   const calendar = $derived(calendars.find((c) => c.id === calendarId))
   const choicesFor = (m: number) => (REMINDER_CHOICES.includes(m) ? REMINDER_CHOICES : [...REMINDER_CHOICES, m].sort((a, b) => a - b))
 
-  // How it repeats: offered for a new event, and for one that happens once; one time of a
-  // series changes alone.
-  const canRepeat = !old || (!old.series && !old.repeats)
-  let repeat = $state<Repeat>('none')
+  // One time of a repeating event changes alone, with those after it, or with every time.
+  type Scope = 'this' | 'following' | 'all'
+  let scope = $state<Scope>('this')
+  const inSeries = !!old?.series
+  // How it repeats: offered for a new event, for one that happens once, and for the times of
+  // a series changed together, which repeat as they do unless the user says.
+  const canRepeat = $derived(!old || (!old.series && !old.repeats) || (inSeries && scope !== 'this'))
+  let repeat = $state<Repeat | 'same'>(inSeries ? 'same' : 'none')
   let endsKind = $state<Ends['kind']>('never')
   let lastDay = $state('')
   let times = $state(10)
@@ -68,6 +72,7 @@
     const [y, m, d] = (date || dateText(day)).split('-').map(Number)
     return new Date(y, m - 1, d)
   })
+  const repeatChoices = $derived(inSeries ? [{ value: 'same' as const, label: 'As it repeats now' }, ...choices(startDay).filter((c) => c.value !== 'none')] : choices(startDay))
 
   $effect.pre(() => {
     if (!calendarId) calendarId = (calendars.find((c) => c.primary) ?? calendars[0])?.id ?? ''
@@ -98,7 +103,7 @@
       }
     }
     const ends: Ends = endsKind === 'until' ? { kind: 'until', date: lastDay } : endsKind === 'count' ? { kind: 'count', times } : { kind: 'never' }
-    if (repeat !== 'none' && endsKind === 'until' && (!lastDay || lastDay < date)) {
+    if (repeat !== 'none' && repeat !== 'same' && endsKind === 'until' && (!lastDay || lastDay < date)) {
       failed = 'Give the last day it repeats, no earlier than the first.'
       return
     }
@@ -106,11 +111,17 @@
       summary: summary.trim(), location: location.trim(), notes, allDay, start: start!, end: end!, timeZone: zone,
       guests: addresses(guests), meeting,
       ownReminders, reminders: ownReminders ? reminders : [],
-      repeat: canRepeat ? rule(repeat, startDay, ends, allDay) : '',
+      repeat: canRepeat && repeat !== 'same' ? rule(repeat, startDay, ends, allDay) : '',
     }
     saving = true
     try {
-      made(old ? await Accounts.UpdateEvent(account, old.calendarId, old.id, draft) : await Accounts.CreateEvent(account, calendarId, draft))
+      if (!old) made(await Accounts.CreateEvent(account, calendarId, draft))
+      else if (inSeries && scope !== 'this') {
+        const changed = await Accounts.UpdateEvents(account, old.calendarId, old.id, draft, scope === 'following')
+        // Every time changed gives the series, which starts at its first time: shown is the
+        // time the user changed.
+        made(scope === 'all' ? { ...changed, start: draft.start, end: draft.end, allDay } : changed)
+      } else made(await Accounts.UpdateEvent(account, old.calendarId, old.id, draft))
     } catch (error) {
       failed = reason(error)
     } finally {
@@ -121,7 +132,14 @@
 
 <form class="new" aria-label={old ? 'Change event' : 'New event'} onsubmit={save}>
   <h3>{old ? 'Change event' : 'New event'}</h3>
-  {#if old?.series}<p class="meta small wide">This changes this time only.</p>{/if}
+  {#if inSeries}
+    <div class="scope wide" role="radiogroup" aria-label="Change">
+      <span>Change</span>
+      <label class="check"><input type="radio" name="scope" value="this" bind:group={scope} /> This time</label>
+      <label class="check"><input type="radio" name="scope" value="following" bind:group={scope} /> This and following</label>
+      <label class="check"><input type="radio" name="scope" value="all" bind:group={scope} /> Every time</label>
+    </div>
+  {/if}
   <label class="wide">Title <input required bind:value={summary} /></label>
   <label>Calendar
     <select bind:value={calendarId} disabled={!!old}>
@@ -139,10 +157,10 @@
   {#if canRepeat}
     <label class="wide">Repeats
       <select bind:value={repeat}>
-        {#each choices(startDay) as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
+        {#each repeatChoices as c (c.value)}<option value={c.value}>{c.label}</option>{/each}
       </select>
     </label>
-    {#if repeat !== 'none'}
+    {#if repeat !== 'none' && repeat !== 'same'}
       <label>Repeats until
         <select bind:value={endsKind}>
           <option value="never">Always</option>
@@ -201,6 +219,12 @@
   h3,
   .wide {
     grid-column: 1 / -1;
+  }
+  .scope {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    align-items: center;
   }
   .reminders {
     display: flex;

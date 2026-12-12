@@ -96,6 +96,14 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 	}
 	parts := strings.Split(strings.TrimPrefix(req.URL.EscapedPath(), base+"/"), "/")
 	q := req.URL.Query()
+	if req.Method == http.MethodGet && len(parts) == 5 && parts[0] == "calendars" && parts[2] == "events" && parts[4] == "instances" {
+		id, err1 := url.PathUnescape(parts[1])
+		event, err2 := url.PathUnescape(parts[3])
+		if err1 != nil || err2 != nil {
+			return problem(http.StatusBadRequest, "badRequest", "bad ID"), nil
+		}
+		return c.instances(id, event, q), nil
+	}
 	if len(parts) == 4 && parts[0] == "calendars" && parts[2] == "events" {
 		id, err1 := url.PathUnescape(parts[1])
 		event, err2 := url.PathUnescape(parts[3])
@@ -532,12 +540,12 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 		case "reminders":
 			change[k] = v
 		case "recurrence":
-			// Only an event that doesn't repeat is made to here.
+			// How the event repeats: one time of a series can't say.
 			var lines []string
 			raw, _ := json.Marshal(v)
 			_ = json.Unmarshal(raw, &lines)
-			if in.json["recurringEventId"] != nil || in.json["recurrence"] != nil {
-				return problem(http.StatusBadRequest, "badRequest", "calendartest doesn't change how a series repeats")
+			if in.json["recurringEventId"] != nil {
+				return problem(http.StatusBadRequest, "invalid", "one time of a series can't repeat")
 			}
 			if p := repeatable(lines); p != nil {
 				return p
@@ -575,8 +583,9 @@ func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any,
 		prior[k] = v
 	}
 	c.edits[id] = prior
-	if repeat != nil {
-		// Made to repeat: what was changed of it is now its series', every time.
+	if repeat != nil || in.json["recurrence"] != nil {
+		// Made to repeat, or the series itself changed: what was changed of it is now its
+		// series', every time.
 		c.repeat(calendarID, id, repeat, prior)
 		delete(c.edits, id)
 	}
@@ -596,7 +605,9 @@ func (c *Calendar) repeat(calendarID, id string, lines []string, changed map[str
 	} else {
 		return
 	}
-	e.Recurrence = lines
+	if lines != nil {
+		e.Recurrence = lines
+	}
 	text := func(k string, to *string) {
 		if v, ok := changed[k].(string); ok {
 			*to = v
@@ -610,6 +621,10 @@ func (c *Calendar) repeat(calendarID, id string, lines []string, changed map[str
 		loc = time.UTC
 	}
 	if v, ok := changed["start"]; ok {
+		_, e.AllDay = v.(map[string]any)["date"]
+		if e.AllDay {
+			loc = time.UTC // accounttest holds whole days as midnights in UTC
+		}
 		e.Start = when(v, loc)
 	}
 	if v, ok := changed["end"]; ok {
@@ -618,6 +633,45 @@ func (c *Calendar) repeat(calendarID, id string, lines []string, changed map[str
 	if r, ok := changed["reminders"]; ok {
 		c.remind(id, r)
 	}
+	if v, ok := changed["attendees"]; ok {
+		guests, _ := v.([]map[string]any)
+		e.Attendees = nil
+		for _, g := range guests {
+			email, _ := g["email"].(string)
+			name, _ := g["displayName"].(string)
+			answer, _ := g["responseStatus"].(string)
+			optional, _ := g["optional"].(bool)
+			e.Attendees = append(e.Attendees, accounttest.Attendee{Address: accounttest.Address{Name: name, Email: email}, Response: answer, Optional: optional})
+		}
+	}
+}
+
+// instances lists the times a repeating event happens before timeMax, as Google does with
+// showDeleted: those deleted among them.
+func (c *Calendar) instances(calendarID, id string, q url.Values) *http.Response {
+	i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return cal.ID == calendarID })
+	if i < 0 {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	cal := c.account.Calendars[i]
+	before, err := time.Parse(time.RFC3339, q.Get("timeMax"))
+	if err != nil {
+		return problem(http.StatusBadRequest, "badRequest", "calendartest lists times before timeMax only")
+	}
+	loc, _ := time.LoadLocation(cal.TimeZone)
+	for _, e := range c.eventsOf(cal) {
+		if e.ID != id || len(e.Recurrence) == 0 {
+			continue
+		}
+		items := []map[string]any{}
+		for _, s := range Starts(e, loc, before) {
+			if in := c.instance(e, s, loc); in.start.Before(before) {
+				items = append(items, in.json)
+			}
+		}
+		return answer(map[string]any{"kind": "calendar#events", "items": items})
+	}
+	return problem(http.StatusNotFound, "notFound", "Not Found")
 }
 
 // remind keeps how an event made or changed here reminds, as it was sent. c.mu is held.
@@ -777,6 +831,6 @@ func (c *Calendar) create(calendarID string, req *http.Request) *http.Response {
 		c.remind(e.ID, body.Reminders)
 	}
 	c.mu.Unlock()
-	loc, _ := time.LoadLocation(cal.TimeZone)
-	return answer(c.instance(e, e.Start, loc).json)
+	// The event itself, a series as a series.
+	return c.event(calendarID, e.ID)
 }

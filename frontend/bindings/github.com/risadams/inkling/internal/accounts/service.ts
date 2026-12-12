@@ -70,6 +70,15 @@ export function DeleteEvent(name: string, calendarID: string, eventID: string, e
 }
 
 /**
+ * DeleteFollowing deletes a time of a repeating event the user organised and every time
+ * after it: the series ends before it, or from its first time goes altogether. Google tells
+ * the guests.
+ */
+export function DeleteFollowing(name: string, calendarID: string, eventID: string): $CancellablePromise<void> {
+    return $Call.ByID(451482835, name, calendarID, eventID);
+}
+
+/**
  * DiscardDraft deletes a saved draft for good (10 units). Nothing is done for "".
  */
 export function DiscardDraft(name: string, draftID: string): $CancellablePromise<void> {
@@ -312,4 +321,15 @@ export function State(): $CancellablePromise<$models.State> {
  */
 export function UpdateEvent(name: string, calendarID: string, eventID: string, d: calendar$0.Draft): $CancellablePromise<calendar$0.Event> {
     return $Call.ByID(2672048782, name, calendarID, eventID, d);
+}
+
+/**
+ * UpdateEvents changes a time of a repeating event the user organised and, with following,
+ * the times after it, or else every time, to what d says. Every time moves as that one did.
+ * From a time other than the first, the times from it on become a series of their own, as
+ * Google's calendar makes them: the old series ends before it. Google tells the guests; the
+ * calendars are read again before it answers, so they show the change.
+ */
+export function UpdateEvents(name: string, calendarID: string, eventID: string, d: calendar$0.Draft, following: boolean): $CancellablePromise<calendar$0.Event> {
+    return $Call.ByID(3043548231, name, calendarID, eventID, d, following);
 }

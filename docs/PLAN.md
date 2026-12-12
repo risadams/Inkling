@@ -221,6 +221,7 @@ Each step ends in something that runs, and each is a milestone.
 6. **0.6.0 Calendar: create and change.** This completes the first usable release. "This and following" is its riskiest piece.
 7. **0.7.0 Soon after.** The "soon after" lists, mail then calendar.
 8. **0.8.0 Going to others.** Onboarding for bring-your-own clients, docs, a privacy policy, signed installers, the Linux promise, the check on the name, and the decision on Google verification.
+9. **0.9.0 Later.** The "later" lists, in the order of [The later lists](#the-later-lists). It can run alongside step 8, which waits on decisions and credentials only the owner has.
 
 How the steps run:
 
@@ -229,6 +230,39 @@ How the steps run:
 - **macOS builds are signed from the first step**, because the keychain ties access to the app's signature.
 - **A failed proof stops the line.** Its fallback is settled before the features that depend on it are started.
 - **Each proof leaves a short note** in `docs/research/` with what was measured.
+
+### The later lists
+
+Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in four groups, ordered by what each item needs before it can start.
+
+**1. Nothing new: no permission, no network, no decision.**
+
+1. **Export a conversation or a message to `.eml`.** Gmail gives the raw message, and it is saved where the user says.
+2. **Export a calendar to `.ics`, and print a day, week or month.** Printing works as mail printing does, through the frame.
+3. **A settings export and import file.** It holds settings only: no mail, no tokens and no keys. Importing shows what will change first.
+4. **Plain-language entry.** It uses Google's quickAdd call, under the events permission Inkling already has.
+5. **Proposing a new time.** Inkling emails the organiser a `COUNTER` `.ics` reply through the composer, because Google's API has no call for it.
+
+**2. Kept by Inkling, firing only while it runs.** The plan already says so, and the tray keeps Inkling running.
+
+6. **Snooze.**
+   - Snoozing removes the conversation from the Inbox and labels it `Snoozed`, with a label Inkling makes, so Gmail's own apps see where it went.
+   - The time it comes back is kept in Inkling's store. When the time comes, Inkling puts it back in the Inbox.
+   - Times missed while Inkling was closed fire when it next starts.
+7. **Send later.** The message waits as a Gmail draft, and Inkling sends it at the time. A time missed while Inkling was closed asks first, and doesn't send on its own.
+
+**3. A new Google permission.** Each one waits on the owner's yes.
+
+8. **Address completion from Google Contacts and the Workspace directory.** It is an opt-in, asked for only when it is turned on. The permissions are `contacts.readonly` and `directory.readonly`.
+9. **Tasks.** The permission is `tasks`.
+10. **Filters.** The permission is `gmail.settings.basic`, which Google classes as restricted. It bears on the verification decision in step 8.
+11. **Google's custom colour labels for events**, only if they are missed. This is a third, read-only permission.
+
+**4. Large enough for an ADR first.** Each needs a written design and the owner's yes before code.
+
+12. **Other mail providers over IMAP**, including how sign-in works for each.
+13. **Other calendar providers over CalDAV.**
+14. **PGP and S/MIME**, including where keys live and how mail that can't be read is shown.
 
 ### The five proofs
 

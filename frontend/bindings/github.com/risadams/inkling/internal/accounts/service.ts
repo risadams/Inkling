@@ -480,6 +480,23 @@ export function SignIn(hint: string): $CancellablePromise<$models.Status> {
 }
 
 /**
+ * Snooze takes a conversation out of the Inbox until a time, as RFC 3339, that is still to
+ * come: at once here, then in Gmail (10 units), and back if Gmail refuses. Snoozed again, it
+ * keeps the new time.
+ */
+export function Snooze(name: string, threadID: string, until: string): $CancellablePromise<void> {
+    return $Call.ByID(3137892225, name, threadID, until);
+}
+
+/**
+ * SnoozedUntil is when a conversation comes back to the Inbox, as RFC 3339; "" when it isn't
+ * snoozed.
+ */
+export function SnoozedUntil(name: string, threadID: string): $CancellablePromise<string> {
+    return $Call.ByID(359452681, name, threadID);
+}
+
+/**
  * State says where everything is.
  */
 export function State(): $CancellablePromise<$models.State> {
@@ -493,6 +510,13 @@ export function State(): $CancellablePromise<$models.State> {
  */
 export function Tabs(name: string): $CancellablePromise<$models.Folder[] | null> {
     return $Call.ByID(2101005531, name);
+}
+
+/**
+ * Unsnooze brings a snoozed conversation back to the Inbox now, as it is.
+ */
+export function Unsnooze(name: string, threadID: string): $CancellablePromise<void> {
+    return $Call.ByID(1818135870, name, threadID);
 }
 
 /**

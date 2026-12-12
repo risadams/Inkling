@@ -19,6 +19,7 @@
   import { fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
+  import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
 
   // opened is called once the conversation is open: Go has marked it read.
   // acted is called once the user has archived, starred or binned the conversation; reply
@@ -204,6 +205,56 @@
   // The user's labels on the conversation, and the list of them to tick, when shown.
   let labelled = $state<string[]>([])
   let choosing = $state(false)
+
+  // Snoozing: out of the Inbox until a time, when Inkling brings it back (internal/accounts).
+  // The whole conversation goes, even when one message of it is shown.
+  let snoozing = $state(false)
+  let snoozedUntil = $state('')
+  let snoozeDay = $state('')
+  let snoozeTime = $state('08:00')
+  const choices = $derived(snoozing ? snoozeChoices(new Date()) : [])
+  async function snooze(at: Date) {
+    const thread = threadID
+    if (at.getTime() <= Date.now()) {
+      failed = 'Choose a time still to come.'
+      return
+    }
+    acting = true
+    failed = ''
+    try {
+      await Accounts.Snooze(account, thread, at.toISOString())
+      snoozing = false
+      acted('snooze', thread, '')
+    } catch (error) {
+      failed = `Couldn't snooze it: ${reason(error)}`
+    } finally {
+      acting = false
+    }
+  }
+  function snoozeAtPicked(e: SubmitEvent) {
+    e.preventDefault()
+    const [y, m, d] = snoozeDay.split('-').map(Number)
+    const [h, min] = snoozeTime.split(':').map(Number)
+    if ([y, m, d, h, min].some((n) => !Number.isInteger(n))) {
+      failed = 'Give a day and a time.'
+      return
+    }
+    void snooze(new Date(y, m - 1, d, h, min))
+  }
+  async function unsnooze() {
+    const thread = threadID
+    acting = true
+    failed = ''
+    try {
+      await Accounts.Unsnooze(account, thread)
+      snoozedUntil = ''
+      acted('unsnooze', thread, '')
+    } catch (error) {
+      failed = `Couldn't bring it back: ${reason(error)}`
+    } finally {
+      acting = false
+    }
+  }
   async function label(id: string, box: HTMLInputElement) {
     const on = box.checked
     acting = true
@@ -308,6 +359,14 @@
         starred = messages.some((m) => m.starred)
         labelled = [...new Set(messages.flatMap((m) => m.labels ?? []))]
         loading = false
+        snoozing = false
+        snoozedUntil = ''
+        Accounts.SnoozedUntil(opening.name, opening.thread).then(
+          (until) => {
+            if (current) snoozedUntil = until
+          },
+          () => {},
+        )
         opened()
       },
       (error: unknown) => {
@@ -410,6 +469,9 @@
       {/if}
       <button class="ib star" title={starred ? 'Starred' : 'Star'} aria-label={starred ? 'Starred' : 'Star'} disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}><Icon name="star" /></button>
       <button class="ib" title="Mark unread" aria-label="Mark unread" disabled={acting} onclick={() => act('unread')}><Icon name="mail" /></button>
+      {#if folder !== 'SPAM' && folder !== 'TRASH'}
+        <button class="ib" title="Snooze" aria-label="Snooze" aria-expanded={snoozing} disabled={acting} onclick={() => (snoozing = !snoozing)}><Icon name="clock" /></button>
+      {/if}
     {/if}
     <button class="ib" title="Print" aria-label="Print" onclick={() => void print()}><Icon name="printer" /></button>
     <button class="ib" title="Save as .eml files" aria-label="Save as .eml files" onclick={() => void exportAll()}><Icon name="download" /></button>
@@ -433,6 +495,27 @@
           </label>
         {/each}
       </fieldset>
+    {/if}
+  {/if}
+  {#if !loading && messages.length}
+    {#if snoozing}
+      <div class="snooze" role="group" aria-label="Snooze until">
+        {#each choices as c (c.label)}
+          <button class="quiet" disabled={acting} onclick={() => void snooze(c.at)}>{c.label} <span class="meta">{snoozeWhen(c.at)}</span></button>
+        {/each}
+        <form onsubmit={snoozeAtPicked} aria-label="Snooze until a day and time">
+          <input type="date" aria-label="Day" required bind:value={snoozeDay} />
+          <input type="time" aria-label="Time" required bind:value={snoozeTime} />
+          <button class="quiet" disabled={acting}>Snooze</button>
+        </form>
+        <p class="meta">It comes back to the Inbox at that time, while Inkling is open, or when it next opens.</p>
+      </div>
+    {/if}
+    {#if snoozedUntil}
+      <p class="meta snoozed" role="status">
+        Snoozed until {snoozeWhen(new Date(snoozedUntil))}.
+        <button class="link" disabled={acting} onclick={() => void unsnooze()}>Bring it back now</button>
+      </p>
     {/if}
   {/if}
   {#if exported}<p class="meta exported" role="status">{exported}</p>{/if}
@@ -725,6 +808,27 @@
     line-height: 1.15;
     font-weight: 500;
     letter-spacing: -0.015em;
+  }
+  .snooze {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 24px 12px;
+    padding: 8px 12px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+  }
+  .snooze form {
+    display: flex;
+    gap: 6px;
+  }
+  .snooze p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+  .snoozed {
+    margin: 0 24px 12px;
   }
   .labels {
     display: flex;

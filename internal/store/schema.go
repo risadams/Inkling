@@ -178,6 +178,14 @@ ALTER TABLE messages ADD COLUMN unsubscribe TEXT NOT NULL DEFAULT '{}';
 	`
 CREATE INDEX IF NOT EXISTS messages_by_time ON messages (received, message);
 `,
+	// 11: conversations snoozed, by Gmail's ID, with when each comes back to the Inbox, in
+	// Unix seconds. Gmail's API has no snooze: Inkling keeps the time, and brings them back.
+	`
+CREATE TABLE IF NOT EXISTS snoozed (
+	thread  TEXT PRIMARY KEY,
+	until_s INTEGER NOT NULL
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

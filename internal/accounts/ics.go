@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/risadams/inkling/internal/calendar"
@@ -74,4 +75,47 @@ func (s *Service) ReadEvents(_ context.Context) (EventsRead, error) {
 		drafts = []calendar.Draft{}
 	}
 	return EventsRead{File: filepath.Base(path), Events: drafts, Skipped: skipped}, nil
+}
+
+// ExportCalendar saves one of an account's calendars whole as an iCalendar file, where the user
+// chooses, which they are asked first: every event, a repeating one with its rule, read from
+// Google as it is. It gives where it was saved, or "" when the user decided not to.
+func (s *Service) ExportCalendar(ctx context.Context, name, calendarID string) (string, error) {
+	if s.o.SaveAs == nil {
+		return "", errors.New("accounts: no way to ask where to save")
+	}
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return "", fmt.Errorf("there is no account %q", name)
+	}
+	y.mu.Lock()
+	p := y.calendar
+	y.mu.Unlock()
+	db := y.database()
+	if p == nil || db == nil {
+		return "", errors.New("the account isn't connected yet")
+	}
+	kept, err := db.KeptCalendars(ctx)
+	if err != nil {
+		return "", err
+	}
+	i := slices.IndexFunc(kept, func(c calendar.Calendar) bool { return c.ID == calendarID })
+	if i < 0 {
+		return "", fmt.Errorf("there is no calendar %q", calendarID)
+	}
+	path, err := s.o.SaveAs(safeName(kept[i].Name + ".ics"))
+	if err != nil || path == "" {
+		return "", err
+	}
+	file, _, err := p.Export(ctx, calendarID, s.o.Now())
+	if err != nil {
+		return "", err
+	}
+	// The user chose this path in the app's own dialog.
+	if err := os.WriteFile(path, []byte(file), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }

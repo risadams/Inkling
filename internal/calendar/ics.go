@@ -21,24 +21,34 @@ func ICS(e Event, stamp time.Time) string {
 	line("VERSION", "2.0")
 	line("PRODID", "-//Inkling//Inkling//EN")
 	line("METHOD", "PUBLISH")
-	line("BEGIN", "VEVENT")
 	uid := e.UID
 	if uid == "" {
 		uid = e.ID
 	}
+	vevent(line, e, uid, stamp, func() {
+		if e.AllDay {
+			start, _ := time.Parse(time.DateOnly, e.Start)
+			end, _ := time.Parse(time.DateOnly, e.End)
+			line("DTSTART;VALUE=DATE", start.Format("20060102"))
+			line("DTEND;VALUE=DATE", end.Format("20060102"))
+		} else {
+			start, _ := time.Parse(time.RFC3339, e.Start)
+			end, _ := time.Parse(time.RFC3339, e.End)
+			line("DTSTART", start.UTC().Format("20060102T150405Z"))
+			line("DTEND", end.UTC().Format("20060102T150405Z"))
+		}
+	})
+	line("END", "VCALENDAR")
+	return b.String()
+}
+
+// vevent writes an event: its UID and stamp, then its times as times writes them, then what
+// it is, where, and who comes.
+func vevent(line func(name, value string), e Event, uid string, stamp time.Time, times func()) {
+	line("BEGIN", "VEVENT")
 	line("UID", text(uid))
 	line("DTSTAMP", stamp.UTC().Format("20060102T150405Z"))
-	if e.AllDay {
-		start, _ := time.Parse(time.DateOnly, e.Start)
-		end, _ := time.Parse(time.DateOnly, e.End)
-		line("DTSTART;VALUE=DATE", start.Format("20060102"))
-		line("DTEND;VALUE=DATE", end.Format("20060102"))
-	} else {
-		start, _ := time.Parse(time.RFC3339, e.Start)
-		end, _ := time.Parse(time.RFC3339, e.End)
-		line("DTSTART", start.UTC().Format("20060102T150405Z"))
-		line("DTEND", end.UTC().Format("20060102T150405Z"))
-	}
+	times()
 	line("SUMMARY", text(e.Summary))
 	if e.Location != "" {
 		line("LOCATION", text(e.Location))
@@ -65,8 +75,6 @@ func ICS(e Event, stamp time.Time) string {
 		line("ATTENDEE"+cn(g.Name)+";PARTSTAT="+part, "mailto:"+g.Email)
 	}
 	line("END", "VEVENT")
-	line("END", "VCALENDAR")
-	return b.String()
 }
 
 // text escapes a value of text: backslashes, semicolons, commas and line breaks.

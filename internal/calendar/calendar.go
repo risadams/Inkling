@@ -236,8 +236,12 @@ type event struct {
 	Start       when   `json:"start"`
 	End         when   `json:"end"`
 	Recurring   string `json:"recurringEventId"`
-	HangoutLink string `json:"hangoutLink"`
-	EventType   string `json:"eventType"`
+	// Recurrence is how a series repeats, as iCalendar lines (RRULE, EXDATE, RDATE), and
+	// Original when one time of it was to start: both only when events are listed as series.
+	Recurrence  []string `json:"recurrence"`
+	Original    *when    `json:"originalStartTime"`
+	HangoutLink string   `json:"hangoutLink"`
+	EventType   string   `json:"eventType"`
 	OutOfOffice *struct {
 		AutoDeclineMode string `json:"autoDeclineMode"`
 		DeclineMessage  string `json:"declineMessage"`
@@ -270,6 +274,7 @@ type event struct {
 type when struct {
 	Date     string `json:"date"`
 	DateTime string `json:"dateTime"`
+	TimeZone string `json:"timeZone"`
 }
 
 type person struct {

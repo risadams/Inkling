@@ -143,6 +143,15 @@ export function EditDraft(name: string, threadID: string, messageID: string): $C
 }
 
 /**
+ * ExportCalendar saves one of an account's calendars whole as an iCalendar file, where the user
+ * chooses, which they are asked first: every event, a repeating one with its rule, read from
+ * Google as it is. It gives where it was saved, or "" when the user decided not to.
+ */
+export function ExportCalendar(name: string, calendarID: string): $CancellablePromise<string> {
+    return $Call.ByID(1229189107, name, calendarID);
+}
+
+/**
  * ExportConversation saves every message of a conversation, whole as it came, as .eml files
  * in a folder the user chooses, which they are asked first: numbered in the order they came,
  * and named for their subject. A file already there is kept, and the new one named beside

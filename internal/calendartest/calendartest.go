@@ -212,7 +212,7 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 	}
 	cal := c.account.Calendars[i]
 	if q.Get("singleEvents") != "true" {
-		return problem(http.StatusBadRequest, "badRequest", "calendartest serves only single events")
+		return c.series(cal, q)
 	}
 	if q.Get("orderBy") != "startTime" {
 		return problem(http.StatusBadRequest, "badRequest", "calendartest orders only by startTime")
@@ -254,6 +254,61 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 	}
 	out := map[string]any{"kind": "calendar#events", "summary": cal.Name, "timeZone": cal.TimeZone, "items": items}
 	if from+size < len(all) {
+		out["nextPageToken"] = strconv.Itoa(from + size)
+	}
+	return answer(out)
+}
+
+// series lists a calendar's events as Google does without singleEvents: each event once, a
+// repeating one as its first time with its rule; then each time of one that was changed on its
+// own, with when it was to start; and, with showDeleted, each time deleted, as cancelled.
+func (c *Calendar) series(cal accounttest.Calendar, q url.Values) *http.Response {
+	if q.Get("orderBy") != "" || q.Get("timeMin") != "" || q.Get("timeMax") != "" {
+		return problem(http.StatusBadRequest, "badRequest", "calendartest lists series whole, unordered")
+	}
+	loc, err := time.LoadLocation(cal.TimeZone)
+	if err != nil {
+		return problem(http.StatusInternalServerError, "backendError", "no such time zone: "+cal.TimeZone)
+	}
+	// Far enough ahead for every time changed or deleted in a test.
+	horizon := time.Now().AddDate(5, 0, 0)
+	items := []map[string]any{}
+	for _, e := range c.eventsOf(cal) {
+		if e.Status == "cancelled" || c.gone(e.ID) {
+			continue
+		}
+		if len(e.Recurrence) == 0 {
+			items = append(items, c.instance(e, e.Start, loc).json)
+			continue
+		}
+		starts := Starts(e, loc, horizon)
+		if len(starts) == 0 {
+			continue
+		}
+		master := c.build(e, starts[0], loc, false).json
+		master["id"], master["recurrence"] = e.ID, e.Recurrence
+		delete(master, "recurringEventId")
+		items = append(items, master)
+		for _, start := range starts {
+			unedited := c.build(e, start, loc, false).json
+			id := unedited["id"].(string)
+			original := unedited["start"]
+			c.mu.Lock()
+			edited, deleted := c.edits[id] != nil, c.deleted[id]
+			c.mu.Unlock()
+			switch {
+			case deleted && q.Get("showDeleted") == "true":
+				items = append(items, map[string]any{"kind": "calendar#event", "id": id, "status": "cancelled", "recurringEventId": e.ID, "originalStartTime": original})
+			case edited && !deleted:
+				changed := c.instance(e, start, loc).json
+				changed["originalStartTime"] = original
+				items = append(items, changed)
+			}
+		}
+	}
+	from, size := page(q, 2500)
+	out := map[string]any{"kind": "calendar#events", "summary": cal.Name, "timeZone": cal.TimeZone, "items": items[min(from, len(items)):min(from+size, len(items))]}
+	if from+size < len(items) {
 		out["nextPageToken"] = strconv.Itoa(from + size)
 	}
 	return answer(out)
@@ -332,6 +387,12 @@ type instance struct {
 }
 
 func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Location) instance {
+	return c.build(e, start, loc, true)
+}
+
+// build is one time of an event, as instance gives it; unedited, without what the organiser
+// changed of that time alone.
+func (c *Calendar) build(e accounttest.Event, start time.Time, loc *time.Location, edited bool) instance {
 	repeats := len(e.Recurrence) > 0
 	j := map[string]any{
 		"kind": "calendar#event", "id": e.ID, "iCalUID": UID(e), "status": e.Status, "summary": e.Summary,
@@ -417,6 +478,9 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 	c.mu.Lock()
 	edit := c.edits[j["id"].(string)]
 	c.mu.Unlock()
+	if !edited {
+		edit = nil
+	}
 	for k, v := range edit {
 		j[k] = v
 	}

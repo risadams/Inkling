@@ -5,7 +5,7 @@
   // is in, which answers, changes and deletes it; a new event goes in the account chosen.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda, EventsRead } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-  import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
+  import type { Calendar, Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, answer, atMinutes, daysOf, minuteAt, moved, resized, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
@@ -218,6 +218,19 @@
   let added = $state(0)
   let addFailures = $state<string[]>([])
   const here = Intl.DateTimeFormat().resolvedOptions().timeZone
+  // A calendar saved whole as an .ics file, read from Google as it is, where the user says.
+  let exported = $state('')
+  let exportFailed = $state('')
+  async function exportCalendar(name: string, c: Calendar) {
+    exported = ''
+    exportFailed = ''
+    try {
+      const path = await Accounts.ExportCalendar(name, c.id)
+      if (path) exported = `Saved ${c.name} to ${path}`
+    } catch (error) {
+      exportFailed = `Couldn't save ${c.name}: ${reason(error)}`
+    }
+  }
   async function readFile() {
     fileFailed = ''
     try {
@@ -390,6 +403,7 @@
               <input type="checkbox" style:accent-color={c.colour || 'var(--teal)'} checked={!hidden.includes(key)} onchange={(e) => toggle(key, e.currentTarget.checked)} />
               <span class="label">{c.name}</span>
             </label>
+            <button class="ib save-calendar" aria-label="Save {c.name} as an .ics file" title="Save {c.name} as an .ics file" onclick={() => void exportCalendar(a.name, c)}><Icon name="download" size={14} /></button>
           </li>
         {/each}
       </ul>
@@ -419,6 +433,8 @@
   </header>
   {#if dragFailed}<p class="problem note" role="alert">{dragFailed}</p>{/if}
   {#if fileFailed}<p class="problem note" role="alert">Couldn't read the file: {fileFailed}</p>{/if}
+  {#if exportFailed}<p class="problem note" role="alert">{exportFailed}</p>{/if}
+  {#if exported}<p class="meta note" role="status">{exported}</p>{/if}
   {#each problems as problem (problem)}
     <p class="problem note" role="alert">{problem}</p>
   {/each}
@@ -769,6 +785,21 @@
   }
   .legend input {
     margin: 0;
+  }
+  .legend li {
+    display: flex;
+    align-items: center;
+  }
+  .legend .row {
+    flex: 1;
+    min-width: 0;
+  }
+  .save-calendar {
+    opacity: 0;
+  }
+  .legend li:hover .save-calendar,
+  .save-calendar:focus-visible {
+    opacity: 1;
   }
   .days {
     margin: 8px 16px 0;

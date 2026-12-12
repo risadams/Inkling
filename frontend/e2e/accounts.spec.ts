@@ -599,15 +599,15 @@ test('saves an attachment where Go is told, and says where', async ({ page, open
   })
   await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
   const files = page.getByRole('list', { name: 'Attachments' })
-  await expect(files.getByRole('button')).toHaveText([/notes\.txt\s+512 bytes/, /plan\.pdf\s+3\.4 MB/])
+  await expect(files.getByRole('button', { name: /^Open/ })).toHaveText([/notes\.txt\s+512 bytes/, /plan\.pdf\s+3\.4 MB/])
 
-  await files.getByRole('button', { name: /plan\.pdf/ }).click()
+  await files.getByRole('button', { name: 'Save plan.pdf' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Saved to' })).toHaveText(`Saved to ${answer}`)
   expect(backend.calls).toContainEqual(['accounts.SaveAttachment', 'a0123456789', 't1', 'm1', 1])
 
   // The user decides not to save: nothing is said.
   answer = ''
-  await files.getByRole('button', { name: /notes\.txt/ }).click()
+  await files.getByRole('button', { name: 'Save notes.txt' }).click()
   await expect.poll(() => backend.calls.filter(([m]) => m === 'accounts.SaveAttachment').length).toBe(2)
   await expect(page.getByRole('status').filter({ hasText: 'Saved to' })).toHaveCount(0)
   expect(errors).toEqual([])
@@ -1318,4 +1318,33 @@ test("says so when Gmail won't give the original header", async ({ page, open })
   await page.getByRole('list', { name: 'Conversations' }).getByRole('button').first().click()
   await page.getByRole('button', { name: 'Original headers' }).click()
   await expect(page.getByRole('region', { name: 'Original headers' }).getByRole('alert')).toContainText('Google is busy')
+})
+
+test('opens an attachment in its own app, and says why when it won\'t', async ({ page, open, errors }) => {
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      {
+        id: 'm1', from: { name: 'Ann', email: 'ann@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(),
+        subject: 'Plans', unread: false, starred: false, draft: false, frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0,
+        attachments: [
+          { name: 'plan.pdf', type: 'application/pdf', size: 3_400_000 },
+          { name: 'setup.exe', type: 'application/octet-stream', size: 1_000 },
+        ],
+      },
+    ],
+    'accounts.OpenAttachment': (_a: unknown, _t: unknown, _m: unknown, n: unknown) => {
+      if (n === 1) throw new Error("setup.exe could run as a program, so Inkling doesn't open it: save it, and open it yourself if you trust it")
+    },
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const files = page.getByRole('list', { name: 'Attachments' })
+  await files.getByRole('button', { name: 'Open plan.pdf, 3.4 MB' }).click()
+  await expect.poll(() => backend.calls).toContainEqual(['accounts.OpenAttachment', 'a0123456789', 't1', 'm1', 0])
+  await expect(page.getByRole('alert')).toHaveCount(0)
+
+  await files.getByRole('button', { name: /^Open setup\.exe/ }).click()
+  await expect(page.getByRole('alert')).toContainText('could run as a program')
+  expect(errors).toEqual([])
 })

@@ -151,15 +151,16 @@ func (l *loopback) Wait(ctx context.Context) (url.Values, error) {
 }
 
 type rig struct {
-	google *google
-	mu     sync.Mutex
-	opened []string // what was opened in the browser, other than to sign in
-	folder string
-	keys   *keychain.Memory
-	frames Framer
-	saveAs func(string) (string, error)
-	pick   func() ([]string, error)
-	notify func(email string, arrived []store.Header)
+	google   *google
+	mu       sync.Mutex
+	opened   []string // what was opened in the browser, other than to sign in
+	folder   string
+	keys     *keychain.Memory
+	frames   Framer
+	saveAs   func(string) (string, error)
+	pick     func() ([]string, error)
+	openFile func(string) error
+	notify   func(email string, arrived []store.Header)
 }
 
 func newRig(t *testing.T) *rig {
@@ -191,6 +192,7 @@ func (r *rig) service(t *testing.T) *Service {
 		Now:       func() time.Time { return accounttest.Now },
 		Frames:    r.frames,
 		SaveAs:    r.saveAs,
+		OpenFile:  r.openFile,
 		PickFiles: r.pick,
 		Notify:    r.notify,
 	})

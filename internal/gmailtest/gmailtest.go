@@ -66,6 +66,7 @@ type Gmail struct {
 	sent        []Sent              // what was sent, in order
 	unverified  []string            // send-as addresses Gmail hasn't verified
 	replyTo     map[string]string   // Reply-To headers a test gave messages
+	authResults map[string]string   // Authentication-Results headers a test gave messages
 	uploads     int                 // messages that came by the upload endpoint
 	saved       map[string]Sent     // drafts saved through the API, by draft ID
 	savedSoFar  int
@@ -424,6 +425,10 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 	g.mu.Lock()
 	if to, ok := g.replyTo[m.ID]; ok {
 		headers = append(headers, [2]string{"Reply-To", to})
+	}
+	if results, ok := g.authResults[m.ID]; ok {
+		// Gmail's own goes on top.
+		headers = append([][2]string{{"Authentication-Results", results}}, headers...)
 	}
 	g.mu.Unlock()
 	var kept []map[string]string
@@ -891,6 +896,17 @@ func (g *Gmail) ReplyTo(id, header string) {
 		g.replyTo = map[string]string{}
 	}
 	g.replyTo[id] = header
+}
+
+// Authenticate gives a message an Authentication-Results header, as Gmail writes one on top
+// of each message it receives.
+func (g *Gmail) Authenticate(id, header string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.authResults == nil {
+		g.authResults = map[string]string{}
+	}
+	g.authResults[id] = header
 }
 
 // FileOf gives what the stand-in says a message's attachment n holds: as many bytes as its

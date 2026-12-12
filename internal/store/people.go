@@ -86,3 +86,27 @@ func (s *Store) People(ctx context.Context, typed string, limit int) ([]Person, 
 	})
 	return found[:min(limit, len(found))], nil
 }
+
+// WritesTo is the domains of the addresses the account has written to, in lower case: whom
+// the user knows, for telling a look-alike from the real one.
+func (s *Store) WritesTo(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT DISTINCT lower(substr(email, instr(email, '@') + 1)) FROM (
+			SELECT json_extract(r.value, '$.email') AS email
+			FROM messages m, json_each(m.recipients) r
+			WHERE EXISTS (SELECT 1 FROM message_labels WHERE message = m.message AND label = 'SENT')
+		) WHERE instr(email, '@') > 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	domains := []string{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		domains = append(domains, d)
+	}
+	return domains, rows.Err()
+}

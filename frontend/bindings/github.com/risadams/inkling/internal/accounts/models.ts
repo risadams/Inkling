@@ -167,6 +167,12 @@ export interface Message {
      * kept here; nil otherwise.
      */
     "invitation": Invitation | null;
+
+    /**
+     * Warnings say why its sender may not be who they seem (internal/senders), in words for
+     * the user. A message the user sent has none.
+     */
+    "warnings": string[] | null;
 }
 
 /**

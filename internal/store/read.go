@@ -241,7 +241,7 @@ func (s *Store) Labels(ctx context.Context) ([]Label, error) {
 func (s *Store) Conversation(ctx context.Context, threadID string) ([]Header, []*Body, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT m.message, m.id, m.received, m.from_name, m.from_email, m.recipients, m.subject, m.snippet,
-			m.size, m.message_id, m.in_reply_to, m.refs, m.list_id, m.attachments, m.reply_to, b.text, b.html, b.parts_known,
+			m.size, m.message_id, m.in_reply_to, m.refs, m.list_id, m.attachments, m.reply_to, m.auth, b.text, b.html, b.parts_known,
 			b.invitation
 		FROM threads t JOIN messages m USING (thread) LEFT JOIN bodies b USING (message)
 		WHERE t.id = ? ORDER BY m.received`, threadID)
@@ -259,7 +259,7 @@ func (s *Store) Conversation(ctx context.Context, threadID string) ([]Header, []
 		var partsKnown sql.NullBool
 		var invitation sql.NullString
 		if err := rows.Scan(&key, &h.ID, &received, &h.From.Name, &h.From.Email, &recipients, &h.Subject, &h.Snippet,
-			&h.Size, &h.MessageID, &h.InReplyTo, &refs, &h.ListID, &attachments, &replyTo, &text, &html, &partsKnown, &invitation); err != nil {
+			&h.Size, &h.MessageID, &h.InReplyTo, &refs, &h.ListID, &attachments, &replyTo, &h.Auth, &text, &html, &partsKnown, &invitation); err != nil {
 			_ = rows.Close()
 			return nil, nil, err
 		}

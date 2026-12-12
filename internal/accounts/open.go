@@ -13,6 +13,7 @@ import (
 	"github.com/risadams/inkling/internal/clean"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/quota"
+	"github.com/risadams/inkling/internal/senders"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -45,6 +46,9 @@ type Message struct {
 	// Invitation is the event it invites the account to, when it is an invitation to one
 	// kept here; nil otherwise.
 	Invitation *Invitation `json:"invitation"`
+	// Warnings say why its sender may not be who they seem (internal/senders), in words for
+	// the user. A message the user sent has none.
+	Warnings []string `json:"warnings"`
 }
 
 // Invitation is an event a message invites the account to, so that it may be answered where
@@ -104,6 +108,7 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 
 	messages := make([]Message, 0, len(headers))
 	var shown []string
+	var writesTo []string // read once, for the first message the user didn't send
 	for i, h := range headers {
 		m := Message{
 			ID: h.ID, From: h.From, To: nonNil(h.To), Cc: nonNil(h.Cc), Subject: h.Subject,
@@ -113,6 +118,15 @@ func (s *Service) Open(ctx context.Context, name, threadID string) ([]Message, e
 			Draft:       slices.Contains(h.Labels, "DRAFT"),
 			Labels:      ownLabels(h.Labels),
 			Attachments: nonNil(h.Attachments),
+			Warnings:    []string{},
+		}
+		if !slices.Contains(h.Labels, "SENT") && !m.Draft {
+			if writesTo == nil {
+				if writesTo, err = db.WritesTo(ctx); err != nil {
+					return nil, err
+				}
+			}
+			m.Warnings = senders.Check(h.From, h.Auth, writesTo)
 		}
 		if b := bodies[i]; b != nil {
 			b, images := s.inlineImages(ctx, y, db, b)

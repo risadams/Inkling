@@ -64,7 +64,7 @@ func TestABodyFromVersionTwoSaysItsPartsArentKnown(t *testing.T) {
 	if err := s.PutBodies(ctx, []Body{{ID: "m", HTML: "<p>old</p>"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; ALTER TABLE messages DROP COLUMN reply_to; DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; PRAGMA user_version = 2`); err != nil {
+	if _, err := s.DB().Exec(`ALTER TABLE messages DROP COLUMN auth; ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; ALTER TABLE messages DROP COLUMN reply_to; DROP TABLE inline; ALTER TABLE bodies DROP COLUMN parts_known; PRAGMA user_version = 2`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -119,7 +119,7 @@ func TestABodyFromVersionFourSaysItsPartsArentKnown(t *testing.T) {
 	if err := s.PutBodies(ctx, []Body{{ID: "m", HTML: "<p>kept</p>"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; PRAGMA user_version = 4`); err != nil {
+	if _, err := s.DB().Exec(`ALTER TABLE messages DROP COLUMN auth; ALTER TABLE bodies DROP COLUMN invitation; DROP TABLE events; DROP TABLE calendars; DROP TABLE calendar_kept; PRAGMA user_version = 4`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

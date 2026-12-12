@@ -96,8 +96,29 @@ button {
   cursor: default;
 }
 
+/* A lesser action beside a main one: no outline until the pointer is on it. */
+.plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.plain:hover {
+  background: var(--rule);
+}
+
 /* Everything else: drawn in ink. */
 .quiet {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   height: 28px;
   padding: 0 12px;
   border: 0;
@@ -122,4 +143,175 @@ button {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/* The shell, from the brand canvas. */
+
+/* A square button holding an icon alone; its name is its aria-label. */
+.ib {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink-soft);
+}
+
+.ib:hover,
+.row:hover {
+  background: var(--rule);
+  color: var(--ink);
+}
+
+.ib:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* The pane's one big action, in rose ink that bleeds a little into the paper. */
+.ink {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  border: 0;
+  background: none;
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.ink::before,
+.ink::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  background: var(--rose);
+}
+
+.ink::before {
+  inset: 3px -4px -5px 4px;
+  border-radius: 45% 55% 50% 50% / 55% 45%;
+  filter: blur(3px);
+  opacity: 0.28;
+}
+
+.ink::after {
+  inset: 0;
+  border-radius: 8px;
+}
+
+.ink:hover::after {
+  background: var(--rose-deep);
+}
+
+.ink:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* The side pane: warm paper, with rows of 28 pixels. */
+.side {
+  flex: none;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--paper-warm);
+  border-right: 1px solid var(--edge);
+  color: var(--ink-soft);
+}
+
+.side-action {
+  padding: 14px 12px 10px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.row[aria-current='true'],
+.row[aria-current='page'] {
+  background: color-mix(in srgb, var(--rose) 12%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.row .label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row .count {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-mute);
+}
+
+/* An account's heading in the side pane: its colour, in small capitals. */
+.account-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 18px 14px 6px;
+}
+
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+input[type='search'],
+input[type='text'],
+input[type='email'],
+input[type='date'],
+input[type='time'],
+input:not([type]),
+select,
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+input:not([type='checkbox'], [type='radio']),
+select {
+  min-height: 32px;
+  padding: 0 10px;
+}
+
+textarea {
+  padding: 6px 10px;
+}
+
+kbd {
+  padding: 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  font: 400 12px/18px var(--mono);
+  color: var(--ink-mute);
 }

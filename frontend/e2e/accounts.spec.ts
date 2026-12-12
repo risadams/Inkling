@@ -93,8 +93,10 @@ test('signs in, and shows the inbox at once', async ({ page, open, errors, outsi
   await expect(list.getByRole('listitem').first()).toContainText('Unread')
   await expect(list.getByRole('listitem').first()).toContainText('Subject 1')
   await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('user@example.com')
-  await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('1.4 s')
   await expect(page.getByRole('progressbar', { name: 'Sync of user@example.com' })).toBeVisible()
+  // How long the inbox took, with the account's other workings.
+  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await expect(page.getByRole('region', { name: 'Accounts and settings' })).toContainText('1.4 s')
   expect(backend.calls).toContainEqual(['accounts.SignIn', ''])
   expect(backend.calls).toContainEqual(['accounts.List', 'a0123456789', 'INBOX', '', 100])
   expect(errors).toEqual([])
@@ -118,8 +120,10 @@ test('follows a sync until it is done', async ({ page, open }) => {
   await expect(nav).toContainText('Fetching headers')
   await expect(nav).toContainText('90% in the last minute')
   await expect(nav).toContainText('Up to date', { timeout: 10_000 })
-  await expect(nav).toContainText('89% of the quota')
   await expect(page.getByRole('progressbar')).toHaveCount(0)
+  await expect(nav).not.toContainText('in the last minute')
+  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await expect(page.getByRole('region', { name: 'Accounts and settings' })).toContainText('89% of the quota')
 })
 
 test('stops waiting for the browser when asked', async ({ page, open, errors }) => {
@@ -149,13 +153,15 @@ test('asks before removing an account, and asks an account to sign in again', as
   await expect(nav).toContainText('Needs you to sign in again')
   await expect(nav.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible()
 
-  await nav.getByRole('button', { name: 'Remove…' }).click()
-  await nav.getByRole('button', { name: 'Keep' }).click()
+  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  const settings = page.getByRole('region', { name: 'Accounts and settings' })
+  await settings.getByRole('button', { name: 'Remove…' }).click()
+  await settings.getByRole('button', { name: 'Keep' }).click()
   expect(backend.calls.filter(([name]) => name === 'accounts.Remove')).toEqual([])
 
-  await nav.getByRole('button', { name: 'Remove…' }).click()
-  await expect(nav).toContainText('deletes its mail from this computer')
-  await nav.getByRole('button', { name: 'Remove', exact: true }).click()
+  await settings.getByRole('button', { name: 'Remove…' }).click()
+  await expect(settings).toContainText('deletes its mail from this computer')
+  await settings.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.Remove', 'a0123456789'])
 })
@@ -170,7 +176,8 @@ test('checks what Google lets an account do', async ({ page, open, errors }) => 
         ? { identities: [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }, { email: 'team@example.com', name: 'Team', default: false, primary: false, verified: true }], sendAs: '', label: '' }
         : { identities: [], sendAs: 'gmail: 403 insufficientPermissions', label: 'gmail: 403 insufficientPermissions', left: '' },
   })
-  const nav = page.getByRole('navigation', { name: 'Accounts' })
+  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  const nav = page.getByRole('region', { name: 'Accounts and settings' })
   await nav.getByRole('button', { name: 'Check access' }).click()
   const result = nav.getByRole('status', { name: 'What Google allows user@example.com' })
   await expect(result).toContainText('Sends as 2 addresses: user@example.com, team@example.com')
@@ -197,9 +204,9 @@ test('shows new mail as Go fetches it, and checks at once when asked', async ({ 
   })
   const list = page.getByRole('list', { name: 'Conversations' })
   await expect(list.getByRole('listitem')).toHaveCount(1)
-  await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('Checked')
+  await expect(page.getByRole('contentinfo')).toContainText('checked')
 
-  await page.getByRole('button', { name: 'Check now' }).click()
+  await page.getByRole('button', { name: 'Check for new mail' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(2, { timeout: 10_000 })
   await expect(list.getByRole('listitem').first()).toContainText('Just arrived')
   expect(backend.calls).toContainEqual(['accounts.Refresh', 'a0123456789'])
@@ -331,8 +338,8 @@ test('archives, stars and deletes a conversation, and undoes it', async ({ page,
   const tools = reading.getByRole('toolbar', { name: 'Conversation' })
 
   await list.getByRole('button', { name: /Subject 1/ }).click()
-  await tools.getByRole('button', { name: '☆ Star' }).click()
-  await expect(tools.getByRole('button', { name: '★ Starred' })).toHaveAttribute('aria-pressed', 'true')
+  await tools.getByRole('button', { name: 'Star', exact: true }).click()
+  await expect(tools.getByRole('button', { name: 'Starred' })).toHaveAttribute('aria-pressed', 'true')
   expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't1', 'star'])
 
   await tools.getByRole('button', { name: 'Archive' }).click()
@@ -473,7 +480,7 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   })
 
   // A new message: an address that isn't one stops it going.
-  await page.getByRole('button', { name: 'New message' }).click()
+  await page.getByRole('button', { name: 'Compose' }).click()
   const compose = page.getByRole('article', { name: 'New message' })
   await expect(compose.getByLabel('From')).toHaveValue('user@example.com')
   await compose.getByLabel('To').fill('friend@example.com, not an address')
@@ -540,7 +547,7 @@ test('saves what is written as a draft, keeps it on Close, deletes it on Discard
   const drafts = () => backend.calls.filter(([m]) => m === 'accounts.SaveDraft').map(([, , d]) => d as { subject: string; draftId: string })
 
   // Saved once typing stops, then again in place.
-  await page.getByRole('button', { name: 'New message' }).click()
+  await page.getByRole('button', { name: 'Compose' }).click()
   const compose = page.getByRole('article', { name: 'New message' })
   await compose.getByLabel('Subject').fill('Plans')
   await expect(compose.getByRole('status')).toHaveText('Saved to Drafts', { timeout: 10_000 })
@@ -553,7 +560,7 @@ test('saves what is written as a draft, keeps it on Close, deletes it on Discard
   await compose.getByRole('button', { name: 'Close' }).click()
   await expect(compose).toHaveCount(0)
   expect(backend.calls.filter(([m]) => m === 'accounts.DiscardDraft')).toEqual([])
-  await page.getByRole('button', { name: 'New message' }).click()
+  await page.getByRole('button', { name: 'Compose' }).click()
   await page.getByRole('article', { name: 'New message' }).getByLabel('Subject').fill('Never mind')
   await expect.poll(() => saves, { timeout: 10_000 }).toBe(3)
   await page.getByRole('article', { name: 'New message' }).getByRole('button', { name: 'Discard' }).click()
@@ -627,7 +634,7 @@ test('attaches files Go holds, removes one, and sends the rest by their IDs', as
     },
     'accounts.Send': () => ({}),
   })
-  await page.getByRole('button', { name: 'New message' }).click()
+  await page.getByRole('button', { name: 'Compose' }).click()
   const compose = page.getByRole('article', { name: 'New message' })
   await compose.getByLabel('To').fill('friend@example.com')
   await compose.getByRole('button', { name: 'Attach files' }).click()
@@ -801,7 +808,7 @@ test('works from the keyboard', async ({ page, open, errors, outside }) => {
   await expect(page.getByRole('article')).toContainText('Subject of t2')
 
   await page.keyboard.press('s')
-  await expect(page.getByRole('article').getByRole('button', { name: '★ Starred' })).toBeVisible()
+  await expect(page.getByRole('article').getByRole('button', { name: 'Starred' })).toBeVisible()
   expect(backend.calls).toContainEqual(['accounts.Act', 'a0123456789', 't2', 'star'])
   await page.keyboard.press('Shift+U')
   await expect.poll(() => backend.calls.some((c) => c[0] === 'accounts.Act' && c[2] === 't2' && c[3] === 'unread')).toBe(true)
@@ -895,7 +902,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
       }
     },
   })
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   await calendar.getByRole('button', { name: 'List' }).click()
   await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(7)
@@ -917,7 +924,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await day(3).getByText('Review').click()
   await expect(day(3).locator('.declined')).toHaveCount(1)
   await expect(day(4)).toContainText('Not answered')
-  await expect(calendar.getByRole('list', { name: 'Calendars' }).getByRole('checkbox')).toHaveCount(2)
+  await expect(page.getByRole('navigation', { name: 'Calendar accounts' }).getByRole('list', { name: 'Calendars' }).getByRole('checkbox')).toHaveCount(2)
 
   // An event's details: its notes as text, nothing of their HTML run or made.
   await day(2).getByText('Stand-up').click()
@@ -952,9 +959,9 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   expect(await page.evaluate(() => (window as unknown as { ran?: number }).ran)).toBeUndefined()
 
   // A calendar hidden here.
-  await calendar.getByRole('checkbox', { name: 'Holidays' }).uncheck()
+  await page.getByRole('navigation', { name: 'Calendar accounts' }).getByRole('checkbox', { name: 'Holidays' }).uncheck()
   await expect(day(2)).not.toContainText('Founders Day')
-  await calendar.getByRole('checkbox', { name: 'Holidays' }).check()
+  await page.getByRole('navigation', { name: 'Calendar accounts' }).getByRole('checkbox', { name: 'Holidays' }).check()
   await expect(day(2)).toContainText('Founders Day')
 
   // Other weeks, and back.
@@ -978,7 +985,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(calendar.getByRole('alert')).toContainText('Google said no')
 
   // Back to the mail.
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /Inbox/ }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
   await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(1)
   expect(outside).toEqual([])
   expect(errors.filter((e) => !e.includes('Google said no'))).toEqual([])
@@ -1011,7 +1018,7 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
       ],
     }),
   })
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   const week = page.getByRole('group', { name: 'Week' })
   const name = (n: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n))
   const tuesday = week.getByRole('list', { name: name(1), exact: true })
@@ -1042,9 +1049,9 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
 
   // The list remembered, the next time the calendar opens.
   await page.getByRole('button', { name: 'List' }).click()
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /Inbox/ }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
   await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
   expect(errors).toEqual([])
   expect(outside).toEqual([])
@@ -1078,7 +1085,7 @@ test('makes an event', async ({ page, open, errors, outside }) => {
       return made
     },
   })
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   // Only the calendars the user may write to, the main one chosen.
@@ -1163,7 +1170,7 @@ test('changes and deletes the user’s own events', async ({ page, open, errors,
       events = events.filter((e) => (every ? e.series !== series : e.id !== id))
     },
   })
-  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'Week', exact: true }).click()
   const opened = page.getByRole('complementary', { name: 'Event' })
 

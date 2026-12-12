@@ -58,3 +58,41 @@ func Reminders(ctx context.Context, s *Service, after, upTo time.Time) []notify.
 	}
 	return due
 }
+
+// Upcoming are the events on between from and upTo, in every account, from the calendars
+// kept on this computer, as notify.Due with At their start: for the tray menu. Events the
+// account has declined are left out. Like Reminders, it reads nothing from Google, and is a
+// function so the page isn't offered it.
+func Upcoming(ctx context.Context, s *Service, from, upTo time.Time) []notify.Due {
+	s.mu.Lock()
+	names := map[string]string{}
+	for _, a := range s.book.Accounts {
+		names[a.Name] = a.Email
+	}
+	s.mu.Unlock()
+	var on []notify.Due
+	for name, email := range names {
+		db, err := s.storeOf(name)
+		if err != nil || db == nil {
+			continue
+		}
+		kept, _, err := db.CalendarsBetween(ctx, from, upTo, time.Local)
+		if err != nil {
+			continue
+		}
+		for _, e := range kept.Events {
+			if e.Response == "declined" || e.Status == "cancelled" {
+				continue
+			}
+			starts, ends := calendar.Span(e, time.Local)
+			if !ends.After(from) || starts.After(upTo) {
+				continue
+			}
+			on = append(on, notify.Due{
+				Account: name, Email: email, CalendarID: e.CalendarID, EventID: e.ID, Summary: e.Summary,
+				Location: e.Location, Meeting: e.Meeting, Starts: starts, Ends: ends, AllDay: e.AllDay, At: starts,
+			})
+		}
+	}
+	return on
+}

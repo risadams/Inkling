@@ -96,3 +96,52 @@ func TestRemindersComeFromTheKeptCalendars(t *testing.T) {
 		}
 	})
 }
+
+func TestUpcomingEventsComeFromTheKeptCalendars(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+
+		// Three days on, worked out from the agenda the page is given.
+		from, upTo := accounttest.Now, accounttest.Now.AddDate(0, 0, 3)
+		agenda, err := s.Agenda(t.Context(), a.Name, from.Format(time.RFC3339), upTo.Format(time.RFC3339))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want []string
+		declined := 0
+		for _, e := range agenda.Events {
+			starts, ends := calendar.Span(e, time.Local)
+			if !ends.After(from) || starts.After(upTo) {
+				continue
+			}
+			if e.Response == "declined" || e.Status == "cancelled" {
+				declined++
+				continue
+			}
+			want = append(want, e.CalendarID+"/"+e.ID)
+		}
+		var got []string
+		for _, d := range Upcoming(t.Context(), s, from, upTo) {
+			if d.Account != a.Name || d.Email != a.Email || !d.At.Equal(d.Starts) {
+				t.Errorf("%+v: not as an event of the account, at its start", d)
+			}
+			got = append(got, d.CalendarID+"/"+d.EventID)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if len(want) == 0 || !slices.Equal(got, want) {
+			t.Errorf("upcoming %v, want %v (%d declined left out)", got, want, declined)
+		}
+	})
+}

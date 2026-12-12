@@ -4,11 +4,13 @@ import (
 	"context"
 	"log"
 	"sync/atomic"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 
 	"github.com/risadams/inkling/internal/about"
+	"github.com/risadams/inkling/internal/accounts"
 	"github.com/risadams/inkling/internal/notify"
 	"github.com/risadams/inkling/internal/shell"
 )
@@ -61,7 +63,7 @@ func (d *desktop) OnPress(pressed func(notify.Press)) {
 			log.Printf("notifications: what was pressed could not be read: %v", result.Error)
 			return
 		}
-		press := notify.Press{Kind: result.Response.CategoryID, Button: result.Response.ActionIdentifier}
+		press := notify.Press{ID: result.Response.ID, Kind: result.Response.CategoryID, Button: result.Response.ActionIdentifier}
 		if press.Button == notifications.DefaultActionIdentifier {
 			press.Button = ""
 		}
@@ -97,12 +99,22 @@ func (l *notificationsLifecycle) ServiceShutdown() error {
 	return l.desktop.service.ServiceShutdown()
 }
 
-// addTestNotification puts Send a test notification in the tray menu, and has the buttons on
-// that notification reach Inkling. The tray is where it has to be: the point is that a button
-// reaches Inkling while its window is closed.
-func addTestNotification(app *application.App, inkling *shell.Shell, notices *desktop) {
+// addNotifications shows reminders of events, puts Send a test notification in the tray
+// menu, and has the buttons on either reach Inkling. The tray is where the test has to be: the
+// point is that a button reaches Inkling while its window is closed.
+func addNotifications(app *application.App, inkling *shell.Shell, notices *desktop, service *accounts.Service) {
 	trial := notify.NewTrial(notices, inkling.Open)
+	join := func(account, calendarID, eventID string) error {
+		return service.Join(context.Background(), account, calendarID, eventID)
+	}
+	reminders := notify.NewReminders(notices, join, inkling.Open)
 	notices.OnPress(func(press notify.Press) {
+		if handled, err := reminders.Pressed(press); handled {
+			if err != nil {
+				log.Printf("notifications: joining a call: %v", err)
+			}
+			return
+		}
 		if err := trial.Pressed(press); err != nil {
 			log.Printf("notifications: answering a press: %v", err)
 		}
@@ -116,4 +128,28 @@ func addTestNotification(app *application.App, inkling *shell.Shell, notices *de
 				Show()
 		}
 	}})
+	go followReminders(service, reminders)
 }
+
+// followReminders shows the reminders of events as they come due, from the calendars kept on
+// this computer, every so often until Inkling ends. A reminder due in the moments before it
+// started still shows.
+func followReminders(service *accounts.Service, reminders *notify.Reminders) {
+	last := time.Now().Add(-reminderGrace)
+	for {
+		now := time.Now()
+		if err := reminders.Show(accounts.Reminders(context.Background(), service, last, now), now); err != nil {
+			log.Printf("notifications: reminders: %v", err)
+		} else {
+			last = now
+		}
+		time.Sleep(reminderEvery)
+	}
+}
+
+// reminderEvery is how often the calendars are looked at for reminders, and reminderGrace how
+// long before Inkling started one that came due still shows.
+const (
+	reminderEvery = 20 * time.Second
+	reminderGrace = 2 * time.Minute
+)

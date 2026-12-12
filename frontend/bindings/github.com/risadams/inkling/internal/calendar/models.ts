@@ -36,6 +36,12 @@ export interface Calendar {
      * by its name in the time zone database
      */
     "timeZone": string;
+
+    /**
+     * Reminders are how many minutes before its events start the calendar reminds of them on
+     * screen, for an event that has none of its own.
+     */
+    "reminders": number[] | null;
 }
 
 /**
@@ -129,6 +135,14 @@ export interface Event {
      * what the account answered, if it is invited
      */
     "response": string;
+
+    /**
+     * Reminders are how many minutes before it starts it reminds on screen, when it has its
+     * own; OwnReminders says it has, an empty list then meaning none at all. Without, its
+     * calendar's are its.
+     */
+    "reminders": number[] | null;
+    "ownReminders": boolean;
 }
 
 /**

@@ -41,6 +41,8 @@ type Notification struct {
 
 // Press is what the user did with a notification.
 type Press struct {
+	// ID is the notification's, as it was shown.
+	ID string
 	// Kind is the kind of the notification, as it was shown.
 	Kind string
 	// Button is the ID of the button pressed. It is empty when the notification itself was

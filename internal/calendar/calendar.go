@@ -62,6 +62,9 @@ type Calendar struct {
 	Access   string `json:"access"`   // owner, writer, reader or freeBusyReader
 	Shown    bool   `json:"shown"`    // whether the user shows it in Google Calendar
 	TimeZone string `json:"timeZone"` // by its name in the time zone database
+	// Reminders are how many minutes before its events start the calendar reminds of them on
+	// screen, for an event that has none of its own.
+	Reminders []int `json:"reminders"`
 }
 
 // Person is someone an event names.
@@ -97,6 +100,36 @@ type Event struct {
 	Organiser Person  `json:"organiser"` // whose event it is
 	Guests    []Guest `json:"guests"`    // everyone invited, the account among them; none when nobody is
 	Response  string  `json:"response"`  // what the account answered, if it is invited
+	// Reminders are how many minutes before it starts it reminds on screen, when it has its
+	// own; OwnReminders says it has, an empty list then meaning none at all. Without, its
+	// calendar's are its.
+	Reminders    []int `json:"reminders"`
+	OwnReminders bool  `json:"ownReminders"`
+}
+
+// RemindersOf are the minutes before an event starts that it reminds of it on screen: its
+// own, or its calendar's.
+func RemindersOf(e Event, c Calendar) []int {
+	if e.OwnReminders {
+		return e.Reminders
+	}
+	return c.Reminders
+}
+
+// reminders are reminders as the API gives them; only those that show on screen count.
+type reminders []struct {
+	Method  string `json:"method"`
+	Minutes int    `json:"minutes"`
+}
+
+func (r reminders) onScreen() []int {
+	var minutes []int
+	for _, each := range r {
+		if each.Method == "popup" {
+			minutes = append(minutes, each.Minutes)
+		}
+	}
+	return minutes
 }
 
 // Error is what Google answered when it refused a request.
@@ -121,15 +154,16 @@ func (p *Provider) Calendars(ctx context.Context) ([]Calendar, error) {
 		}
 		var answer struct {
 			Items []struct {
-				ID              string `json:"id"`
-				Summary         string `json:"summary"`
-				SummaryOverride string `json:"summaryOverride"`
-				BackgroundColor string `json:"backgroundColor"`
-				Primary         bool   `json:"primary"`
-				AccessRole      string `json:"accessRole"`
-				Selected        bool   `json:"selected"`
-				Hidden          bool   `json:"hidden"`
-				TimeZone        string `json:"timeZone"`
+				ID              string    `json:"id"`
+				Summary         string    `json:"summary"`
+				SummaryOverride string    `json:"summaryOverride"`
+				BackgroundColor string    `json:"backgroundColor"`
+				Primary         bool      `json:"primary"`
+				AccessRole      string    `json:"accessRole"`
+				Selected        bool      `json:"selected"`
+				Hidden          bool      `json:"hidden"`
+				TimeZone        string    `json:"timeZone"`
+				Defaults        reminders `json:"defaultReminders"`
 			} `json:"items"`
 			NextPageToken string `json:"nextPageToken"`
 		}
@@ -142,7 +176,7 @@ func (p *Provider) Calendars(ctx context.Context) ([]Calendar, error) {
 			}
 			all = append(all, Calendar{
 				ID: c.ID, Name: cmp.Or(c.SummaryOverride, c.Summary), Colour: c.BackgroundColor, Primary: c.Primary,
-				Access: c.AccessRole, Shown: c.Selected, TimeZone: c.TimeZone,
+				Access: c.AccessRole, Shown: c.Selected, TimeZone: c.TimeZone, Reminders: c.Defaults.onScreen(),
 			})
 		}
 		if page = answer.NextPageToken; page == "" {
@@ -178,6 +212,10 @@ type event struct {
 		ResponseStatus string `json:"responseStatus"`
 		Optional       bool   `json:"optional"`
 	} `json:"attendees"`
+	Reminders *struct {
+		UseDefault bool      `json:"useDefault"`
+		Overrides  reminders `json:"overrides"`
+	} `json:"reminders"`
 }
 
 type when struct {
@@ -232,6 +270,11 @@ func (e event) read(calendarID string) Event {
 		ID: e.ID, CalendarID: calendarID, Summary: e.Summary, Location: e.Location, Notes: e.Description,
 		Status: e.Status, Repeats: e.Recurring != "", Series: e.Recurring, Meeting: e.HangoutLink,
 		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
+	}
+	// Left out, or useDefault, they are the calendar's; useDefault false with no overrides is
+	// none at all.
+	if r := e.Reminders; r != nil && !r.UseDefault {
+		out.OwnReminders, out.Reminders = true, r.Overrides.onScreen()
 	}
 	if e.Start.DateTime == "" {
 		out.AllDay, out.Start, out.End = true, e.Start.Date, e.End.Date

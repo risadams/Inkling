@@ -1402,3 +1402,55 @@ test('acts on several conversations at once, each in its own account', async ({ 
   await expect(tools).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('does what is typed in the command palette', async ({ page, open, errors }) => {
+  const work = account({ stage: 'done' })
+  const home = account({ name: 'b0123456789', email: 'two@example.org', stage: 'done' })
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [work, home] }),
+    'accounts.Folders': () => [
+      { id: 'INBOX', name: 'Inbox', system: true, unread: 0, total: 2 },
+      { id: 'SENT', name: 'Sent', system: true, unread: 0, total: 1 },
+      { id: 'Label_1', name: 'Projects/Harbour', system: false, unread: 0, total: 1 },
+    ],
+    'accounts.List': () => listing([conversation(2), conversation(1)]),
+    'accounts.Act': () => ({}),
+  })
+  const palette = page.getByRole('dialog', { name: 'Commands' })
+  const box = palette.getByRole('combobox', { name: 'Type a command' })
+  await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(2)
+
+  // Ctrl+K opens it with every command; typing narrows them; Enter runs the first.
+  await page.keyboard.press('Control+k')
+  await expect(box).toBeFocused()
+  await box.fill('harb')
+  await expect(palette.getByRole('option')).toHaveText([/Go to Harbour/])
+  await box.press('Enter')
+  await expect(palette).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects/Harbour')
+  expect(backend.calls).toContainEqual(['accounts.List', work.name, 'Label_1', '', 100])
+
+  // Down moves through them; another account by its address.
+  await page.keyboard.press('Control+k')
+  await box.fill('switch')
+  await box.press('ArrowDown')
+  await expect(palette.getByRole('option', { selected: true })).toContainText('two@example.org')
+  await box.press('Enter')
+  await expect(page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: /^two@example.org/ })).toHaveAttribute('aria-current', 'true')
+
+  // What is chosen in the list can be acted on from it.
+  await page.getByRole('checkbox', { name: 'Choose Subject 2' }).click()
+  await page.keyboard.press('Control+k')
+  await box.fill('star chosen')
+  await expect(palette.getByRole('option')).toHaveText(['Star the chosen conversation'])
+  await palette.getByRole('option', { name: 'Star the chosen conversation' }).click()
+  await expect.poll(() => backend.calls).toContainEqual(['accounts.Act', home.name, 't2', 'star'])
+
+  // Nothing matches, and Escape closes it.
+  await page.keyboard.press('Control+k')
+  await box.fill('zzz')
+  await expect(palette).toContainText('No command matches.')
+  await box.press('Escape')
+  await expect(palette).toHaveCount(0)
+  expect(errors).toEqual([])
+})

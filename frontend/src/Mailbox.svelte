@@ -18,6 +18,8 @@
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import Mark from './lib/Mark.svelte'
+  import Palette from './lib/Palette.svelte'
+  import type { Command } from './lib/palette'
 
   let {
     accounts,
@@ -120,7 +122,15 @@
     if (reading) lastRead = reading
   })
   let helping = $state(false)
+  // The command palette, on Ctrl+K (Command+K on a Mac), wherever the focus is.
+  let paletteOpen = $state(false)
   function onKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      paletteOpen = !paletteOpen
+      e.preventDefault()
+      return
+    }
+    if (paletteOpen) return
     const key = shortcut(e)
     if (!key || !selected) return
     if (helping) {
@@ -418,9 +428,55 @@
     const timer = setInterval(() => void loadInbox(name), 5000)
     return () => clearInterval(timer)
   })
+
+  // What the command palette offers: everything the shell's buttons and keys do, the chosen
+  // account's folders, the other accounts, and what can be done to the conversations chosen.
+  const commands = $derived.by((): Command[] => {
+    if (!selected) return []
+    const list: Command[] = [
+      { label: 'Compose', keys: 'c', run: () => ((composing = blank()), (settingsOpen = false), (calendarOpen = false)) },
+      {
+        label: 'Search mail',
+        keys: '/',
+        run: () => {
+          calendarOpen = false
+          settingsOpen = false
+          setTimeout(() => searchBox?.focus())
+        },
+      },
+    ]
+    if (accounts.length > 1) list.push({ label: 'Go to the shared inbox', run: showShared })
+    for (const f of folders) list.push({ label: `Go to ${f.system ? f.name : f.name.split('/').at(-1)}`, hint: f.system ? undefined : f.name, run: () => showFolder(f.id) })
+    for (const a of accounts) if (a.name !== selected.name || shared) list.push({ label: 'Switch to account', hint: a.email, run: () => pick(a.name) })
+    if (picked.size > 0) {
+      const n = pickedRows.length
+      const them = n === 1 ? 'the chosen conversation' : `the ${n} chosen conversations`
+      if (shared || (!searched && folder === 'INBOX')) list.push({ label: `Archive ${them}`, run: () => void actOnPicked('archive') })
+      list.push(
+        { label: `Delete ${them}`, run: () => void actOnPicked('trash') },
+        { label: `Mark ${them} read`, run: () => void actOnPicked('read') },
+        { label: `Mark ${them} unread`, run: () => void actOnPicked('unread') },
+        { label: `Star ${them}`, run: () => void actOnPicked('star') },
+        { label: `Unstar ${them}`, run: () => void actOnPicked('unstar') },
+        { label: 'Let go of the chosen conversations', keys: 'Esc', run: () => picked.clear() },
+      )
+    }
+    if (reading) list.push({ label: 'Close the conversation', keys: 'u', run: () => (reading = '') })
+    list.push(calendarOpen ? { label: 'Show mail', run: showMail } : { label: 'Show the calendar', run: openCalendar })
+    if (!selected.needsSignIn && selected.stage === 'done') list.push({ label: 'Check for new mail', run: () => void checkNow(selected.name) })
+    list.push(
+      { label: 'Accounts and settings', run: () => ((settingsOpen = true), (calendarOpen = false)) },
+      { label: 'Add an account', run: () => void signIn() },
+      { label: 'Keyboard shortcuts', keys: '?', run: () => (helping = true) },
+    )
+    return list
+  })
 </script>
 
 <svelte:window onkeydown={onKey} />
+{#if paletteOpen}
+  <Palette commands={commands} close={() => (paletteOpen = false)} />
+{/if}
 {#if helping}
   <div class="help" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
     <h2>Keyboard shortcuts</h2>

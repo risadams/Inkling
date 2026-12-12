@@ -41,5 +41,6 @@ export const SHORTCUTS: [string, string][] = [
   ['a', 'Reply all'],
   ['f', 'Forward'],
   ['u', 'Back to the list'],
+  ['Ctrl+K', 'Commands (Command+K on a Mac)'],
   ['?', 'These shortcuts'],
 ]

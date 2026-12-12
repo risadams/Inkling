@@ -18,7 +18,7 @@ test("warns as the files near Gmail's 25 MB, and stops Send past it", async ({ p
   await page.getByRole('button', { name: 'Compose' }).click()
   const compose = page.getByRole('article', { name: 'New message' })
   await compose.getByLabel('To').fill('friend@example.com')
-  const send = compose.getByRole('button', { name: 'Send' })
+  const send = compose.getByRole('button', { name: 'Send', exact: true })
   const near = compose.getByRole('status').filter({ hasText: 'close to the 25 MB' })
 
   // Near the limit: told how much more fits, and Send still on.
@@ -77,7 +77,7 @@ test('writes rich text as Markdown is typed, and sends it with the text beside i
   await expect(message.locator('a')).toHaveAttribute('href', 'https://example.org/plan')
   await expect(message.locator('blockquote')).toHaveText('Quoted')
 
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const sent = backend.calls.find(([m]) => m === 'accounts.Send')![2] as { html: string; text: string }
   expect(sent.html).toContain('<strong>world</strong>')

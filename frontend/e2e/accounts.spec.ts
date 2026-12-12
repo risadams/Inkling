@@ -466,14 +466,14 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   await expect(compose.getByLabel('From')).toHaveValue('user@example.com')
   await compose.getByLabel('To').fill('friend@example.com, not an address')
   await expect(compose.getByRole('alert')).toHaveText('Not an address: not an address')
-  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(compose.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
   await compose.getByLabel('To').fill('Friend <friend@example.com>')
   await compose.getByRole('button', { name: 'Cc and Bcc' }).click()
   await compose.getByLabel('Bcc').fill('quiet@example.com')
   await compose.getByLabel('From').selectOption('alias@example.com')
   await compose.getByLabel('Subject').fill('Hello')
   await compose.getByLabel('Message').fill('Hi there')
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   await expect(compose).toHaveCount(0)
   const first = backend.calls.find(([m]) => m === 'accounts.Send')
@@ -495,7 +495,7 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   await expect(reply.getByLabel('Subject')).toHaveValue('Re: Plans')
   // Rich text, the original quoted as a quote.
   await expect(reply.getByLabel('Message').locator('blockquote')).toContainText('Body')
-  await reply.getByRole('button', { name: 'Send' }).click()
+  await reply.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const second = backend.calls.filter(([m]) => m === 'accounts.Send')[1]
   expect(second?.[2]).toMatchObject({ threadId: 't1', inReplyTo: '<m1@example.com>', subject: 'Re: Plans' })
@@ -627,12 +627,12 @@ test('attaches files Go holds, removes one, and sends the rest by their IDs', as
   // Too much together: Send stays off until one goes.
   await compose.getByRole('button', { name: 'Attach files' }).click()
   await expect(compose.getByRole('alert')).toContainText('Gmail takes at most 25 MB')
-  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(compose.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
   await files.getByRole('button', { name: 'Remove film.mov' }).click()
   await files.getByRole('button', { name: 'Remove notes.txt' }).click()
   await expect(files.getByRole('listitem')).toHaveText([/scan\.pdf/])
 
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const sent = backend.calls.find(([m]) => m === 'accounts.Send')?.[2] as { files: { id: string }[] }
   expect(sent.files.map((f) => f.id)).toEqual(['f2'])
@@ -666,9 +666,9 @@ test('forwards a message, with its files, to someone new', async ({ page, open, 
   await expect(compose.getByLabel('Subject')).toHaveValue('Fwd: Plans')
   await expect(compose.getByLabel('To')).toHaveValue('')
   await expect(compose.getByRole('list', { name: 'Attached files' }).getByRole('listitem')).toHaveText([/plan\.pdf/])
-  await expect(compose.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(compose.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
   await compose.getByLabel('To').fill('friend@example.com')
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
   const sent = backend.calls.find(([m]) => m === 'accounts.Send')?.[2] as { to: { email: string }[]; files: { id: string }[]; threadId: string }
   expect(sent.to.map((a) => a.email)).toEqual(['friend@example.com'])
@@ -1571,7 +1571,7 @@ test('holds a message before it goes: Undo takes it back, Send now and the wait 
   let compose = page.getByRole('article', { name: 'New message' })
   await compose.getByLabel('To').fill('friend@example.com')
   await compose.getByLabel('Message').fill('See you soon')
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   // Saved to Drafts first, then held: nothing sent yet.
   await expect(compose).toHaveCount(0)
   await expect(status).toContainText('Sending in 10 s.')
@@ -1588,7 +1588,7 @@ test('holds a message before it goes: Undo takes it back, Send now and the wait 
   expect(sends()).toEqual([])
 
   // Sent again, it goes when the wait is over, as the saved draft.
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(status).toContainText('Sending in 10 s.')
   await page.clock.runFor(10_000)
   await expect(status).toHaveText('Sent.')
@@ -1600,7 +1600,7 @@ test('holds a message before it goes: Undo takes it back, Send now and the wait 
   await page.getByRole('button', { name: 'Compose' }).click()
   compose = page.getByRole('article', { name: 'New message' })
   await compose.getByLabel('To').fill('friend@example.com')
-  await compose.getByRole('button', { name: 'Send' }).click()
+  await compose.getByRole('button', { name: 'Send', exact: true }).click()
   await status.getByRole('button', { name: 'Send now' }).click()
   await expect(page.getByRole('article', { name: 'Draft' }).getByRole('alert')).toHaveText(/^Not sent: .*Google is busy\.$/)
   expect(sends()).toHaveLength(2)

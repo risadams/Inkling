@@ -9,7 +9,8 @@
   import { Service as DefaultMail } from '../bindings/github.com/risadams/inkling/internal/defaultmail'
   import type { State as DefaultMailState } from '../bindings/github.com/risadams/inkling/internal/defaultmail/models'
   import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-  import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
+  import type { Conversation, Scheduled } from '../bindings/github.com/risadams/inkling/internal/store/models'
+  import { when as laterWhen } from './lib/snooze'
   import type { CancellablePromise } from '@wailsio/runtime'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -260,6 +261,44 @@
   }
   let sentNote = $state(false)
 
+  // Messages waiting to be sent later, in every account: read again as the accounts change.
+  // One whose time went by unsent, as when Inkling was closed, asks whether it still goes.
+  let waiting = $state<{ account: string; email: string; m: Scheduled }[]>([])
+  let waitingFailed = $state('')
+  let laterNote = $state('')
+  async function loadWaiting() {
+    const ready = accounts.filter((a) => a.stage === 'done' && !a.needsSignIn)
+    const lists = await Promise.all(
+      ready.map((a) =>
+        Accounts.Scheduled(a.name).then(
+          (list) => (list ?? []).map((m) => ({ account: a.name, email: a.email, m })),
+          () => [],
+        ),
+      ),
+    )
+    waiting = lists.flat().sort((x, y) => +new Date(x.m.at) - +new Date(y.m.at))
+  }
+  $effect(() => {
+    void accounts
+    void untrack(loadWaiting)
+  })
+  function wasScheduled(at: Date) {
+    closeCompose()
+    laterNote = `It goes ${laterWhen(at)}. It waits in Drafts until then.`
+    setTimeout(() => (laterNote = ''), 8000)
+    void loadWaiting()
+  }
+  async function sendWaiting(w: { account: string; m: Scheduled }, now: boolean) {
+    waitingFailed = ''
+    try {
+      await (now ? Accounts.SendNow(w.account, w.m.draftId) : Accounts.DontSend(w.account, w.m.draftId))
+    } catch (error) {
+      waitingFailed = reason(error)
+    }
+    void loadWaiting()
+    changed()
+  }
+
   // What was just done to conversations that took them out of the list, with its undoing.
   let done = $state<{ text: string; items: Acted[]; undo: string } | null>(null)
   let doneTimer: ReturnType<typeof setTimeout> | undefined
@@ -496,6 +535,7 @@
   // The list for the account chosen, or for all of them in the shared inbox. `name` is the
   // account chosen when the read began; a read for one no longer shown is dropped.
   async function loadInbox(name: string) {
+    void loadWaiting()
     const shown = listed
     const finding = searched
     const all = shared
@@ -1012,6 +1052,27 @@
           {:else if sentNote}
             <p class="done" role="status">Sent.</p>
           {/if}
+          {#if laterNote}<p class="done" role="status">{laterNote}</p>{/if}
+          {#if waiting.length}
+            <section class="waiting" aria-label="Waiting to send">
+              <h3 class="meta">Waiting to send</h3>
+              {#each waiting as w (w.account + w.m.draftId)}
+                <p>
+                  <span class="subject">{w.m.subject}</span>
+                  {#if accounts.length > 1}<span class="meta">{w.email}</span>{/if}
+                  {#if w.m.missed}
+                    <span class="meta">Its time, {laterWhen(new Date(w.m.at))}, went by while Inkling was closed.</span>
+                    <button class="link" onclick={() => void sendWaiting(w, true)}>Send now</button>
+                    <button class="link" onclick={() => void sendWaiting(w, false)}>Leave it in Drafts</button>
+                  {:else}
+                    <span class="meta">{laterWhen(new Date(w.m.at))}</span>
+                    <button class="link" onclick={() => void sendWaiting(w, false)}>Don't send</button>
+                  {/if}
+                </p>
+              {/each}
+              {#if waitingFailed}<p class="problem" role="alert">{waitingFailed}</p>{/if}
+            </section>
+          {/if}
           {#if done}
             <p class="done" role="status">{done.text} <button class="link" onclick={undo}>Undo</button></p>
           {/if}
@@ -1063,7 +1124,7 @@
         </section>
         {#if selected && composing}
           {#key composing}
-            <Compose account={composingIn || here} draft={composing} close={closeCompose} sent={wasSent} hold={holdFor} problem={composeProblem} />
+            <Compose account={composingIn || here} draft={composing} close={closeCompose} sent={wasSent} later={wasScheduled} hold={holdFor} problem={composeProblem} />
           {/key}
         {:else if selected && reading}
           {#key here}
@@ -1516,6 +1577,27 @@
   .more {
     margin: 12px 16px 16px;
     align-self: flex-start;
+  }
+  .waiting {
+    margin: 0 16px 10px;
+    padding: 6px 10px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+  }
+  .waiting h3 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .waiting p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 2px 0;
+  }
+  .waiting .subject {
+    font-weight: 500;
   }
   .done {
     margin: 0 16px 10px;

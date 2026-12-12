@@ -458,6 +458,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 		// the changes, so one moved elsewhere meanwhile stays where it went.
 		if err == nil {
 			n += s.wake(ctx, db, provider)
+			n += s.sendDue(ctx, db, provider)
 		}
 		if errors.Is(err, mail.ErrTooOld) {
 			// Gmail no longer keeps changes from that far back: the store is checked against

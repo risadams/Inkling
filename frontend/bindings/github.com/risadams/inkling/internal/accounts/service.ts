@@ -134,6 +134,13 @@ export function DiscardDraft(name: string, draftID: string): $CancellablePromise
 }
 
 /**
+ * DontSend forgets when a message was to be sent. It stays in Drafts.
+ */
+export function DontSend(name: string, draftID: string): $CancellablePromise<void> {
+    return $Call.ByID(3450153538, name, draftID);
+}
+
+/**
  * EditDraft opens a draft kept in Drafts for the user to go on writing: what the store keeps
  * of it, and the Gmail draft it is (5 units a page of drafts). Bcc isn't kept, so it is
  * empty.
@@ -432,6 +439,14 @@ export function SaveSettings(text: string): $CancellablePromise<string> {
 }
 
 /**
+ * Scheduled lists the account's messages waiting to be sent, soonest first; those whose time
+ * went by unsent say so.
+ */
+export function Scheduled(name: string): $CancellablePromise<store$0.Scheduled[] | null> {
+    return $Call.ByID(1226641914, name);
+}
+
+/**
  * Search finds an account's conversations by the words typed, newest first: in subjects, in
  * who wrote and was written to, and in the text of messages whose bodies are kept (the last
  * month, by default). At most limit, up to 200. Words are matched as they begin, so "inv"
@@ -467,6 +482,21 @@ export function SearchGmail(name: string, typed: string, limit: number): $Cancel
  */
 export function Send(name: string, d: compose$0.Draft): $CancellablePromise<void> {
     return $Call.ByID(3662043333, name, d);
+}
+
+/**
+ * SendLater saves a message as a draft (15 units) to send at a time still to come, as
+ * RFC 3339. It goes to somebody, from one of the account's addresses, as Send does.
+ */
+export function SendLater(name: string, d: compose$0.Draft, at: string): $CancellablePromise<void> {
+    return $Call.ByID(1922866249, name, d, at);
+}
+
+/**
+ * SendNow sends a message waiting to be sent, now (100 units).
+ */
+export function SendNow(name: string, draftID: string): $CancellablePromise<void> {
+    return $Call.ByID(3661139607, name, draftID);
 }
 
 /**

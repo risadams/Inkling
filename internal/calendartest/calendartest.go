@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -36,9 +35,10 @@ type Calendar struct {
 
 	mu       sync.Mutex
 	requests []string
-	refuse   []int             // the statuses to answer the next requests with
-	unshown  map[string]bool   // calendars the user doesn't show, by ID
-	answers  map[string]string // what the account answered invitations, by the event's ID
+	refuse   []int            // the statuses to answer the next requests with
+	unshown  map[string]bool  // calendars the user doesn't show, by ID
+	answers  map[string]given // what the account answered invitations, by the event's ID: one time, or a whole series
+	given    int              // answers given so far
 }
 
 // New serves account's calendars.
@@ -302,19 +302,35 @@ func problem(status int, reason, message string) *http.Response {
 	return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(bytes.NewReader(body))}
 }
 
-// answered is what the account answered the invitation to an event, by its ID, if it has.
+// given is an answer, and when it was given, to tell which of two came last.
+type given struct {
+	answer string
+	order  int
+}
+
+// answered is what the account answered the invitation to an event, by its ID, if it has:
+// to that time, or to its series, whichever it answered last.
 func (c *Calendar) answered(id string) (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a, ok := c.answers[id]
-	return a, ok
+	if series, _, repeats := strings.Cut(id, "_"); repeats {
+		if s, ok2 := c.answers[series]; ok2 && (!ok || s.order > a.order) {
+			a, ok = s, true
+		}
+	}
+	return a.answer, ok
 }
 
 // Answers lists what the account answered invitations, by the event's ID.
 func (c *Calendar) Answers() map[string]string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return maps.Clone(c.answers)
+	out := map[string]string{}
+	for id, a := range c.answers {
+		out[id] = a.answer
+	}
+	return out
 }
 
 // find is an event of a calendar, by its ID: one that doesn't repeat, or one time of one that
@@ -333,10 +349,16 @@ func (c *Calendar) find(calendarID, id string) (instance, bool) {
 		if e.Status == "cancelled" || !strings.HasPrefix(id, e.ID) {
 			continue
 		}
-		if len(e.Recurrence) == 0 {
-			if id == e.ID {
-				return c.instance(e, e.Start, loc), true
+		if id == e.ID {
+			// The event itself: for one that repeats, its series, as its first time shows it.
+			in := c.instance(e, e.Start, loc)
+			if len(e.Recurrence) > 0 {
+				in.json["id"], in.json["recurrence"] = e.ID, e.Recurrence
+				delete(in.json, "recurringEventId")
 			}
+			return in, true
+		}
+		if len(e.Recurrence) == 0 {
 			continue
 		}
 		layout := "20060102T150405Z"
@@ -407,9 +429,10 @@ func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Respons
 	}
 	c.mu.Lock()
 	if c.answers == nil {
-		c.answers = map[string]string{}
+		c.answers = map[string]given{}
 	}
-	c.answers[id] = answer
+	c.given++
+	c.answers[id] = given{answer, c.given}
 	c.mu.Unlock()
 	return c.event(calendarID, id)
 }

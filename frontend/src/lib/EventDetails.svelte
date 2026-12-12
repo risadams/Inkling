@@ -13,13 +13,15 @@
     ['declined', 'No'],
   ]
   let answering = $state('')
+  // For a repeating event: whether the answer is for every time, or this one.
+  let every = $state(false)
   // As the event says, until the user answers here.
   let mine = $derived(event.response)
   async function respond(response: string) {
     answering = response
     failed = ''
     try {
-      await Accounts.Respond(account, event.calendarId, event.id, response)
+      await Accounts.Respond(account, event.calendarId, event.id, response, every)
       mine = response
       answered()
     } catch (error) {
@@ -60,8 +62,13 @@
     {#each ANSWERS as [value, label] (value)}
       <button class="quiet" aria-pressed={mine === value} disabled={answering !== ''} onclick={() => respond(value)}>{answering === value ? '…' : label}</button>
     {/each}
-    {#if event.repeats}<span class="meta small">This time only</span>{/if}
   </div>
+  {#if event.series}
+    <div class="scope" role="radiogroup" aria-label="Answer for">
+      <label><input type="radio" name="scope-{event.calendarId}-{event.id}" checked={!every} onchange={() => (every = false)} /> This time</label>
+      <label><input type="radio" name="scope-{event.calendarId}-{event.id}" checked={every} onchange={() => (every = true)} /> Every time</label>
+    </div>
+  {/if}
 {/if}
 <dl>
   {#if event.location}<dt>Where</dt><dd>{event.location}</dd>{/if}
@@ -86,6 +93,13 @@
     gap: 6px;
     margin: 6px 0 4px 14px;
     font-size: 13px;
+  }
+  .scope {
+    display: flex;
+    gap: 12px;
+    margin: 0 0 4px 14px;
+    font-size: 12px;
+    color: var(--ink-mute);
   }
   .going [aria-pressed='true'] {
     background: var(--paper-deep);

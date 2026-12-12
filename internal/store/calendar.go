@@ -143,32 +143,50 @@ func (s *Store) Event(ctx context.Context, calendarID, id string) (e calendar.Ev
 }
 
 // SetResponse keeps what the account answered the invitation to a kept event, as Google has
-// taken it. An event that isn't kept is passed over.
-func (s *Store) SetResponse(ctx context.Context, calendarID, id, response string) error {
+// taken it: to the event with that ID, or, with every, to every kept time of the repeating
+// event with that ID. Events that aren't kept are passed over.
+func (s *Store) SetResponse(ctx context.Context, calendarID, id, response string, every bool) error {
+	query := `SELECT id, data FROM events WHERE calendar = ? AND id = ?`
+	if every {
+		query = `SELECT id, data FROM events WHERE calendar = ? AND json_extract(data, '$.series') = ?`
+	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var data string
-		err := tx.QueryRowContext(ctx, `SELECT data FROM events WHERE calendar = ? AND id = ?`, calendarID, id).Scan(&data)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
+		rows, err := tx.QueryContext(ctx, query, calendarID, id)
 		if err != nil {
 			return err
 		}
-		var e calendar.Event
-		if err := json.Unmarshal([]byte(data), &e); err != nil {
+		changed := map[string]string{}
+		for rows.Next() {
+			var eventID, data string
+			var e calendar.Event
+			if err = rows.Scan(&eventID, &data); err == nil {
+				err = json.Unmarshal([]byte(data), &e)
+			}
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
+			e.Response = response
+			for i := range e.Guests {
+				if e.Guests[i].Self {
+					e.Guests[i].Response = response
+				}
+			}
+			out, err := json.Marshal(e)
+			if err != nil {
+				_ = rows.Close()
+				return err
+			}
+			changed[eventID] = string(out)
+		}
+		if err := rows.Close(); err != nil {
 			return err
 		}
-		e.Response = response
-		for i := range e.Guests {
-			if e.Guests[i].Self {
-				e.Guests[i].Response = response
+		for eventID, data := range changed {
+			if _, err := tx.ExecContext(ctx, `UPDATE events SET data = ? WHERE calendar = ? AND id = ?`, data, calendarID, eventID); err != nil {
+				return err
 			}
 		}
-		changed, err := json.Marshal(e)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE events SET data = ? WHERE calendar = ? AND id = ?`, string(changed), calendarID, id)
-		return err
+		return nil
 	})
 }

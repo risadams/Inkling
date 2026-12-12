@@ -884,7 +884,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
         events: [
           event('h1', 'holidays@group.v.calendar.example', 'Founders Day', date(2), date(3)),
           event('s1', 'user@example.com', 'Stand-up', at(2, 9), at(2, 9, 15), {
-            repeats: true, location: 'Room 4', meeting: 'https://meet.example/abc',
+            repeats: true, series: 's', location: 'Room 4', meeting: 'https://meet.example/abc',
             notes: '<b>Bring</b> notes<br>and coffee<script>window.ran = 1</script>',
             guests: [{ ...me, response: 'accepted', optional: false }, { name: 'Sam Field', email: 'sam@example.com', self: false, response: 'accepted', optional: false }],
             organiser: { name: 'Sam Field', email: 'sam@example.com', self: false }, response: standUp,
@@ -913,6 +913,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(day(3)).toContainText('Review')
   await day(3).getByText('Review').click()
   await expect(day(3).getByRole('group', { name: 'Going?' })).toHaveCount(0) // the account's own event
+  await expect(day(3).getByRole('radiogroup')).toHaveCount(0)
   await day(3).getByText('Review').click()
   await expect(day(3).locator('.declined')).toHaveCount(1)
   await expect(day(4)).toContainText('Not answered')
@@ -929,12 +930,17 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   // Invited by someone else: answered from here, and the week read again.
   const going = details.getByRole('group', { name: 'Going?' })
   await expect(going.getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(going).toContainText('This time only')
+  const scope = details.getByRole('radiogroup', { name: 'Answer for' })
+  await expect(scope.getByRole('radio', { name: 'This time' })).toBeChecked()
   const before = agendas().length
   await going.getByRole('button', { name: 'Maybe' }).click()
   await expect(going.getByRole('button', { name: 'Maybe' })).toHaveAttribute('aria-pressed', 'true')
-  expect(backend.calls).toContainEqual(['accounts.Respond', 'a0123456789', 'user@example.com', 's1', 'tentative'])
+  expect(backend.calls).toContainEqual(['accounts.Respond', 'a0123456789', 'user@example.com', 's1', 'tentative', false])
   await expect.poll(() => agendas().length).toBeGreaterThan(before)
+  await scope.getByRole('radio', { name: 'Every time' }).check()
+  await going.getByRole('button', { name: 'Yes' }).click()
+  await expect.poll(() => backend.calls.filter((c) => c[0] === 'accounts.Respond').at(-1)).toEqual(['accounts.Respond', 'a0123456789', 'user@example.com', 's1', 'accepted', true])
+  await scope.getByRole('radio', { name: 'This time' }).check()
   await going.getByRole('button', { name: 'No' }).click()
   await expect(details.getByRole('alert')).toContainText("Couldn't answer")
   await expect(details.getByRole('alert')).toContainText('Google is busy')

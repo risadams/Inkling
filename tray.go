@@ -15,6 +15,8 @@ import (
 var (
 	//go:embed build/icons/tray.png
 	trayIcon []byte
+	//go:embed build/icons/tray-unread.png
+	trayUnread []byte
 	//go:embed build/icons/tray-template.png
 	trayTemplate []byte
 	//go:embed build/appicon.png
@@ -22,8 +24,10 @@ var (
 )
 
 // addTray puts Inkling's icon in the tray, which on macOS is the menu bar, with the menu the
-// shell asks for.
-func addTray(app *application.App, inkling *shell.Shell) {
+// shell asks for. It returns how to show the inboxes' unread count there: in the tooltip
+// everywhere; as a rose dot on the icon on Windows and Linux; as a number beside the icon in
+// the macOS menu bar.
+func addTray(app *application.App, inkling *shell.Shell) (showUnread func(int)) {
 	tray := app.SystemTray.New()
 	tray.SetTooltip(about.Name)
 	if runtime.GOOS == "darwin" {
@@ -48,5 +52,17 @@ func addTray(app *application.App, inkling *shell.Shell) {
 	// given no click handler.
 	if runtime.GOOS != "darwin" {
 		tray.OnClick(inkling.Open)
+	}
+
+	return func(unread int) {
+		tray.SetTooltip(shell.TrayTip(unread))
+		switch {
+		case runtime.GOOS == "darwin":
+			tray.SetLabel(shell.TrayCount(unread))
+		case unread > 0:
+			tray.SetIcon(trayUnread)
+		default:
+			tray.SetIcon(trayIcon)
+		}
 	}
 }

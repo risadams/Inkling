@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/risadams/inkling/internal/about"
 	"github.com/risadams/inkling/internal/accounts"
@@ -62,3 +63,20 @@ func startAccounts(service *accounts.Service) {
 		fmt.Fprintln(os.Stderr, "inkling:", err)
 	}
 }
+
+// followUnread keeps the tray's unread count current. The count is read from the accounts'
+// own databases, so reading it every few seconds costs nothing from Google's quota. It runs
+// until Inkling ends.
+func followUnread(service *accounts.Service, show func(int)) {
+	shown := -1
+	for {
+		if n := accounts.Unread(context.Background(), service); n != shown {
+			show(n)
+			shown = n
+		}
+		time.Sleep(unreadEvery)
+	}
+}
+
+// unreadEvery is how often the tray's unread count is read again.
+const unreadEvery = 5 * time.Second

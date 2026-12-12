@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The tray's icon while there is unread mail: the small sealed drop, with a rose dot. -->
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#f4ecdd"/>
+  <rect x="6" y="13" width="52" height="40" rx="6" fill="#1a5b6e"/>
+  <path d="M10.5 18.5 32 37.5l21.5-19" fill="none" stroke="#f4ecdd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 20C32 20 22.5 31.5 22.5 38a9.5 9.5 0 0 0 19 0C41.5 31.5 32 20 32 20Z" fill="#cb0162" stroke="#f4ecdd" stroke-width="5.5" stroke-linejoin="round" paint-order="stroke"/>
+  <circle cx="51" cy="13" r="11" fill="#cb0162" stroke="#f4ecdd" stroke-width="4" paint-order="stroke"/>
+</svg>

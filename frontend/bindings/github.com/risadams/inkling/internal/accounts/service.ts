@@ -328,6 +328,15 @@ export function Search(name: string, typed: string, limit: number): $Cancellable
 }
 
 /**
+ * SearchEvents finds the account's kept events with every word of words in their title,
+ * place, notes or people: those to come first, then those past; a repeating event once. It
+ * reads only this computer, so it finds what the account keeps, around today.
+ */
+export function SearchEvents(name: string, words: string): $CancellablePromise<calendar$0.Event[] | null> {
+    return $Call.ByID(2679438046, name, words);
+}
+
+/**
  * SearchGmail asks Gmail's own search for what was typed, in Gmail's syntax, and gives the
  * conversations it picks, newest first: at most limit, up to 100. Messages the store doesn't
  * keep yet are fetched without their bodies and kept, so the conversations can be listed and

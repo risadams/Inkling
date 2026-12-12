@@ -829,7 +829,16 @@ func (g *Gmail) ReplyTo(id, header string) {
 func FileOf(m accounttest.Message, n int) []byte {
 	a := m.Attachments[n]
 	seed := []byte(m.ID + "/" + a.Name + "\n")
-	return bytes.Repeat(seed, a.Size/len(seed)+1)[:a.Size]
+	data := bytes.Repeat(seed, a.Size/len(seed)+1)[:a.Size]
+	// A picture starts as its kind does, so what is sniffed from it agrees with its type.
+	copy(data, signatures[a.Type])
+	return data
+}
+
+// signatures are how files of a kind begin.
+var signatures = map[string][]byte{
+	"image/png":  []byte("\x89PNG\r\n\x1a\n"),
+	"image/jpeg": []byte("\xff\xd8\xff\xe0"),
 }
 
 // searching is as much of Gmail's search as the tests need: every term must be found, case

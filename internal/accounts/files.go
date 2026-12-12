@@ -3,9 +3,11 @@ package accounts
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,6 +90,37 @@ func (s *Service) OpenAttachment(ctx context.Context, name, threadID, messageID 
 	}
 	return s.o.OpenFile(path)
 }
+
+// PreviewAttachment fetches a picture a message brings (65 units) and gives it to show, as
+// a data: address. Only pictures a browser draws without running anything are shown: PNG,
+// JPEG, GIF and WebP, judged by what the file is, not by what the message says it is, and at
+// most 20 MB of them.
+func (s *Service) PreviewAttachment(ctx context.Context, name, threadID, messageID string, n int) (string, error) {
+	_, provider, err := s.connectedTo(name)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.attachmentName(ctx, name, threadID, messageID, n); err != nil {
+		return "", err
+	}
+	_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+	if err != nil {
+		return "", err
+	}
+	if len(data) > previewMost {
+		return "", errors.New("the picture is too large to show here: open it instead")
+	}
+	kind := http.DetectContentType(data)
+	if !slices.Contains(previewKinds, kind) {
+		return "", errors.New("this isn't a picture Inkling shows: open it instead")
+	}
+	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data), nil
+}
+
+// previewKinds are the pictures PreviewAttachment shows; previewMost is the largest, in bytes.
+var previewKinds = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+const previewMost = 20 << 20
 
 // openedFolder is where attachments opened in other apps are put, under the data folder. It
 // is emptied when Inkling starts: by then the apps that had them have read them.

@@ -273,3 +273,84 @@ func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d ca
 	}
 	return e, nil
 }
+
+// ownEvent finds an event the account organised, as kept, and what to change it through.
+func (s *Service) ownEvent(ctx context.Context, name, calendarID, eventID string) (*syncing, *calendar.Provider, *store.Store, calendar.Event, error) {
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return nil, nil, nil, calendar.Event{}, fmt.Errorf("there is no account %q", name)
+	}
+	y.mu.Lock()
+	p := y.calendar
+	y.mu.Unlock()
+	db := y.database()
+	if p == nil || db == nil {
+		return nil, nil, nil, calendar.Event{}, errors.New("the account isn't connected yet")
+	}
+	e, ok, err := db.Event(ctx, calendarID, eventID)
+	if err != nil {
+		return nil, nil, nil, calendar.Event{}, err
+	}
+	if !ok {
+		return nil, nil, nil, calendar.Event{}, errors.New("that event isn't kept here")
+	}
+	if !e.Organiser.Self {
+		return nil, nil, nil, calendar.Event{}, errors.New("only whoever organised an event can change it")
+	}
+	return y, p, db, e, nil
+}
+
+// UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
+// says. Google tells the guests; the event is kept as changed at once.
+func (s *Service) UpdateEvent(ctx context.Context, name, calendarID, eventID string, d calendar.Draft) (calendar.Event, error) {
+	if err := d.Check(); err != nil {
+		return calendar.Event{}, err
+	}
+	y, p, db, _, err := s.ownEvent(ctx, name, calendarID, eventID)
+	if err != nil {
+		return calendar.Event{}, err
+	}
+	e, err := p.Update(ctx, calendarID, eventID, d)
+	if err != nil {
+		return calendar.Event{}, err
+	}
+	if err := db.PutEvent(ctx, e); err != nil {
+		return e, err
+	}
+	kick(y)
+	return e, nil
+}
+
+// DeleteEvent deletes an event the user organised: this time of it, or if it repeats and every
+// is set, every time. Google tells the guests.
+func (s *Service) DeleteEvent(ctx context.Context, name, calendarID, eventID string, every bool) error {
+	y, p, db, e, err := s.ownEvent(ctx, name, calendarID, eventID)
+	if err != nil {
+		return err
+	}
+	id := eventID
+	if every {
+		if e.Series == "" {
+			return errors.New("that event doesn't repeat, as kept here")
+		}
+		id = e.Series
+	}
+	if err := p.Delete(ctx, calendarID, id); err != nil {
+		return err
+	}
+	if err := db.DeleteEvent(ctx, calendarID, id, every); err != nil {
+		return err
+	}
+	kick(y)
+	return nil
+}
+
+// kick has the account's calendars read again soon.
+func kick(y *syncing) {
+	select {
+	case y.calendarKick <- struct{}{}:
+	default:
+	}
+}

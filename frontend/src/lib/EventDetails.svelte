@@ -4,7 +4,39 @@
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
   import { reason } from './accounts'
 
-  let { event, account, answered = () => {} }: { event: Event; account: string; answered?: () => void } = $props()
+  let {
+    event,
+    account,
+    answered = () => {},
+    changeable = false,
+    edit = () => {},
+    deleted = () => {},
+  }: {
+    event: Event
+    account: string
+    answered?: () => void
+    // Whether the event is the user's to change: theirs, in a calendar they may write to.
+    changeable?: boolean
+    edit?: () => void
+    deleted?: () => void
+  } = $props()
+
+  // Deleting asks first, here, and for a repeating event which times.
+  let confirming = $state(false)
+  let deleting = $state(false)
+  async function remove(every: boolean) {
+    deleting = true
+    failed = ''
+    try {
+      await Accounts.DeleteEvent(account, event.calendarId, event.id, every)
+      confirming = false
+      deleted()
+    } catch (error) {
+      failed = `Couldn't delete it: ${reason(error)}`
+    } finally {
+      deleting = false
+    }
+  }
 
   // The account's answer to the invitation, if it is invited to someone else's event.
   const ANSWERS: [string, string][] = [
@@ -56,6 +88,25 @@
   const who = $derived(event.organiser.self ? 'You' : event.organiser.name || event.organiser.email)
 </script>
 
+{#if changeable}
+  <div class="changes">
+    <button class="quiet" onclick={edit}>Edit</button>
+    {#if confirming}
+      <span role="group" aria-label="Delete?">
+        Delete {event.series ? '' : 'this event'}{event.guests?.length ? ', and tell the guests' : ''}?
+        {#if event.series}
+          <button class="quiet" disabled={deleting} onclick={() => remove(false)}>This time</button>
+          <button class="quiet" disabled={deleting} onclick={() => remove(true)}>Every time</button>
+        {:else}
+          <button class="quiet" disabled={deleting} onclick={() => remove(false)}>Delete</button>
+        {/if}
+        <button class="quiet" disabled={deleting} onclick={() => (confirming = false)}>Keep it</button>
+      </span>
+    {:else}
+      <button class="quiet" onclick={() => (confirming = true)}>Delete</button>
+    {/if}
+  </div>
+{/if}
 {#if event.response && !event.organiser.self}
   <div class="going" role="group" aria-label="Going?">
     <span>Going?</span>
@@ -87,6 +138,14 @@
 {#if event.notes}<p class="notes">{notesText(event.notes)}</p>{/if}
 
 <style>
+  .changes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 6px 0 4px 14px;
+    font-size: 13px;
+  }
   .going {
     display: flex;
     align-items: center;

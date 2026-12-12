@@ -476,3 +476,119 @@ func TestMakingAnEventFromTheCalendar(t *testing.T) {
 		}
 	})
 }
+
+func TestChangingAndDeletingFromTheCalendar(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		from, to := accounttest.Now.AddDate(0, 0, -20).Format(time.RFC3339), accounttest.Now.AddDate(0, 0, 60).Format(time.RFC3339)
+		agenda, _ := s.Agenda(t.Context(), a.Name, from, to)
+		var mine string
+		for _, c := range agenda.Calendars {
+			if c.Primary {
+				mine = c.ID
+			}
+		}
+		find := func(id string) (calendar.Event, bool) {
+			agenda, _ := s.Agenda(t.Context(), a.Name, from, to)
+			i := slices.IndexFunc(agenda.Events, func(e calendar.Event) bool { return e.ID == id })
+			if i < 0 {
+				return calendar.Event{}, false
+			}
+			return agenda.Events[i], true
+		}
+
+		start := accounttest.Now.Add(48 * time.Hour).Truncate(time.Hour)
+		d := calendar.Draft{Summary: "Dentist", Start: start.Format(time.RFC3339), End: start.Add(time.Hour).Format(time.RFC3339), TimeZone: "UTC"}
+		made, err := s.CreateEvent(t.Context(), a.Name, mine, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.Summary = "Dentist, later"
+		d.Start, d.End = start.Add(3*time.Hour).Format(time.RFC3339), start.Add(4*time.Hour).Format(time.RFC3339)
+		if _, err := s.UpdateEvent(t.Context(), a.Name, mine, made.ID, d); err != nil {
+			t.Fatal(err)
+		}
+		for _, when := range []string{"at once", "after reading again"} {
+			if e, ok := find(made.ID); !ok || e.Summary != "Dentist, later" || e.Start != d.Start {
+				t.Errorf("%s: changed to %+v", when, e)
+			}
+			synctest.Wait()
+		}
+		before := len(r.google.calendar.Requests())
+		if err := s.DeleteEvent(t.Context(), a.Name, mine, made.ID, true); err == nil || len(r.google.calendar.Requests()) != before {
+			t.Errorf("deleted every time of an event that doesn't repeat: %v", err)
+		}
+		if err := s.DeleteEvent(t.Context(), a.Name, mine, made.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := find(made.ID); ok {
+			t.Error("the event deleted is still shown")
+		}
+
+		// A series of the account's own: one time, then every time.
+		agenda, _ = s.Agenda(t.Context(), a.Name, from, to)
+		times := map[string][]calendar.Event{}
+		var theirs calendar.Event
+		for _, e := range agenda.Events {
+			if e.Series != "" && e.Organiser.Self && e.CalendarID == mine {
+				times[e.Series] = append(times[e.Series], e)
+			}
+			if !e.Organiser.Self && theirs.ID == "" {
+				theirs = e
+			}
+		}
+		var series []calendar.Event
+		for _, ts := range times {
+			if len(ts) > len(series) {
+				series = ts
+			}
+		}
+		if len(series) < 3 || theirs.ID == "" {
+			t.Fatalf("no series of the account's own (%d), or no event of someone else's", len(series))
+		}
+		if err := s.DeleteEvent(t.Context(), a.Name, mine, series[0].ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := find(series[0].ID); ok {
+			t.Error("one time deleted is still shown")
+		}
+		if _, ok := find(series[1].ID); !ok {
+			t.Error("deleting one time deleted another")
+		}
+		if err := s.DeleteEvent(t.Context(), a.Name, mine, series[1].ID, true); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		for _, e := range series {
+			if _, ok := find(e.ID); ok {
+				t.Errorf("%s still shown after deleting every time", e.ID)
+			}
+		}
+
+		// Someone else's, which isn't the user's to change: Google isn't asked.
+		asked := len(r.google.calendar.Requests())
+		if _, err := s.UpdateEvent(t.Context(), a.Name, theirs.CalendarID, theirs.ID, d); err == nil {
+			t.Error("changed someone else's event")
+		}
+		if err := s.DeleteEvent(t.Context(), a.Name, theirs.CalendarID, theirs.ID, false); err == nil {
+			t.Error("deleted someone else's event")
+		}
+		if err := s.DeleteEvent(t.Context(), a.Name, mine, "nothing", false); err == nil || !strings.Contains(err.Error(), "isn't kept") {
+			t.Errorf("deleted an event that isn't kept: %v", err)
+		}
+		if n := len(r.google.calendar.Requests()); n != asked {
+			t.Errorf("%d requests for what isn't the user's", n-asked)
+		}
+	})
+}

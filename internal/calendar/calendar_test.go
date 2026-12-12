@@ -274,9 +274,11 @@ func TestAnsweringAnInvitation(t *testing.T) {
 type sent struct {
 	event  string
 	bodies []string
+	urls   []string
 }
 
 func (s *sent) Do(req *http.Request) (*http.Response, error) {
+	s.urls = append(s.urls, req.Method+" "+req.URL.String())
 	if req.Body != nil {
 		b, _ := io.ReadAll(req.Body)
 		s.bodies = append(s.bodies, req.Method+" "+string(b))
@@ -369,5 +371,149 @@ func TestMakingAnEvent(t *testing.T) {
 	var refused *Error
 	if _, err := p.Create(ctx, readOnly, Draft{Summary: "x", AllDay: true, Start: "2027-03-02", End: "2027-03-03"}); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
 		t.Errorf("a calendar it can only read: %v", err)
+	}
+}
+
+func TestChangingAndDeletingEvents(t *testing.T) {
+	a := accounttest.New(1, accounttest.Small)
+	google := calendartest.New(a)
+	p := New(google)
+	ctx := context.Background()
+	main := a.Calendars[0].ID
+	d := Draft{
+		Summary: "Planning", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z", TimeZone: "UTC",
+		Guests: []string{"sam@example.com"},
+	}
+	made, err := p.Create(ctx, main, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Changed: what, when, where; one guest more; a call made.
+	d.Summary, d.Location, d.Notes = "Planning, moved", "Room 9", "Bring the figures"
+	d.Start, d.End = "2027-03-02T14:00:00Z", "2027-03-02T15:30:00Z"
+	d.Guests = []string{"SAM@example.com", "kim@example.com"}
+	d.Meeting = true
+	got, err := p.Update(ctx, main, made.ID, d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, f := Span(got, time.UTC)
+	if got.Summary != "Planning, moved" || got.Location != "Room 9" || got.Notes != "Bring the figures" || !s.Equal(time.Date(2027, 3, 2, 14, 0, 0, 0, time.UTC)) || f.Sub(s) != 90*time.Minute {
+		t.Errorf("changed to %+v", got)
+	}
+	var emails []string
+	for _, g := range got.Guests {
+		emails = append(emails, strings.ToLower(g.Email))
+	}
+	if want := []string{strings.ToLower(a.Email), "sam@example.com", "kim@example.com"}; !slices.Equal(emails, want) || got.Response != "accepted" {
+		t.Errorf("guests %v (answered %q), want %v, the account's answer kept", emails, got.Response, want)
+	}
+	if got.Meeting == "" {
+		t.Error("no call made")
+	}
+	reqs := google.Requests()
+	if last := reqs[len(reqs)-1]; !strings.Contains(last, "sendUpdates=all") {
+		t.Errorf("the guests aren't told: %s", last)
+	}
+	// Everyone but the account uninvited; the call kept.
+	d.Guests, d.Meeting = nil, false
+	if got, err = p.Update(ctx, main, made.ID, d); err != nil || len(got.Guests) != 0 || got.Meeting == "" {
+		t.Errorf("uninvited: %+v (%v)", got, err)
+	}
+
+	// Deleted; and again, which is no matter.
+	if err := p.Delete(ctx, main, made.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Delete(ctx, main, made.ID); err != nil {
+		t.Errorf("deleted again: %v", err)
+	}
+	events, _ := p.Events(ctx, main, time.Date(2027, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 3, 3, 0, 0, 0, 0, time.UTC))
+	if slices.ContainsFunc(events, func(e Event) bool { return e.ID == made.ID }) {
+		t.Error("the event deleted is still listed")
+	}
+
+	// A repeating event of the account's own: one time deleted, then all of them. Someone
+	// else's, which it can't.
+	from, to := time.Now().AddDate(0, -1, 0), time.Now().AddDate(0, 6, 0)
+	all, _ := p.Events(ctx, main, from, to)
+	times := map[string][]Event{}
+	var theirs Event
+	for _, e := range all {
+		if e.Series != "" && e.Organiser.Self {
+			times[e.Series] = append(times[e.Series], e)
+		}
+		if !e.Organiser.Self && theirs.ID == "" {
+			theirs = e
+		}
+	}
+	var series []Event
+	for _, ts := range times {
+		if len(ts) > len(series) {
+			series = ts
+		}
+	}
+	if len(series) < 3 || theirs.ID == "" {
+		t.Fatalf("no repeating event of the account's own in the window (%d), or none of someone else's", len(series))
+	}
+	count := func() int {
+		all, _ := p.Events(ctx, main, from, to)
+		n := 0
+		for _, e := range all {
+			if e.Series == series[0].Series {
+				n++
+			}
+		}
+		return n
+	}
+	if err := p.Delete(ctx, main, series[1].ID); err != nil || count() != len(series)-1 {
+		t.Errorf("one time deleted: %d left of %d (%v)", count(), len(series), err)
+	}
+	if err := p.Delete(ctx, main, series[0].Series); err != nil || count() != 0 {
+		t.Errorf("every time deleted: %d left (%v)", count(), err)
+	}
+	var refused *Error
+	if err := p.Delete(ctx, main, theirs.ID); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Errorf("someone else's event: %v", err)
+	}
+	if _, err := p.Update(ctx, theirs.CalendarID, theirs.ID, d); !errors.As(err, &refused) || refused.Status != http.StatusForbidden {
+		t.Errorf("changed someone else's event: %v", err)
+	}
+	n := len(google.Requests())
+	d.End = "2027-03-02T13:00:00Z"
+	if _, err := p.Update(ctx, main, series[2].ID, d); err == nil || len(google.Requests()) != n {
+		t.Errorf("a change that ends before it starts: %v", err)
+	}
+}
+
+func TestAChangeKeepsWhatItDoesntChange(t *testing.T) {
+	// The guests still invited are sent back as Google gave them, answers and all, whatever
+	// case their address is typed in; a call the event has isn't asked for again.
+	s := &sent{event: `{"id": "e", "hangoutLink": "https://meet.example/e", "attendees": [
+		{"email": "user@example.com", "self": true, "organizer": true, "responseStatus": "accepted"},
+		{"email": "sam@example.com", "responseStatus": "declined", "comment": "away"},
+		{"email": "kim@example.com", "responseStatus": "accepted"}]}`}
+	d := Draft{Summary: "Moved", Start: "2027-03-01T10:00:00Z", End: "2027-03-01T11:00:00Z", TimeZone: "UTC", Guests: []string{"SAM@example.com", "lee@example.com"}, Meeting: true}
+	if _, err := New(s).Update(context.Background(), "c", "e", d); err != nil {
+		t.Fatal(err)
+	}
+	want := `PATCH {"attendees":[{"email":"user@example.com","organizer":true,"responseStatus":"accepted","self":true},` +
+		`{"comment":"away","email":"sam@example.com","responseStatus":"declined"},{"email":"lee@example.com"}],` +
+		`"description":"","end":{"dateTime":"2027-03-01T11:00:00Z","timeZone":"UTC"},"location":"",` +
+		`"start":{"dateTime":"2027-03-01T10:00:00Z","timeZone":"UTC"},"summary":"Moved"}`
+	if len(s.bodies) != 2 || s.bodies[1] != want {
+		t.Errorf("sent %q,\nwant %q", s.bodies, want)
+	}
+	if len(s.urls) != 2 || !strings.HasSuffix(s.urls[1], "/calendars/c/events/e?sendUpdates=all") {
+		t.Errorf("asked %q", s.urls)
+	}
+
+	s = &sent{}
+	if err := New(s).Delete(context.Background(), "c", "e"); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.urls) != 1 || s.urls[0] != "DELETE "+API+"/calendars/c/events/e?sendUpdates=all" {
+		t.Errorf("asked %q", s.urls)
 	}
 }

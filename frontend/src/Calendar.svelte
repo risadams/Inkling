@@ -3,6 +3,7 @@
   // Google every ten minutes; a week further off is read from Google when shown. Read only, for now.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, answer, daysOf, hours, isoRange, midnight, on, place, sameDay, weekOf, weekText } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
@@ -22,6 +23,9 @@
   // account has read since: from this computer, which costs nothing.
   // A new event being written, and the calendars it can go in.
   let creating = $state(false)
+  // An event of the user's being changed.
+  let editing = $state<Event | null>(null)
+  const changeable = (e: Event) => e.organiser.self && writable.some((c) => c.id === e.calendarId)
   const writable = $derived((agenda?.calendars ?? []).filter((c) => c.access === 'owner' || c.access === 'writer'))
 
   // Bumped to read the week again at once, as after answering an invitation.
@@ -105,7 +109,7 @@
       <button class="quiet" onclick={() => (monday = addDays(monday, -7))}>Previous week</button>
       <button class="quiet" onclick={() => (monday = weekOf(new Date()))}>Today</button>
       <button class="quiet" onclick={() => (monday = addDays(monday, 7))}>Next week</button>
-      {#if writable.length > 0}<button class="quiet" aria-expanded={creating} onclick={() => (creating = !creating)}>New event</button>{/if}
+      {#if writable.length > 0}<button class="quiet" aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}>New event</button>{/if}
       <span class="views">
         <button class="quiet" aria-pressed={view === 'week'} onclick={() => (view = 'week')}>Week</button>
         <button class="quiet" aria-pressed={view === 'list'} onclick={() => (view = 'list')}>List</button>
@@ -119,7 +123,16 @@
   {:else if agenda?.read}
     <p class="meta read">Read from Google: {when(agenda.read)}</p>
   {/if}
-  {#if creating}
+  {#if editing}
+    {#key editing}
+      <NewEvent {account} calendars={writable} day={monday} event={editing} close={() => (editing = null)} made={(e) => {
+          editing = null
+          monday = weekOf(span(e).start)
+          reread++
+          queueMicrotask(() => (opened = e.calendarId + '\n' + e.id))
+        }} />
+    {/key}
+  {:else if creating}
     <NewEvent {account} calendars={writable} day={sameDay(monday, weekOf(new Date())) ? new Date() : monday} close={() => (creating = false)} made={(e) => {
         creating = false
         monday = weekOf(span(e).start)
@@ -194,7 +207,7 @@
           <button class="quiet" onclick={() => (opened = '')}>Close</button>
         </header>
         <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-        <EventDetails event={openedEvent} {account} answered={() => reread++} />
+        <EventDetails event={openedEvent} {account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
       </aside>
     {/if}
   {:else}
@@ -217,7 +230,7 @@
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <EventDetails event={e} {account} answered={() => reread++} />
+                  <EventDetails event={e} {account} answered={() => reread++} changeable={changeable(e)} edit={() => ((editing = e), (creating = false))} deleted={() => reread++} />
                 </details>
               </li>
             {/each}

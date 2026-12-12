@@ -23,6 +23,7 @@ const (
 	costSendAs      = 1 // settings.sendAs.list
 	costLabelCreate = 5 // labels.create
 	costLabelDelete = 5 // labels.delete
+	costLabelPatch  = 5 // labels.patch
 )
 
 // Identity is an address the account can send as: its own, and any it has added in Gmail's
@@ -95,6 +96,30 @@ func (p *Provider) DeleteLabel(ctx context.Context, id string) error {
 	return p.send(ctx, costLabelDelete, func() (*http.Request, error) {
 		return http.NewRequestWithContext(ctx, http.MethodDelete, API+"/gmail/v1/users/me/labels/"+url.PathEscape(id), nil)
 	}, func(*http.Response) error { return nil })
+}
+
+// RenameLabel gives a label the account made a new name. A nested label's name has its
+// parents' before a slash: Gmail keeps each label's whole name, so renaming a parent is
+// renaming each label under it too.
+func (p *Provider) RenameLabel(ctx context.Context, id, name string) (store.Label, error) {
+	body, err := json.Marshal(map[string]string{"name": name})
+	if err != nil {
+		return store.Label{}, err
+	}
+	var made struct{ ID, Name, Type string }
+	err = p.send(ctx, costLabelPatch, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPatch, API+"/gmail/v1/users/me/labels/"+url.PathEscape(id), bytes.NewReader(body))
+		if err == nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		return req, err
+	}, func(r *http.Response) error {
+		return json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&made)
+	})
+	if err != nil {
+		return store.Label{}, err
+	}
+	return store.Label{ID: made.ID, Name: made.Name, System: made.Type == "system"}, nil
 }
 
 // costModify is what threads.modify costs, in quota units.

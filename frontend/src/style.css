@@ -125,6 +125,20 @@ button {
   background: var(--rule);
 }
 
+/* An action in passing, among words: italic, with no box. */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-mute);
+  font-size: 13px;
+  font-style: italic;
+}
+
+.link:hover {
+  color: var(--rose);
+}
+
 /* Everything else: drawn in ink. */
 .quiet {
   display: inline-flex;

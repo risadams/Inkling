@@ -70,6 +70,13 @@ export function CreateEvent(name: string, calendarID: string, d: calendar$0.Draf
 }
 
 /**
+ * CreateLabel makes a label. A slash in its name puts it under another: "Work/Plans".
+ */
+export function CreateLabel(name: string, label: string): $CancellablePromise<void> {
+    return $Call.ByID(399971371, name, label);
+}
+
+/**
  * DeleteEvent deletes an event the user organised: this time of it, or if it repeats and every
  * is set, every time. Google tells the guests.
  */
@@ -84,6 +91,14 @@ export function DeleteEvent(name: string, calendarID: string, eventID: string, e
  */
 export function DeleteFollowing(name: string, calendarID: string, eventID: string): $CancellablePromise<void> {
     return $Call.ByID(451482835, name, calendarID, eventID);
+}
+
+/**
+ * DeleteLabel deletes one of the user's labels. Its conversations keep everything else, and
+ * the labels under it stay, as they do in Gmail.
+ */
+export function DeleteLabel(name: string, labelID: string): $CancellablePromise<void> {
+    return $Call.ByID(2690585614, name, labelID);
 }
 
 /**
@@ -230,6 +245,14 @@ export function Refresh(name: string): $CancellablePromise<void> {
  */
 export function Remove(name: string): $CancellablePromise<void> {
     return $Call.ByID(3814418367, name);
+}
+
+/**
+ * RenameLabel gives one of the user's labels a new name, and the labels under it theirs: as
+ * Gmail's own interface does, "Work" renamed "Jobs" takes "Work/Plans" to "Jobs/Plans".
+ */
+export function RenameLabel(name: string, labelID: string, label: string): $CancellablePromise<void> {
+    return $Call.ByID(2005900129, name, labelID, label);
 }
 
 /**

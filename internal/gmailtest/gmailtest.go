@@ -50,6 +50,7 @@ const (
 	CostSendAs      = 1
 	CostLabelCreate = 5
 	CostLabelDelete = 5
+	CostLabelPatch  = 5
 )
 
 // Gmail is one account's API.
@@ -620,7 +621,7 @@ func (g *Gmail) Made() []accounttest.Label {
 }
 
 // settings answers what changes the account or reads its settings: the send-as addresses,
-// making a label and deleting one. ok is false for anything else.
+// making a label, renaming one and deleting one. ok is false for anything else.
 func (g *Gmail) settings(req *http.Request) (status int, header http.Header, body []byte, ok bool) {
 	path := strings.TrimPrefix(req.URL.Path, "/gmail/v1/users/me/")
 	switch {
@@ -768,13 +769,53 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		id := strings.TrimPrefix(path, "labels/")
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		i := slices.IndexFunc(g.made, func(l accounttest.Label) bool { return l.ID == id })
+		if i := slices.IndexFunc(g.made, func(l accounttest.Label) bool { return l.ID == id }); i >= 0 {
+			g.made = slices.Delete(g.made, i, i+1)
+			return http.StatusNoContent, nil, nil, true
+		}
+		// One of the account's own from the start: Gmail's are not to be deleted.
+		i := slices.IndexFunc(g.account.Labels, func(l accounttest.Label) bool { return l.ID == id && !l.System })
 		if i < 0 {
 			status, header, body = failure(http.StatusNotFound, "notFound", "Not Found")
 			return status, header, body, true
 		}
-		g.made = slices.Delete(g.made, i, i+1)
+		g.account.Labels = slices.Delete(slices.Clone(g.account.Labels), i, i+1)
 		return http.StatusNoContent, nil, nil, true
+	case req.Method == http.MethodPatch && strings.HasPrefix(path, "labels/"):
+		g.spend(CostLabelPatch)
+		id := strings.TrimPrefix(path, "labels/")
+		var asked struct{ Name string }
+		if req.Body == nil || json.NewDecoder(req.Body).Decode(&asked) != nil || asked.Name == "" {
+			status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Invalid label name")
+			return status, header, body, true
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, l := range append(slices.Clone(g.account.Labels), g.made...) {
+			if l.ID != id && strings.EqualFold(l.Name, asked.Name) {
+				status, header, body = failure(http.StatusConflict, "alreadyExists", "Label name exists or conflicts")
+				return status, header, body, true
+			}
+		}
+		rename := func(labels []accounttest.Label) ([]accounttest.Label, bool) {
+			i := slices.IndexFunc(labels, func(l accounttest.Label) bool { return l.ID == id && !l.System })
+			if i < 0 {
+				return labels, false
+			}
+			labels = slices.Clone(labels)
+			labels[i].Name = asked.Name
+			return labels, true
+		}
+		var ok bool
+		if g.made, ok = rename(g.made); !ok {
+			g.account.Labels, ok = rename(g.account.Labels)
+		}
+		if !ok {
+			status, header, body = failure(http.StatusNotFound, "notFound", "Not Found")
+			return status, header, body, true
+		}
+		status, header, body = success(map[string]string{"id": id, "name": asked.Name, "type": "user"})
+		return status, header, body, true
 	}
 	return 0, nil, nil, false
 }

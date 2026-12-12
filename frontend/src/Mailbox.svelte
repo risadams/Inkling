@@ -18,6 +18,7 @@
   import { INKS, busy, count, initial, merged, union, quotaShare, reason, seconds, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
+  import LabelManager from './lib/LabelManager.svelte'
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
   import type { Command } from './lib/palette'
@@ -696,6 +697,7 @@
                     </li>
                   {/each}
                 </ul>
+                <button class="link manage" onclick={() => (settingsOpen = true)}>Manage labels</button>
               {/if}
             </div>
           {/if}
@@ -733,6 +735,9 @@
                 {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
                 {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
               </dl>
+              {#if account.stage === 'done' && !account.needsSignIn}
+                <LabelManager account={account.name} email={account.email} labels={(foldersOf[account.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([account.name])} />
+              {/if}
               {#if checks[account.name]}
                 {@const c = checks[account.name]}
                 <div class="check small" role="status" aria-label="What Google allows {account.email}">
@@ -1168,6 +1173,10 @@
   .folders .row[aria-current='true'] .folder-icon {
     color: inherit;
   }
+  .manage {
+    margin: 0 0 10px 20px;
+    font-size: 13px;
+  }
   .labels-start {
     margin-top: 6px;
     padding-top: 6px;
@@ -1211,17 +1220,6 @@
   .add .quiet,
   .add p {
     margin: 8px 12px;
-  }
-  .link {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--ink-mute);
-    font-size: 13px;
-    font-style: italic;
-  }
-  .link:hover {
-    color: var(--rose);
   }
   .small {
     margin: 0;

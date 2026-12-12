@@ -1,7 +1,7 @@
 <script lang="ts">
   // A conversation being read, in a window of its own (internal/windows). A reply is written in
   // a window of its own too. The window closes once the conversation leaves where it was:
-  // archived, binned, marked unread, or out of spam or the bin.
+  // archived, binned, snoozed, marked unread, or out of spam or the bin.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Folder } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
@@ -44,7 +44,7 @@
     <Reader account={reading.account} threadID={reading.threadId} folder={reading.folder} {labels} view={reading.view}
       close={done} opened={() => {}} {reply}
       acted={(action) => {
-        if (['archive', 'trash', 'unread', 'notspam', 'untrash'].includes(action)) done()
+        if (['archive', 'trash', 'unread', 'notspam', 'untrash', 'snooze'].includes(action)) done()
       }} />
   {/if}
   {#if failed}<p class="problem" role="alert">{failed}</p>{/if}

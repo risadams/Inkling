@@ -269,8 +269,8 @@
     // Marked unread, it stays so: closed, as reading it would mark it read again. Out of spam
     // or the bin, it has left the folder shown.
     // Only the conversation acted on is closed: the user may have gone on to another.
-    if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash')) reading = ''
-    if (action !== 'archive' && action !== 'trash') return
+    if (reading === thread && (action === 'unread' || action === 'notspam' || action === 'untrash' || action === 'unsnooze')) reading = ''
+    if (action !== 'archive' && action !== 'trash' && action !== 'snooze') return
     if (reading === thread) reading = ''
     tell(action, [{ account, thread, message }])
   }
@@ -283,9 +283,18 @@
     const n = items.length
     const things = items.every((i) => i.message) ? 'messages' : 'conversations'
     done = {
-      text: action === 'archive' ? (n === 1 ? 'Archived.' : `${n} ${things} archived.`) : n === 1 ? 'Moved to the bin.' : `${n} ${things} moved to the bin.`,
+      text:
+        action === 'snooze'
+          ? 'Snoozed.'
+          : action === 'archive'
+            ? n === 1
+              ? 'Archived.'
+              : `${n} ${things} archived.`
+            : n === 1
+              ? 'Moved to the bin.'
+              : `${n} ${things} moved to the bin.`,
       items,
-      undo: action === 'archive' ? 'unarchive' : 'untrash',
+      undo: action === 'snooze' ? 'unsnooze' : action === 'archive' ? 'unarchive' : 'untrash',
     }
     doneTimer = setTimeout(() => (done = null), 10_000)
   }
@@ -294,7 +303,8 @@
     const { items, undo } = done
     done = null
     const failures: string[] = []
-    await Promise.all(items.map((item) => actOn(item, undo).catch((error: unknown) => failures.push(reason(error)))))
+    const undoing = (item: Acted) => (undo === 'unsnooze' ? Accounts.Unsnooze(item.account, item.thread) : actOn(item, undo))
+    await Promise.all(items.map((item) => undoing(item).catch((error: unknown) => failures.push(reason(error)))))
     if (failures.length) inboxFailed = failures[0]
     if (selected) void loadInbox(selected.name)
     changed()

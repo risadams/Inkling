@@ -18,7 +18,7 @@ test('prints the days shown, from the calendars shown', async ({ page, open, err
     },
   })
   await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
-  await page.getByRole('list', { name: 'Calendars' }).getByLabel('Family').uncheck()
+  await page.getByRole('list', { name: 'Calendars' }).getByRole('checkbox', { name: 'Family' }).uncheck()
 
   // A month: its own days only, from the first to the day after its last.
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Month' }).click()

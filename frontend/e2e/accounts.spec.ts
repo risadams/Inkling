@@ -427,6 +427,7 @@ test('writes a new message and a reply, and sends them through Go', async ({ pag
   await page.route('**/inkling/frame/**', (route) =>
     route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
   )
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
@@ -595,6 +596,7 @@ test('attaches files Go holds, removes one, and sends the rest by their IDs', as
     ],
     [{ id: 'f3', name: 'film.mov', size: 24 * 1024 * 1024 }],
   ]
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
@@ -634,6 +636,7 @@ test('forwards a message, with its files, to someone new', async ({ page, open, 
   await page.route('**/inkling/frame/**', (route) =>
     route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: '<!doctype html><p>Body</p>' }),
   )
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
@@ -1533,6 +1536,68 @@ test("signs a new message and a reply with Gmail's signature, swaps it with the 
   await page.getByRole('list', { name: 'Conversations' }).getByRole('listitem').first().click()
   await page.getByRole('button', { name: 'Reply', exact: true }).first().click()
   await expect(page.getByRole('article', { name: 'Reply' }).getByLabel('Message')).toHaveValue('\n\n-- \nUser\nWritten with care\n\nOn Thursday, Sam wrote:\n> Noon?\n')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('holds a message before it goes: Undo takes it back, Send now and the wait send it, and a failure brings it back', async ({ page, open, errors, outside }) => {
+  await page.clock.install()
+  let fail = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.Send': () => {
+      if (fail) throw new Error('Google is busy.')
+      return {}
+    },
+  })
+  const sends = () => backend.calls.filter(([m]) => m === 'accounts.Send')
+  const status = page.getByRole('status').filter({ hasText: /Sending in|Sent\./ })
+
+  await page.getByRole('button', { name: 'Compose' }).click()
+  let compose = page.getByRole('article', { name: 'New message' })
+  await compose.getByLabel('To').fill('friend@example.com')
+  await compose.getByLabel('Message').fill('See you soon')
+  await compose.getByRole('button', { name: 'Send' }).click()
+  // Saved to Drafts first, then held: nothing sent yet.
+  await expect(compose).toHaveCount(0)
+  await expect(status).toContainText('Sending in 10 s.')
+  expect(backend.calls.filter(([m]) => m === 'accounts.SaveDraft')).toHaveLength(1)
+  await page.clock.runFor(3000)
+  await expect(status).toContainText('Sending in 7 s.')
+  expect(sends()).toEqual([])
+
+  // Undo brings it back as it was, as the draft it is saved as.
+  await status.getByRole('button', { name: 'Undo' }).click()
+  compose = page.getByRole('article', { name: 'Draft' })
+  await expect(compose.getByLabel('Message')).toHaveValue('See you soon')
+  await page.clock.runFor(15_000)
+  expect(sends()).toEqual([])
+
+  // Sent again, it goes when the wait is over, as the saved draft.
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await expect(status).toContainText('Sending in 10 s.')
+  await page.clock.runFor(10_000)
+  await expect(status).toHaveText('Sent.')
+  expect(sends()).toHaveLength(1)
+  expect(sends()[0][2]).toMatchObject({ draftId: 'r-1', text: 'See you soon', to: [{ email: 'friend@example.com' }] })
+
+  // Send now doesn't wait; a failure brings the message back with why.
+  fail = true
+  await page.getByRole('button', { name: 'Compose' }).click()
+  compose = page.getByRole('article', { name: 'New message' })
+  await compose.getByLabel('To').fill('friend@example.com')
+  await compose.getByRole('button', { name: 'Send' }).click()
+  await status.getByRole('button', { name: 'Send now' }).click()
+  await expect(page.getByRole('article', { name: 'Draft' }).getByRole('alert')).toHaveText(/^Not sent: .*Google is busy\.$/)
+  expect(sends()).toHaveLength(2)
+
+  // How long is a setting, kept on this computer.
+  await page.getByRole('button', { name: /Accounts and settings/ }).click()
+  await page.getByLabel('Hold a message before it goes, to take it back:').selectOption('Off')
+  expect(await page.evaluate(() => localStorage.getItem('inkling.send.hold'))).toBe('0')
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

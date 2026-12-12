@@ -12,7 +12,17 @@
   import { readAddresses, writeAddresses } from './lib/addresses'
   import { resigned, signed } from './lib/signature'
 
-  let { account, draft, close, sent }: { account: string; draft: Draft; close: () => void; sent: () => void } = $props()
+  // hold is how long the mailbox holds a message before it goes, in seconds: with any, Send
+  // saves the draft and gives it to the mailbox to hold, where it can be taken back; with none,
+  // it is sent here. problem is why it came back, when sending it failed.
+  let {
+    account,
+    draft,
+    close,
+    sent,
+    hold = 0,
+    problem = '',
+  }: { account: string; draft: Draft; close: () => void; sent: (held?: Draft) => void; hold?: number; problem?: string } = $props()
 
   const start = untrack(() => draft)
   let from = $state(start.from.email)
@@ -41,7 +51,7 @@
   let saveFailed = $state('')
 
   let identities = $state<Identity[]>([])
-  let failed = $state('')
+  let failed = $state(untrack(() => problem))
   let sending = $state(false)
 
   $effect(() => {
@@ -144,6 +154,13 @@
   async function send() {
     if (wrong.length > 0 || nobody || sending) return
     await saves
+    if (hold > 0) {
+      // Saved first, so a message held when Inkling closes is still in Drafts.
+      await save()
+      sending = true
+      sent(current())
+      return
+    }
     sending = true
     failed = ''
     try {

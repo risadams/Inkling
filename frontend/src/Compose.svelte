@@ -15,6 +15,7 @@
   import { resigned, signed } from './lib/signature'
   import RichEditor from './lib/RichEditor.svelte'
   import { htmlToText, resignedHTML, signedHTML, textToHTML } from './lib/rich'
+  import { loadTemplates, ownHTML, ownText, saveTemplates, startedHTML, startedText, withTemplate, type Template } from './lib/templates'
 
   // hold is how long the mailbox holds a message before it goes, in seconds: with any, Send
   // saves the draft and gives it to the mailbox to hold, where it can be taken back; with none,
@@ -203,6 +204,36 @@
     }
     close()
   }
+  // Templates, kept on this computer: one used goes first, above the signature, and gives
+  // its subject to a message that has none.
+  let templates = $state(loadTemplates())
+  let templatesOpen = $state(false)
+  let templateName = $state('')
+  const own = () => (rich ? ownHTML(html) : ownText(text))
+  function openTemplates() {
+    templatesOpen = !templatesOpen
+    templates = loadTemplates()
+    templateName = subject.trim()
+  }
+  function useTemplate(t: Template) {
+    if (subject.trim() === '') subject = t.subject
+    if (rich) html = startedHTML(html, t.html || textToHTML(t.text))
+    else text = startedText(text, t.text)
+    templatesOpen = false
+  }
+  function keepTemplate() {
+    const name = templateName.trim()
+    const mine = own()
+    if (!name || !mine) return
+    const t: Template = rich ? { name, subject, html: mine, text: htmlToText(mine) } : { name, subject, text: mine, html: textToHTML(mine) }
+    templates = withTemplate(loadTemplates(), t)
+    saveTemplates(templates)
+  }
+  function dropTemplate(t: Template) {
+    templates = loadTemplates().filter((o) => o.name !== t.name)
+    saveTemplates(templates)
+  }
+
   async function discard() {
     await saves
     try {
@@ -302,11 +333,43 @@
     {/if}
     {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
     {#if saveFailed}<p class="problem" role="alert">Not saved: {saveFailed}</p>{/if}
+    {#if templatesOpen}
+      <div class="templates" role="group" aria-label="Templates">
+        {#if templates.length === 0}
+          <p class="small">No templates yet. What you write here, above the signature, can be one.</p>
+        {:else}
+          <ul>
+            {#each templates as t (t.name)}
+              <li>
+                <button type="button" class="quiet" title={t.subject || t.text.slice(0, 80)} onclick={() => useTemplate(t)}>{t.name}</button>
+                <button type="button" class="link" aria-label="Delete the template {t.name}" onclick={() => dropTemplate(t)}>Delete</button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        <div class="keep">
+          <input
+            aria-label="Template name"
+            placeholder="Name"
+            bind:value={templateName}
+            onkeydown={(e) => {
+              // Enter keeps the template: it would send the message otherwise.
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                keepTemplate()
+              }
+            }}
+          />
+          <button type="button" class="quiet" disabled={templateName.trim() === ''} onclick={keepTemplate}>Save as template</button>
+        </div>
+      </div>
+    {/if}
     <div class="buttons">
       <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch}
         >{sending ? 'Sending…' : 'Send'}</button
       >
       <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
+      <button type="button" class="plain" aria-expanded={templatesOpen} onclick={openTemplates}>Templates</button>
       <button type="button" class="plain text-switch" aria-pressed={!rich} title={rich ? 'Write plain text, from this address from now on' : 'Write rich text'} onclick={() => writeRich(!rich)}
         >Plain text</button
       >
@@ -385,6 +448,39 @@
   .buttons {
     display: flex;
     gap: 8px;
+  }
+  .templates {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--edge);
+    border-radius: 8px;
+  }
+  .templates ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .templates li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .templates .small {
+    margin: 0;
+    font-size: 13px;
+  }
+  .keep {
+    display: flex;
+    gap: 8px;
+  }
+  .keep input {
+    flex: 1;
+    max-width: 280px;
   }
   .text-switch {
     margin-left: auto;

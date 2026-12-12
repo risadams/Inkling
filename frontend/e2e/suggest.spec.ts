@@ -84,7 +84,8 @@ test('says why suggestions from Google stayed off', async ({ page, open, errors,
   })
   await page.getByRole('button', { name: /Accounts and settings/ }).click()
   const box = page.getByRole('checkbox', { name: 'Suggest addresses from Google Contacts and the directory' })
-  await box.check()
+  // Turned down at once, the box is unticked again before a check could see it ticked.
+  await box.click()
   await expect(page.getByRole('alert').filter({ hasText: "permission to read your contacts wasn't given" })).toBeVisible()
   await expect(box).not.toBeChecked()
   expect(errors).toEqual([])

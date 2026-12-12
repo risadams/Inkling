@@ -8,6 +8,7 @@ package main
 import (
 	"embed"
 	"log"
+	"strings"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -50,13 +51,13 @@ func main() {
 	var app *application.App
 	clicked := links.New(
 		func(address string) error { return app.Browser.OpenURL(address) },
-		func(address string) {
+		func(from, address string) {
 			if app != nil {
-				app.Event.Emit(frame.LinkEvent, address)
+				app.Event.Emit(frame.LinkEvent, frame.Click{Frame: from, Address: address})
 			}
 		},
 	)
-	frames := frame.New(func(address string) { links.Clicked(clicked, address) })
+	frames := frame.New(func(from, address string) { links.Clicked(clicked, from, address) })
 
 	// Inkling's one way out to the network (ADR 0008), and where it keeps its data.
 	way := door.New()
@@ -76,13 +77,23 @@ func main() {
 		},
 		notices)
 
-	// A message being written can have a window of its own (internal/windows): Inkling's own
-	// page, handed the key as the main window is.
-	composeWindows := windows.New(
+	// A message being written, or a conversation being read, can have a window of its own
+	// (internal/windows): Inkling's own page, handed the key as the main window is. However it
+	// closes, the conversation it showed is closed with it.
+	var composeWindows *windows.Service
+	composeWindows = windows.New(
 		func(name, title, path string) {
-			w := app.Window.NewWithOptions(application.WebviewWindowOptions{Name: name, Title: title, Width: 760, Height: 760, URL: path})
+			width, height := 760, 760
+			if strings.HasPrefix(path, "/#read=") {
+				width, height = 900, 820
+			}
+			w := app.Window.NewWithOptions(application.WebviewWindowOptions{Name: name, Title: title, Width: width, Height: height, URL: path})
 			w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 				w.ExecJS(gate.Script())
+			})
+			w.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+				accountService.CloseView(name)
+				windows.Closed(composeWindows, name)
 			})
 		},
 		func(name string) {

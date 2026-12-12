@@ -26,9 +26,16 @@ import (
 // Prefix is where documents are served, on the app's own origin.
 const Prefix = "/inkling/frame/"
 
-// LinkEvent is the event the page is sent when a link in a message is clicked, with the link's
-// real address. The page shows it, and the browser opens it only if the user goes on.
+// LinkEvent is the event the page is sent when a link in a message is clicked, as a Click.
+// The page shows the link's real address, and the browser opens it only if the user goes on.
 const LinkEvent = "inkling:link"
+
+// Click is a link clicked in a message: the address of the frame it was clicked in, which
+// says which of the app's windows is showing the message, and the link's real address.
+type Click struct {
+	Frame   string `json:"frame"`
+	Address string `json:"address"`
+}
 
 // Policy is a message document's content policy. Nothing may be fetched: images arrive inlined
 // by the cleaner, as data. Styles may be inline, since that is how mail is styled, and with
@@ -39,7 +46,7 @@ const Policy = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; ba
 
 // Frames holds the documents being shown.
 type Frames struct {
-	onLink func(address string)
+	onLink func(frame, address string)
 
 	mu   sync.Mutex
 	docs map[string]*document
@@ -50,9 +57,9 @@ type document struct {
 	links []string
 }
 
-// New makes a holder for documents. onLink is called with a link's real address when one is
-// clicked in a message.
-func New(onLink func(address string)) *Frames {
+// New makes a holder for documents. onLink is called with the frame's address and a link's
+// real address when one is clicked in a message.
+func New(onLink func(frame, address string)) *Frames {
 	return &Frames{onLink: onLink, docs: map[string]*document{}}
 }
 
@@ -117,7 +124,7 @@ func (f *Frames) serve(w http.ResponseWriter, r *http.Request, rest string) {
 		return
 	}
 	if f.onLink != nil {
-		f.onLink(doc.links[n])
+		f.onLink(Prefix+token, doc.links[n])
 	}
 	// No content: the frame stays on the message.
 	w.WriteHeader(http.StatusNoContent)

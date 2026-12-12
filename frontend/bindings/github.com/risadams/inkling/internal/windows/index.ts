@@ -7,5 +7,6 @@ export {
 };
 
 export type {
-    Composing
+    Composing,
+    Reading
 } from "./models.js";

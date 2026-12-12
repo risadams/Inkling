@@ -75,7 +75,7 @@ type Service struct {
 	ctx     context.Context // the app's life: syncs end with it
 	cancel  context.CancelFunc
 	started bool
-	shown   []string            // the frames of the conversation open now
+	shown   map[string][]string // the frames of the conversation open now in each view (OpenIn)
 	held    map[string]heldFile // files picked to attach, by the ID the page knows them by
 }
 

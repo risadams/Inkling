@@ -28,6 +28,7 @@
     right: [['path', { d: 'm9 6 6 6-6 6' }]],
     close: [['path', { d: 'M6 6l12 12M18 6 6 18' }]],
     clock: [['circle', { cx: '12', cy: '12', r: '8.5' }], ['path', { d: 'M12 7.5V12l3 2' }]],
+    window: [['path', { d: 'M13 4h7v7M20 4l-8.5 8.5M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10' }]],
   } satisfies Record<string, Shape[]>
   export type IconName = keyof typeof PATHS
 </script>

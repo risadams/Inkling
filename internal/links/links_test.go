@@ -11,13 +11,13 @@ import (
 
 func TestOnlyTheClickedLinkOpens(t *testing.T) {
 	var opened, told []string
-	s := New(func(a string) error { opened = append(opened, a); return nil }, func(a string) { told = append(told, a) })
+	s := New(func(a string) error { opened = append(opened, a); return nil }, func(_, a string) { told = append(told, a) })
 
 	if err := s.Open("https://example.com/"); !errors.Is(err, ErrNotClicked) {
 		t.Errorf("nothing was clicked, and Open said %v", err)
 	}
-	Clicked(s, "https://example.com/a")
-	Clicked(s, "https://example.com/b")
+	Clicked(s, "/inkling/frame/f", "https://example.com/a")
+	Clicked(s, "/inkling/frame/f", "https://example.com/b")
 	if err := s.Open("https://example.com/a"); !errors.Is(err, ErrNotClicked) {
 		t.Errorf("an earlier click opened: %v", err)
 	}
@@ -27,7 +27,7 @@ func TestOnlyTheClickedLinkOpens(t *testing.T) {
 	if err := s.Open("https://example.com/b"); !errors.Is(err, ErrNotClicked) {
 		t.Errorf("a click opened twice: %v", err)
 	}
-	Clicked(s, "https://example.com/c")
+	Clicked(s, "/inkling/frame/f", "https://example.com/c")
 	s.Forget()
 	if err := s.Open("https://example.com/c"); !errors.Is(err, ErrNotClicked) {
 		t.Errorf("a forgotten click opened: %v", err)
@@ -47,13 +47,13 @@ func TestOnlyWebPagesAndMailOpen(t *testing.T) {
 		"javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", "ms-settings:", "data:text/html,x",
 		"https://user:pass@example.com/", "http:///nohost", "mailto:", "",
 	} {
-		Clicked(s, address)
+		Clicked(s, "/inkling/frame/f", address)
 		if err := s.Open(address); err == nil {
 			t.Errorf("%q opened", address)
 		}
 	}
 	for _, address := range []string{"https://example.com/a?b=c", "http://example.com", "mailto:someone@example.com"} {
-		Clicked(s, address)
+		Clicked(s, "/inkling/frame/f", address)
 		if err := s.Open(address); err != nil {
 			t.Errorf("%q: %v", address, err)
 		}

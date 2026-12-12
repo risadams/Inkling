@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ func (f *framer) Show(cleaned string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.n++
-	address := "/inkling/frame/" + strings.Repeat("0", 31) + string(rune('0'+f.n%10))
+	address := fmt.Sprintf("/inkling/frame/%032d", f.n)
 	if f.docs == nil {
 		f.docs = map[string]string{}
 	}

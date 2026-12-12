@@ -12,3 +12,20 @@ export interface Composing {
     "account": string;
     "draft": compose$0.Draft;
 }
+
+/**
+ * Reading is the conversation a window was opened to read, and the view it is shown in
+ * (accounts.OpenIn): the window's own name, so that closing it, however it is closed, can
+ * close what it showed.
+ */
+export interface Reading {
+    "account": string;
+    "threadId": string;
+    "subject": string;
+
+    /**
+     * where it was opened from, which says what can be done to it
+     */
+    "folder": string;
+    "view": string;
+}

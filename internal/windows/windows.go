@@ -1,8 +1,9 @@
-// Package windows opens Inkling's other windows: a message being written, in its own.
+// Package windows opens Inkling's other windows: a message being written, or a conversation
+// being read, in a window of its own.
 //
-// The page that asks hands over the message, and Go opens a window of Inkling's own page for
-// it, which asks for the message by a token that is good once. The page never names an
-// address to open: a window shows Inkling and nothing else.
+// The page that asks hands over the message or names the conversation, and Go opens a window
+// of Inkling's own page for it, which asks for it by a token. The page never names an address
+// to open: a window shows Inkling and nothing else.
 package windows
 
 import (
@@ -20,20 +21,32 @@ type Composing struct {
 	Draft   compose.Draft `json:"draft"`
 }
 
-// Service opens and closes compose windows. Its methods are bound to the page.
+// Reading is the conversation a window was opened to read, and the view it is shown in
+// (accounts.OpenIn): the window's own name, so that closing it, however it is closed, can
+// close what it showed.
+type Reading struct {
+	Account  string `json:"account"`
+	ThreadID string `json:"threadId"`
+	Subject  string `json:"subject"`
+	Folder   string `json:"folder"` // where it was opened from, which says what can be done to it
+	View     string `json:"view"`
+}
+
+// Service opens and closes Inkling's other windows. Its methods are bound to the page.
 type Service struct {
 	open func(name, title, path string)
 	shut func(name string)
 
 	mu      sync.Mutex
 	waiting map[string]Composing // opened, not yet asked for
+	reading map[string]Reading   // open to read, by token
 	opened  map[string]bool      // open, by token
 }
 
 // New is the service, opening and shutting windows with the functions given: name is the
 // window's own, title its title and path the address in Inkling's page it loads.
 func New(open func(name, title, path string), shut func(name string)) *Service {
-	return &Service{open: open, shut: shut, waiting: map[string]Composing{}, opened: map[string]bool{}}
+	return &Service{open: open, shut: shut, waiting: map[string]Composing{}, reading: map[string]Reading{}, opened: map[string]bool{}}
 }
 
 // Compose opens a window to go on writing a message in.
@@ -46,7 +59,7 @@ func (s *Service) Compose(account string, d compose.Draft) error {
 	s.waiting[token] = Composing{Account: account, Draft: d}
 	s.opened[token] = true
 	s.mu.Unlock()
-	s.open(windowName(token), Title(d), "/#compose="+token)
+	s.open(WindowName(token), Title(d), "/#compose="+token)
 	return nil
 }
 
@@ -63,20 +76,70 @@ func (s *Service) Composing(token string) (Composing, error) {
 	return c, nil
 }
 
-// Done closes the compose window with this token, once its message is sent, kept or
-// discarded.
+// Closed forgets the window with this name, once it has closed, however it was closed. It is a
+// function, not a method, so that the page can't call it.
+func Closed(s *Service, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for token := range s.opened {
+		if WindowName(token) == name {
+			delete(s.opened, token)
+			delete(s.waiting, token)
+			delete(s.reading, token)
+		}
+	}
+}
+
+// Read opens a window to read a conversation in, titled with its subject. folder is where it
+// was opened from: the inbox when "".
+func (s *Service) Read(account, threadID, subject, folder string) error {
+	if account == "" || threadID == "" {
+		return errors.New("a conversation is read in an account")
+	}
+	token := rand.Text()
+	title := strings.TrimSpace(subject)
+	if title == "" {
+		title = "(No subject)"
+	}
+	s.mu.Lock()
+	if folder == "" {
+		folder = "INBOX"
+	}
+	s.reading[token] = Reading{Account: account, ThreadID: threadID, Subject: title, Folder: folder, View: WindowName(token)}
+	s.opened[token] = true
+	s.mu.Unlock()
+	s.open(WindowName(token), title, "/#read="+token)
+	return nil
+}
+
+// Reading is the conversation the window with this token was opened to read. Unlike a
+// message to write, it is given as often as asked: a window reloaded shows it again.
+func (s *Service) Reading(token string) (Reading, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.reading[token]
+	if !ok {
+		return Reading{}, errors.New("this window has no conversation to show")
+	}
+	return r, nil
+}
+
+// Done closes the window with this token: a message sent, kept or discarded, or a
+// conversation read.
 func (s *Service) Done(token string) {
 	s.mu.Lock()
 	ok := s.opened[token]
 	delete(s.opened, token)
 	delete(s.waiting, token)
+	delete(s.reading, token)
 	s.mu.Unlock()
 	if ok {
-		s.shut(windowName(token))
+		s.shut(WindowName(token))
 	}
 }
 
-func windowName(token string) string { return "compose-" + token }
+// WindowName is the name of the window with this token.
+func WindowName(token string) string { return "window-" + token }
 
 // Title is a compose window's title: the subject, or what is being written.
 func Title(d compose.Draft) string {

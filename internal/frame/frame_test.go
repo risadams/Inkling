@@ -64,8 +64,8 @@ func TestThePolicyIsInThePageToo(t *testing.T) {
 }
 
 func TestLinksGoToGoAndNotToTheirAddress(t *testing.T) {
-	var clicked []string
-	f := New(func(address string) { clicked = append(clicked, address) })
+	var clicked, in []string
+	f := New(func(frame, address string) { clicked, in = append(clicked, address), append(in, frame) })
 	cleaned := clean.HTML(`<a href="https://example.com/one">one</a> <a href="mailto:user@example.com">two</a> <a name="x">three</a>`, clean.Options{}).HTML
 	address := f.Show(cleaned)
 	page := serve(f, http.MethodGet, address).Body.String()
@@ -82,8 +82,8 @@ func TestLinksGoToGoAndNotToTheirAddress(t *testing.T) {
 	if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
 		t.Errorf("a click was answered %d %q, want no content", w.Code, w.Body)
 	}
-	if !slices.Equal(clicked, []string{"mailto:user@example.com"}) {
-		t.Errorf("clicked %v", clicked)
+	if !slices.Equal(clicked, []string{"mailto:user@example.com"}) || !slices.Equal(in, []string{address}) {
+		t.Errorf("clicked %v in %v, want in %s", clicked, in, address)
 	}
 	for _, bad := range []string{"/link/2", "/link/-1", "/link/01", "/link/1x", "/link/", "/link/9999999999999999999999"} {
 		if w := serve(f, http.MethodGet, address+bad); w.Code != http.StatusNotFound {

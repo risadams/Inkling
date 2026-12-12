@@ -6,7 +6,7 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda, EventsRead } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
-  import { addDays, answer, daysOf, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
+  import { addDays, answer, atMinutes, daysOf, minuteAt, moved, resized, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
   import { span } from './lib/calendar'
@@ -253,6 +253,103 @@
     if (first) shownDay = midnight(span(first).start)
   }
 
+  // Dragging in the hours: an event of the user's moved, or its end moved by the grip at its
+  // foot; or a new one dragged out over empty hours, which opens New event for that time. A
+  // press that doesn't move stays a click. What is dropped is changed through UpdateEvent as
+  // the event is, but for its time; until the week is read again it shows where it was put.
+  type Drag = { mode: 'move' | 'end' | 'new'; event: Shown | null; day: number; start: number; end: number; grabbed: number; x: number; y: number; moved: boolean }
+  let drag = $state<Drag | null>(null)
+  let dropped = $state<{ key: string; day: number; start: number; end: number } | null>(null)
+  let dragFailed = $state('')
+  let justDragged = false
+  const columns: HTMLElement[] = $state([])
+  const minutesOf = (d: Date, day: Date) => Math.round((+d - +midnight(day)) / 60_000)
+  const pointAt = (e: PointerEvent) => {
+    let i = columns.findIndex((c) => {
+      const r = c.getBoundingClientRect()
+      return e.clientX >= r.left && e.clientX < r.right
+    })
+    if (i < 0) i = drag?.day ?? 0
+    const r = columns[i].getBoundingClientRect()
+    return { day: i, minute: minuteAt((e.clientY - r.top) / r.height) }
+  }
+  // Only a timed event of the user's own, within one day, can be dragged.
+  const draggable = (e: Shown) => !e.allDay && changeable(e) && sameDay(span(e).start, new Date(+span(e).end - 1))
+  function press(e: PointerEvent, mode: Drag['mode'], event: Shown | null, dayIndex: number) {
+    if (e.button !== 0) return
+    // Not a text selection, which the browser would drag itself, cancelling this.
+    e.preventDefault()
+    const at = pointAt(e)
+    const start = event ? minutesOf(span(event).start, days[dayIndex]) : at.minute
+    const end = event ? minutesOf(span(event).end, days[dayIndex]) : at.minute
+    drag = { mode, event, day: dayIndex, start, end, grabbed: at.minute - start, x: e.clientX, y: e.clientY, moved: false }
+    const follow = (m: PointerEvent) => {
+      if (!drag) return
+      if (!drag.moved && Math.hypot(m.clientX - drag.x, m.clientY - drag.y) < 5) return
+      drag.moved = true
+      const now = pointAt(m)
+      if (drag.mode === 'move') Object.assign(drag, { day: now.day }, moved(drag.start, drag.end, drag.grabbed, now.minute))
+      else if (drag.mode === 'end') Object.assign(drag, resized(drag.start, now.minute))
+      else {
+        const from = Math.min(start, now.minute)
+        Object.assign(drag, resized(from, Math.max(start, now.minute)))
+      }
+    }
+    const stop = () => {
+      window.removeEventListener('pointermove', follow)
+      window.removeEventListener('pointerup', let_go)
+      window.removeEventListener('pointercancel', stop)
+      drag = null
+    }
+    const let_go = () => {
+      const d = drag
+      stop()
+      if (!d?.moved) return
+      justDragged = true
+      setTimeout(() => (justDragged = false))
+      const day = days[d.day]
+      if (d.mode === 'new') {
+        newAt = { start: atMinutes(day, d.start), end: atMinutes(day, Math.min(d.end, 24 * 60 - 1)) }
+        editing = null
+        creating = true
+        return
+      }
+      if (d.event) void dropAt(d.event, d.day, d.start, d.end)
+    }
+    window.addEventListener('pointermove', follow)
+    window.addEventListener('pointerup', let_go)
+    window.addEventListener('pointercancel', stop)
+  }
+  async function dropAt(e: Shown, dayIndex: number, start: number, end: number) {
+    const day = days[dayIndex]
+    const from = atMinutes(day, start)
+    const to = atMinutes(day, end)
+    if (+from === +span(e).start && +to === +span(e).end) return
+    dragFailed = ''
+    dropped = { key: keyOf(e), day: dayIndex, start, end }
+    try {
+      await Accounts.UpdateEvent(e.account, e.calendarId, e.id, {
+        summary: e.summary, location: e.location, notes: e.notes, allDay: false,
+        start: from.toISOString(), end: to.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        guests: (e.guests ?? []).filter((g) => !g.self).map((g) => g.email), meeting: !!e.meeting,
+        reminders: e.ownReminders ? (e.reminders ?? []) : [], ownReminders: e.ownReminders, repeat: '',
+        kind: e.kind, autoDecline: e.autoDecline, declineMessage: e.declineMessage,
+      })
+    } catch (error) {
+      dragFailed = `Couldn't move ${e.summary || 'the event'}: ${reason(error)}`
+    }
+    reread++
+    setTimeout(() => (dropped = null), 1500)
+  }
+  // Where an event is shown while it is dragged or just dropped, by day and minutes.
+  const shownAt = (e: Shown) => {
+    const key = keyOf(e)
+    if (drag?.event && drag.moved && keyOf(drag.event) === key) return { day: drag.day, start: drag.start, end: drag.end }
+    if (dropped?.key === key) return dropped
+    return null
+  }
+  let newAt = $state<{ start: Date; end: Date } | null>(null)
+
   // An event found, shown on its day and opened.
   function goTo(e: Shown) {
     words = ''
@@ -320,6 +417,7 @@
       {/each}
     </span>
   </header>
+  {#if dragFailed}<p class="problem note" role="alert">{dragFailed}</p>{/if}
   {#if fileFailed}<p class="problem note" role="alert">Couldn't read the file: {fileFailed}</p>{/if}
   {#each problems as problem (problem)}
     <p class="problem note" role="alert">{problem}</p>
@@ -365,12 +463,15 @@
       {/if}
     </section>
   {:else if creating}
-    <NewEvent {account} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} close={() => (creating = false)} made={(e) => {
+    {#key newAt}
+    <NewEvent {account} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} at={newAt} close={() => ((creating = false), (newAt = null))} made={(e) => {
         creating = false
+        newAt = null
         shownDay = midnight(span(e).start)
         reread++
         queueMicrotask(() => (opened = keyOf({ ...e, account })))
       }} />
+    {/key}
   {/if}
   {#if loading && !loaded}
     <p class="meta" role="status">Reading the calendar…</p>
@@ -436,18 +537,45 @@
             <span style:top="{h * HOUR}px">{h === 0 ? '' : clock.format(new Date(2000, 0, 1, h))}</span>
           {/each}
         </div>
-        {#each days as day (+day)}
-          <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)}>
+        {#each days as day, i (+day)}
+          <!-- Dragging over empty hours makes an event; the form does the same from the keyboard. -->
+          <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)} bind:this={columns[i]} onpointerdown={(ev) => {
+              if (ev.target === ev.currentTarget && writable.length > 0) press(ev, 'new', null, i)
+            }}>
             {#each place(day, events) as p (keyOf(p.event))}
               {@const e = p.event}
               {@const key = keyOf(e)}
-              <li style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
-                <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} aria-pressed={opened === key} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === key ? '' : key)}>
+              <li class:moving={!!shownAt(e)} style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
+                <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} class:draggable={draggable(e)} aria-pressed={opened === key} style:--ink-of={colourOf(e)}
+                  onpointerdown={(ev) => draggable(e) && press(ev, 'move', e, i)}
+                  onclick={() => {
+                    if (!justDragged) opened = opened === key ? '' : key
+                  }}>
                   <span class="what">{e.summary || '(No title)'}</span>
                   <span class="time">{hours(e, day)}</span>
                 </button>
+                <!-- The grip is left off an event too short to hold it beside its title. -->
+                {#if draggable(e) && p.height * 24 * 60 >= 30}
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <span class="grip" title="Drag to change when it ends" onpointerdown={(ev) => {
+                      ev.stopPropagation()
+                      press(ev, 'end', e, i)
+                    }}></span>
+                {/if}
               </li>
             {/each}
+            {#each events.filter((e) => shownAt(e)?.day === i) as e (keyOf(e))}
+              {@const at = shownAt(e)!}
+              <li class="ghost" aria-hidden="true" style:top="{(at.start / 1440) * 100}%" style:height="{((at.end - at.start) / 1440) * 100}%" style:--ink-of={colourOf(e)}>
+                <span class="what">{e.summary || '(No title)'}</span>
+                <span class="time">{startsAt.format(atMinutes(day, at.start))} – {startsAt.format(atMinutes(day, at.end))}</span>
+              </li>
+            {/each}
+            {#if drag?.mode === 'new' && drag.moved && drag.day === i}
+              <li class="ghost new" aria-hidden="true" style:top="{(drag.start / 1440) * 100}%" style:height="{((drag.end - drag.start) / 1440) * 100}%">
+                <span class="time">{startsAt.format(atMinutes(day, drag.start))} – {startsAt.format(atMinutes(day, drag.end))}</span>
+              </li>
+            {/if}
             {#if sameDay(day, now)}<li class="now-line" style:top="{nowAt * 100}%" aria-hidden="true"><span class="here">you are here</span></li>{/if}
           </ol>
         {/each}
@@ -1069,6 +1197,38 @@
     position: absolute;
     padding: 0 1px;
     box-sizing: border-box;
+  }
+  .column {
+    user-select: none;
+  }
+  .column li.moving {
+    opacity: 0.35;
+  }
+  .ghost {
+    display: flex;
+    flex-direction: column;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    padding: 3px 7px !important;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--ink-of, var(--teal)) 30%, var(--paper));
+    border: 2px dashed var(--ink-of, var(--teal));
+    font-size: 12px;
+    pointer-events: none;
+  }
+  .grip {
+    position: absolute;
+    left: 25%;
+    right: 25%;
+    bottom: 0;
+    height: 6px;
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  .block.draggable {
+    cursor: grab;
+    touch-action: none;
   }
   .block {
     display: flex;

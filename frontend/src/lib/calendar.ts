@@ -283,3 +283,27 @@ export function zoneName(day: Date, zone?: string): string {
   const parts = new Intl.DateTimeFormat(undefined, { timeZoneName: 'short', timeZone: zone }).formatToParts(day)
   return parts.find((p) => p.type === 'timeZoneName')?.value ?? zone ?? ''
 }
+
+// Dragging in the hours: a point down a day's column, as the minutes into the day it stands
+// for, to the nearest step (a quarter of an hour), from the first minute to the last step.
+export const DRAG_STEP = 15
+export function minuteAt(fraction: number, step = DRAG_STEP): number {
+  const minutes = Math.round((Math.min(Math.max(fraction, 0), 1) * 24 * 60) / step) * step
+  return Math.min(minutes, 24 * 60)
+}
+
+// What dragging an event leaves it as, in minutes into the day: moved, its length kept and
+// the whole of it within the day; or its end moved, at least a step after its start.
+export function moved(start: number, end: number, grabbed: number, at: number): { start: number; end: number } {
+  const length = end - start
+  const first = Math.min(Math.max(at - grabbed, 0), 24 * 60 - length)
+  return { start: first, end: first + length }
+}
+export function resized(start: number, at: number, step = DRAG_STEP): { start: number; end: number } {
+  return { start, end: Math.min(Math.max(at, start + step), 24 * 60) }
+}
+
+// A time on a day, so many minutes into it.
+export function atMinutes(day: Date, minutes: number): Date {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes)
+}

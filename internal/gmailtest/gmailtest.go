@@ -410,6 +410,7 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 		{"References", strings.Join(m.References, " ")},
 		{"List-Id", m.ListID},
 		{"MIME-Version", "1.0"},
+		{"Received", "from mx.example.test by mail.example.test; " + m.Time.Format(time.RFC1123Z)},
 	}
 	g.mu.Lock()
 	if to, ok := g.replyTo[m.ID]; ok {
@@ -418,7 +419,8 @@ func (g *Gmail) resource(n int, whole bool, only []string) map[string]any {
 	g.mu.Unlock()
 	var kept []map[string]string
 	for _, h := range headers {
-		if h[1] == "" || (!whole && !slices.ContainsFunc(only, func(o string) bool { return strings.EqualFold(o, h[0]) })) {
+		// As Gmail does, a metadata fetch that names no headers gets them all.
+		if h[1] == "" || (!whole && len(only) > 0 && !slices.ContainsFunc(only, func(o string) bool { return strings.EqualFold(o, h[0]) })) {
 			continue
 		}
 		kept = append(kept, map[string]string{"name": h[0], "value": h[1]})

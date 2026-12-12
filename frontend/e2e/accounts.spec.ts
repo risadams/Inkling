@@ -1267,3 +1267,55 @@ test('puts every account on the rail, and their inboxes in one shared list', asy
   await expect.poll(() => backend.calls).toContainEqual(['accounts.Act', 'b0123456789', 't3', 'archive'])
   expect(errors).toEqual([])
 })
+
+test("shows a message's original header, asked of Gmail when first opened", async ({ page, open, errors }) => {
+  let asked = 0
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 's', unread: false, starred: false, draft: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Original': () => {
+      asked++
+      return [
+        { name: 'Received', value: 'from mx.example.test by mail.example.test' },
+        { name: 'Authentication-Results', value: 'mail.example.test; spf=pass' },
+        { name: 'Subject', value: 's' },
+      ]
+    },
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button').first().click()
+  const toggle = page.getByRole('button', { name: 'Original headers' })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  const shown = page.getByRole('region', { name: 'Original headers' })
+  await expect(shown).toContainText('Authentication-Results')
+  await expect(shown).toContainText('spf=pass')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  expect(backend.calls).toContainEqual(['accounts.Original', 'a0123456789', 'm1'])
+
+  // Hidden and shown again, it isn't asked for twice.
+  await toggle.click()
+  await expect(shown).toHaveCount(0)
+  await toggle.click()
+  await expect(shown).toContainText('Received')
+  expect(asked).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test("says so when Gmail won't give the original header", async ({ page, open }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { email: 'x@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 's', unread: false, starred: false, draft: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+    'accounts.Original': () => {
+      throw new Error('Google is busy')
+    },
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button').first().click()
+  await page.getByRole('button', { name: 'Original headers' }).click()
+  await expect(page.getByRole('region', { name: 'Original headers' }).getByRole('alert')).toContainText('Google is busy')
+})

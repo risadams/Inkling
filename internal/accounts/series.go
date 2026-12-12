@@ -16,7 +16,7 @@ func (s *Service) UpdateEvents(ctx context.Context, name, calendarID, eventID st
 	if err := d.Check(); err != nil {
 		return calendar.Event{}, err
 	}
-	_, p, db, e, err := s.ownEvent(ctx, name, calendarID, eventID)
+	y, p, db, e, err := s.ownEvent(ctx, name, calendarID, eventID)
 	if err != nil {
 		return calendar.Event{}, err
 	}
@@ -39,7 +39,8 @@ func (s *Service) UpdateEvents(ctx context.Context, name, calendarID, eventID st
 	if err != nil {
 		return calendar.Event{}, err
 	}
-	return changed, s.keepCalendars(ctx, db, p)
+	_ = y.wroteCalendar(func() error { return nil })
+	return changed, s.keepCalendars(ctx, y, db, p)
 }
 
 // split makes the times of a repeating event from e on a series of their own, as d says,
@@ -67,7 +68,7 @@ func (s *Service) split(ctx context.Context, p *calendar.Provider, calendarID st
 // after it: the series ends before it, or from its first time goes altogether. Google tells
 // the guests.
 func (s *Service) DeleteFollowing(ctx context.Context, name, calendarID, eventID string) error {
-	_, p, db, e, err := s.ownEvent(ctx, name, calendarID, eventID)
+	y, p, db, e, err := s.ownEvent(ctx, name, calendarID, eventID)
 	if err != nil {
 		return err
 	}
@@ -86,5 +87,6 @@ func (s *Service) DeleteFollowing(ctx context.Context, name, calendarID, eventID
 	if err != nil {
 		return err
 	}
-	return s.keepCalendars(ctx, db, p)
+	_ = y.wroteCalendar(func() error { return nil })
+	return s.keepCalendars(ctx, y, db, p)
 }

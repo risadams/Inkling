@@ -91,7 +91,7 @@ describe('fileSize', () => {
 })
 
 describe('merged', () => {
-  const c = (id: string, newest: string) => ({ ThreadID: id, Newest: newest, Subject: id, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false })
+  const c = (id: string, newest: string) => ({ ThreadID: id, Newest: newest, Subject: id, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false, MessageID: '' })
 
   it('lists every account newest first, each with its account', () => {
     const list = merged([
@@ -133,7 +133,7 @@ describe('initial', () => {
 })
 
 describe('union', () => {
-  const c = (id: string, newest: string, subject = id) => ({ ThreadID: id, Newest: newest, Subject: subject, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false })
+  const c = (id: string, newest: string, subject = id) => ({ ThreadID: id, Newest: newest, Subject: subject, Snippet: '', From: [], Messages: 1, Unread: false, Starred: false, Attachments: false, MessageID: '' })
 
   it("adds what Gmail found to the store's, each once, newest first", () => {
     const here = [c('a', '2026-12-10T10:00:00Z', 'kept'), c('b', '2026-12-01T10:00:00Z')]

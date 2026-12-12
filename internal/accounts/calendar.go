@@ -144,7 +144,7 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 // was kept stays until one works.
 func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, p *calendar.Provider) {
 	for {
-		err := s.keepCalendars(ctx, db, p)
+		err := s.keepCalendars(ctx, y, db, p)
 		if ctx.Err() != nil || errors.Is(err, signin.ErrRevoked) {
 			return // the mail's sync says so
 		}
@@ -165,16 +165,39 @@ func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Sto
 	}
 }
 
-// keepCalendars reads the window kept of the account's calendars, and keeps it.
-func (s *Service) keepCalendars(ctx context.Context, db *store.Store, p *calendar.Provider) error {
-	now := s.o.Now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	from, to := today.AddDate(0, 0, -keptBefore), today.AddDate(0, 0, keptAfter)
-	cals, events, err := readCalendars(ctx, p, from, to)
-	if err != nil {
-		return err
+// keepCalendars reads the window kept of the account's calendars, and keeps it. A read the
+// user changed an event during is read again, as it may not have the change: at most twice,
+// and then not kept at all, what was kept staying till the next.
+func (s *Service) keepCalendars(ctx context.Context, y *syncing, db *store.Store, p *calendar.Provider) error {
+	for tries := 0; tries < 3; tries++ {
+		y.calendarMu.Lock()
+		before := y.calendarWrites
+		y.calendarMu.Unlock()
+		now := s.o.Now()
+		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+		from, to := today.AddDate(0, 0, -keptBefore), today.AddDate(0, 0, keptAfter)
+		cals, events, err := readCalendars(ctx, p, from, to)
+		if err != nil {
+			return err
+		}
+		y.calendarMu.Lock()
+		if y.calendarWrites == before {
+			err = db.KeepCalendars(ctx, store.Calendars{Calendars: cals, Events: events, From: from, To: to, Read: now})
+			y.calendarMu.Unlock()
+			return err
+		}
+		y.calendarMu.Unlock()
 	}
-	return db.KeepCalendars(ctx, store.Calendars{Calendars: cals, Events: events, From: from, To: to, Read: now})
+	return nil
+}
+
+// wroteCalendar makes a change to the calendars kept, after the user's change at Google
+// (write may do nothing more), counted so that a read begun before it isn't kept over it.
+func (y *syncing) wroteCalendar(write func() error) error {
+	y.calendarMu.Lock()
+	defer y.calendarMu.Unlock()
+	y.calendarWrites++
+	return write()
 }
 
 // Join opens an event's video call in the user's browser. The page names the event, not the
@@ -241,10 +264,13 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 		}
 		return err
 	}
-	if db != nil {
-		if err := db.SetResponse(ctx, calendarID, answering, response, every); err != nil {
-			return err
+	if err := y.wroteCalendar(func() error {
+		if db == nil {
+			return nil
 		}
+		return db.SetResponse(ctx, calendarID, answering, response, every)
+	}); err != nil {
+		return err
 	}
 	select {
 	case y.calendarKick <- struct{}{}:
@@ -318,7 +344,7 @@ func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d ca
 	if err != nil {
 		return calendar.Event{}, err
 	}
-	if err := db.PutEvent(ctx, e); err != nil {
+	if err := y.wroteCalendar(func() error { return db.PutEvent(ctx, e) }); err != nil {
 		return e, err
 	}
 	select {
@@ -374,7 +400,7 @@ func (s *Service) UpdateEvent(ctx context.Context, name, calendarID, eventID str
 	if err != nil {
 		return calendar.Event{}, err
 	}
-	if err := db.PutEvent(ctx, e); err != nil {
+	if err := y.wroteCalendar(func() error { return db.PutEvent(ctx, e) }); err != nil {
 		return e, err
 	}
 	kick(y)
@@ -398,7 +424,7 @@ func (s *Service) DeleteEvent(ctx context.Context, name, calendarID, eventID str
 	if err := p.Delete(ctx, calendarID, id); err != nil {
 		return err
 	}
-	if err := db.DeleteEvent(ctx, calendarID, id, every); err != nil {
+	if err := y.wroteCalendar(func() error { return db.DeleteEvent(ctx, calendarID, id, every) }); err != nil {
 		return err
 	}
 	kick(y)

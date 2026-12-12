@@ -59,6 +59,12 @@ export interface Conversation {
      * whether any brings a file
      */
     "Attachments": boolean;
+
+    /**
+     * MessageID is the message the row is, in a list of messages one a row (Messages); "" in a
+     * list of conversations.
+     */
+    "MessageID": string;
 }
 
 /**

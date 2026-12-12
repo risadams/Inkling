@@ -173,6 +173,11 @@ ALTER TABLE messages ADD COLUMN auth TEXT NOT NULL DEFAULT '';
 	`
 ALTER TABLE messages ADD COLUMN unsubscribe TEXT NOT NULL DEFAULT '{}';
 `,
+	// 10: messages by when they came, for mail listed a message a row rather than grouped
+	// into conversations.
+	`
+CREATE INDEX IF NOT EXISTS messages_by_time ON messages (received, message);
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

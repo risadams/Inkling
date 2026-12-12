@@ -279,6 +279,9 @@ func (p *Provider) send(ctx context.Context, method, path string, body any, into
 		err = func() error {
 			defer func() { _ = r.Body.Close() }()
 			if r.StatusCode/100 == 2 {
+				if into == nil {
+					return nil
+				}
 				return json.NewDecoder(io.LimitReader(r.Body, maxAnswer)).Decode(into)
 			}
 			return refusal(r.StatusCode, r.Body)
@@ -427,36 +430,84 @@ func (p *Provider) Create(ctx context.Context, calendarID string, n Draft) (Even
 	if err := n.Check(); err != nil {
 		return Event{}, err
 	}
-	body := map[string]any{"summary": n.Summary}
-	if n.Location != "" {
-		body["location"] = n.Location
+	body, q := n.body(nil, false)
+	var made event
+	if err := p.send(ctx, http.MethodPost, "/calendars/"+url.PathEscape(calendarID)+"/events?"+q.Encode(), body, &made); err != nil {
+		return Event{}, err
 	}
-	if n.Notes != "" {
-		body["description"] = n.Notes
-	}
+	return made.read(calendarID), nil
+}
+
+// body is what is sent to make an event as n says, or to change one to it: had is the guests
+// it has, each kept as Google gave it if it is still invited; hasCall, whether it has a call.
+func (n Draft) body(had []map[string]any, hasCall bool) (map[string]any, url.Values) {
+	body := map[string]any{"summary": n.Summary, "location": n.Location, "description": n.Notes}
 	if n.AllDay {
 		body["start"], body["end"] = map[string]any{"date": n.Start}, map[string]any{"date": n.End}
 	} else {
 		body["start"] = map[string]any{"dateTime": n.Start, "timeZone": n.TimeZone}
 		body["end"] = map[string]any{"dateTime": n.End, "timeZone": n.TimeZone}
 	}
-	if len(n.Guests) > 0 {
-		var guests []map[string]any
-		for _, g := range n.Guests {
+	guests := []map[string]any{}
+	for _, g := range n.Guests {
+		i := slices.IndexFunc(had, func(h map[string]any) bool { e, _ := h["email"].(string); return strings.EqualFold(e, g) })
+		if i >= 0 {
+			guests = append(guests, had[i])
+		} else {
 			guests = append(guests, map[string]any{"email": g})
 		}
+	}
+	// The account stays among the guests of an event it changes, when it was: Google lists the
+	// organiser there.
+	for _, h := range had {
+		if h["self"] == true && !slices.ContainsFunc(guests, func(g map[string]any) bool { return g["self"] == true }) && len(guests) > 0 {
+			guests = append([]map[string]any{h}, guests...)
+		}
+	}
+	if len(guests) > 0 || len(had) > 0 {
 		body["attendees"] = guests
 	}
 	q := url.Values{"sendUpdates": {"all"}}
-	if n.Meeting {
+	if n.Meeting && !hasCall {
 		q.Set("conferenceDataVersion", "1")
 		body["conferenceData"] = map[string]any{"createRequest": map[string]any{
 			"requestId": rand.Text(), "conferenceSolutionKey": map[string]any{"type": "hangoutsMeet"},
 		}}
 	}
-	var made event
-	if err := p.send(ctx, http.MethodPost, "/calendars/"+url.PathEscape(calendarID)+"/events?"+q.Encode(), body, &made); err != nil {
+	return body, q
+}
+
+// Update changes an event to what n says: its title, place, notes, time and guests, and gives
+// it a call if n asks for one and it has none. Guests still invited keep their answers. Google
+// tells the guests.
+func (p *Provider) Update(ctx context.Context, calendarID, eventID string, n Draft) (Event, error) {
+	if err := n.Check(); err != nil {
 		return Event{}, err
 	}
-	return made.read(calendarID), nil
+	path := "/calendars/" + url.PathEscape(calendarID) + "/events/" + url.PathEscape(eventID)
+	var had struct {
+		Attendees   []map[string]any `json:"attendees"`
+		HangoutLink string           `json:"hangoutLink"`
+	}
+	if err := p.get(ctx, path, &had); err != nil {
+		return Event{}, err
+	}
+	body, q := n.body(had.Attendees, had.HangoutLink != "")
+	var changed event
+	if err := p.send(ctx, http.MethodPatch, path+"?"+q.Encode(), body, &changed); err != nil {
+		return Event{}, err
+	}
+	return changed.read(calendarID), nil
+}
+
+// Delete deletes an event: one time of a repeating event, or by its series' ID every time.
+// Google tells the guests. One already gone is gone.
+func (p *Provider) Delete(ctx context.Context, calendarID, eventID string) error {
+	path := "/calendars/" + url.PathEscape(calendarID) + "/events/" + url.PathEscape(eventID) + "?sendUpdates=all"
+	err := p.send(ctx, http.MethodDelete, path, nil, nil)
+	var e *Error
+	if errors.As(err, &e) && e.Status == http.StatusGone {
+		return nil
+	}
+	return err
 }

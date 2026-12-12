@@ -123,6 +123,24 @@ func TestKeepingTheCalendars(t *testing.T) {
 		t.Error("an event of a calendar that isn't kept was kept")
 	}
 
+	// Forgotten: one; then every time of the series, and only it.
+	if err := s.DeleteEvent(ctx, "team", "new", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteEvent(ctx, "main", "w_1", false); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(cal, id string) bool { _, ok, _ := s.Event(ctx, cal, id); return ok }
+	if kept("team", "new") || kept("main", "w_1") || !kept("main", "w_2") {
+		t.Error("forgetting one event")
+	}
+	if err := s.DeleteEvent(ctx, "main", "w", true); err != nil {
+		t.Fatal(err)
+	}
+	if kept("main", "w_2") || !kept("team", "w") || !kept("main", "late") {
+		t.Error("forgetting a series: its times, and nothing else")
+	}
+
 	// Kept again, it is all replaced: a calendar gone, and its events with it.
 	k.Calendars, k.Events = cals[:1], k.Events[:1]
 	if err := s.KeepCalendars(ctx, k); err != nil {

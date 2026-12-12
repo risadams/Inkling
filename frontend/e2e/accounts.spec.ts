@@ -1096,7 +1096,7 @@ test('makes an event', async ({ page, open, errors, outside }) => {
   await form.getByLabel('Ends').fill('15:30')
   await form.getByLabel('Where').fill('High Street')
   await form.getByLabel('Guests').fill('sam@example.com, kim@example.com')
-  await expect(form).toContainText('Google will email the invitations.')
+  await expect(form).toContainText('Google will email the guests.')
   await form.getByRole('checkbox', { name: 'Add a Google Meet call' }).check()
   refuse = true
   await form.getByRole('button', { name: 'Save' }).click()
@@ -1128,5 +1128,95 @@ test('makes an event', async ({ page, open, errors, outside }) => {
   const away = backend.calls.filter((c) => c[0] === 'accounts.CreateEvent').at(-1)![3] as { start: string; end: string; allDay: boolean }
   expect(away).toMatchObject({ allDay: true, start: ymd(thursday), end: ymd(new Date(thursday.getFullYear(), thursday.getMonth(), thursday.getDate() + 2)) })
   expect(errors.filter((e) => !e.includes('Google is busy'))).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('changes and deletes the user’s own events', async ({ page, open, errors, outside }) => {
+  const now = new Date()
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7))
+  const at = (day: number, h: number, m = 0) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + day, h, m)
+  const me = { name: '', email: 'user@example.com', self: true }
+  const them = { name: 'Sam', email: 'sam@example.com', self: false }
+  const base = { location: '', notes: '', status: 'confirmed', repeats: false, series: '', meeting: '', response: '', allDay: false }
+  let events: Record<string, unknown>[] = [
+    { ...base, id: 'dentist', calendarId: 'user@example.com', summary: 'Dentist', start: at(3, 14).toISOString(), end: at(3, 15).toISOString(), organiser: me, guests: [{ ...me, response: 'accepted' }, { ...them, response: 'needsAction' }], response: 'accepted' },
+    { ...base, id: 'standup_1', calendarId: 'user@example.com', summary: 'Stand-up', start: at(1, 9).toISOString(), end: at(1, 9, 15).toISOString(), organiser: me, guests: [], repeats: true, series: 'standup' },
+    { ...base, id: 'standup_2', calendarId: 'user@example.com', summary: 'Stand-up', start: at(2, 9).toISOString(), end: at(2, 9, 15).toISOString(), organiser: me, guests: [], repeats: true, series: 'standup' },
+    { ...base, id: 'review', calendarId: 'user@example.com', summary: 'Review', start: at(4, 11).toISOString(), end: at(4, 12).toISOString(), organiser: them, guests: [{ ...them, response: 'accepted' }, { ...me, response: 'needsAction' }], response: 'needsAction' },
+  ]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: '', problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' }],
+      events,
+    }),
+    'accounts.UpdateEvent': (_n: unknown, _c: unknown, id: unknown, d: unknown) => {
+      const draft = d as { summary: string; start: string; end: string; location: string }
+      const i = events.findIndex((e) => e.id === id)
+      events[i] = { ...events[i], summary: draft.summary, start: draft.start, end: draft.end, location: draft.location }
+      return events[i]
+    },
+    'accounts.DeleteEvent': (_n: unknown, _c: unknown, id: unknown, every: unknown) => {
+      const series = events.find((e) => e.id === id)?.series
+      events = events.filter((e) => (every ? e.series !== series : e.id !== id))
+    },
+  })
+  await page.getByRole('navigation', { name: 'Accounts' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('button', { name: 'Week', exact: true }).click()
+  const opened = page.getByRole('complementary', { name: 'Event' })
+
+  // Someone else's: nothing to change.
+  await page.getByRole('button', { name: 'Review' }).click()
+  await expect(opened.getByRole('heading', { name: 'Review' })).toBeVisible()
+  await expect(opened.getByRole('button', { name: 'Edit' })).toHaveCount(0)
+  await expect(opened.getByRole('button', { name: 'Delete' })).toHaveCount(0)
+
+  // The user's own: changed, as it was to start with.
+  await page.getByRole('button', { name: 'Dentist' }).click()
+  await opened.getByRole('button', { name: 'Edit' }).click()
+  const form = page.getByRole('form', { name: 'Change event' })
+  await expect(form.getByLabel('Title')).toHaveValue('Dentist')
+  await expect(form.getByLabel('Starts')).toHaveValue('14:00')
+  await expect(form.getByLabel('Ends', { exact: true })).toHaveValue('15:00')
+  await expect(form.getByLabel('Guests')).toHaveValue('sam@example.com')
+  await expect(form.getByRole('combobox', { name: 'Calendar' })).toBeDisabled()
+  await form.getByLabel('Title').fill('Dentist, later')
+  await form.getByLabel('Starts').fill('16:00')
+  await form.getByLabel('Ends', { exact: true }).fill('17:00')
+  await form.getByLabel('Where').fill('High Street')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  const call = backend.calls.filter((c) => c[0] === 'accounts.UpdateEvent').at(-1)!
+  expect(call.slice(0, 4)).toEqual(['accounts.UpdateEvent', 'a0123456789', 'user@example.com', 'dentist'])
+  const draft = call[4] as { start: string; guests: string[]; summary: string }
+  expect(new Date(draft.start).getTime()).toBe(at(3, 16).getTime())
+  expect(draft).toMatchObject({ summary: 'Dentist, later', guests: ['sam@example.com'] })
+  await expect(opened.getByRole('heading', { name: 'Dentist, later' })).toBeVisible()
+  await expect(opened).toContainText('High Street')
+
+  // Deleted, after asking; kept, when the user thinks better of it.
+  await opened.getByRole('button', { name: 'Delete' }).click()
+  const ask = opened.getByRole('group', { name: 'Delete?' })
+  await expect(ask).toContainText('tell the guests')
+  await ask.getByRole('button', { name: 'Keep it' }).click()
+  await expect(ask).toHaveCount(0)
+  await opened.getByRole('button', { name: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Delete' }).click()
+  await expect(opened).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Dentist, later' })).toHaveCount(0)
+
+  // A repeating one: this time, then every time.
+  await page.getByRole('button', { name: 'Stand-up' }).first().click()
+  await opened.getByRole('button', { name: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'This time' }).click()
+  await expect(page.getByRole('button', { name: 'Stand-up' })).toHaveCount(1)
+  await page.getByRole('button', { name: 'Stand-up' }).click()
+  await opened.getByRole('button', { name: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Every time' }).click()
+  await expect(page.getByRole('button', { name: 'Stand-up' })).toHaveCount(0)
+  expect(backend.calls.filter((c) => c[0] === 'accounts.DeleteEvent').map((c) => [c[3], c[4]])).toEqual([['dentist', false], ['standup_1', false], ['standup_2', true]])
+  expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

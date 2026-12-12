@@ -62,6 +62,14 @@ export function CreateEvent(name: string, calendarID: string, d: calendar$0.Draf
 }
 
 /**
+ * DeleteEvent deletes an event the user organised: this time of it, or if it repeats and every
+ * is set, every time. Google tells the guests.
+ */
+export function DeleteEvent(name: string, calendarID: string, eventID: string, every: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3430886232, name, calendarID, eventID, every);
+}
+
+/**
  * DiscardDraft deletes a saved draft for good (10 units). Nothing is done for "".
  */
 export function DiscardDraft(name: string, draftID: string): $CancellablePromise<void> {
@@ -247,4 +255,12 @@ export function SignIn(hint: string): $CancellablePromise<$models.Status> {
  */
 export function State(): $CancellablePromise<$models.State> {
     return $Call.ByID(1564551460);
+}
+
+/**
+ * UpdateEvent changes an event the user organised, this time of it if it repeats, to what d
+ * says. Google tells the guests; the event is kept as changed at once.
+ */
+export function UpdateEvent(name: string, calendarID: string, eventID: string, d: calendar$0.Draft): $CancellablePromise<calendar$0.Event> {
+    return $Call.ByID(2672048782, name, calendarID, eventID, d);
 }

@@ -209,3 +209,13 @@ func (s *Store) KeptCalendars(ctx context.Context) ([]calendar.Calendar, error) 
 	}
 	return cals, rows.Err()
 }
+
+// DeleteEvent forgets an event: one, or every time of a series by the series' ID.
+func (s *Store) DeleteEvent(ctx context.Context, calendarID, id string, every bool) error {
+	query := `DELETE FROM events WHERE calendar = ? AND id = ?`
+	if every {
+		query = `DELETE FROM events WHERE calendar = ?1 AND (id = ?2 OR json_extract(data, '$.series') = ?2)`
+	}
+	_, err := s.db.ExecContext(ctx, query, calendarID, id)
+	return err
+}

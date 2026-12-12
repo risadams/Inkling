@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -39,6 +40,8 @@ type Calendar struct {
 	unshown  map[string]bool                // calendars the user doesn't show, by ID
 	answers  map[string]given               // what the account answered invitations, by the event's ID: one time, or a whole series
 	made     map[string][]accounttest.Event // events made through the API, by calendar
+	edits    map[string]map[string]any      // what the organiser changed of events, by ID
+	deleted  map[string]bool                // events deleted, by ID: one time, or a series
 	given    int                            // answers given so far
 }
 
@@ -103,6 +106,8 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 			return c.event(id, event), nil
 		case http.MethodPatch:
 			return c.patch(id, event, req), nil
+		case http.MethodDelete:
+			return c.delete(id, event), nil
 		}
 	}
 	if req.Method == http.MethodPost && len(parts) == 3 && parts[0] == "calendars" && parts[2] == "events" {
@@ -190,6 +195,9 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 		}
 		for _, s := range Starts(e, loc, before) {
 			in := c.instance(e, s, loc)
+			if c.gone(in.json["id"].(string)) {
+				continue
+			}
 			if in.end.After(after) && in.start.Before(before) {
 				all = append(all, in)
 			}
@@ -272,6 +280,15 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 			guests = append(guests, g)
 		}
 		j["attendees"] = guests
+	}
+	c.mu.Lock()
+	edit := c.edits[j["id"].(string)]
+	c.mu.Unlock()
+	for k, v := range edit {
+		j[k] = v
+	}
+	if edit != nil {
+		in.start, in.end = when(j["start"], loc), when(j["end"], loc)
 	}
 	in.json = j
 	return in
@@ -388,34 +405,50 @@ func (c *Calendar) find(calendarID, id string) (instance, bool) {
 
 func (c *Calendar) event(calendarID, id string) *http.Response {
 	in, ok := c.find(calendarID, id)
-	if !ok {
+	if !ok || c.gone(id) {
 		return problem(http.StatusNotFound, "notFound", "Not Found")
 	}
 	return answer(in.json)
 }
 
-// patch takes a change to an event's guests: only the account's own answer may change, and
-// every guest must still be there, as Google takes the list given as the whole list.
+// patch takes a change to an event, as Google does. The organiser may change what it is, when,
+// and whom it invites; a guest only its own answer. Google takes the guests given as the whole
+// list: a guest may answer only with every guest still there.
 func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Response {
 	in, ok := c.find(calendarID, id)
-	if !ok {
+	if !ok || c.gone(id) {
 		return problem(http.StatusNotFound, "notFound", "Not Found")
 	}
-	var body struct {
-		Attendees []map[string]any `json:"attendees"`
-	}
+	var body map[string]any
 	if err := json.NewDecoder(io.LimitReader(req.Body, 1<<20)).Decode(&body); err != nil {
 		return problem(http.StatusBadRequest, "badRequest", "unreadable body")
 	}
+	// The same guests, in the same order, and nothing else: an answer, from whoever it is.
 	had, _ := in.json["attendees"].([]map[string]any)
+	var sent []map[string]any
+	raw, _ := json.Marshal(body["attendees"])
+	_ = json.Unmarshal(raw, &sent)
+	answering := len(body) == 1 && len(sent) == len(had) && len(had) > 0
+	for i := range sent {
+		answering = answering && sent[i]["email"] == had[i]["email"]
+	}
+	organiser, _ := in.json["organizer"].(map[string]any)
+	if organiser["self"] == true && !answering {
+		return c.edit(calendarID, id, in, body, req.URL.Query())
+	}
+	for k := range body {
+		if k != "attendees" {
+			return problem(http.StatusForbidden, "forbidden", "only the organiser can change "+k)
+		}
+	}
 	if len(had) == 0 {
 		return problem(http.StatusBadRequest, "badRequest", "the event has no guests to answer as")
 	}
-	if len(body.Attendees) != len(had) {
-		return problem(http.StatusBadRequest, "badRequest", fmt.Sprintf("%d guests given, of %d: the others would be dropped", len(body.Attendees), len(had)))
+	if len(sent) != len(had) {
+		return problem(http.StatusBadRequest, "badRequest", fmt.Sprintf("%d guests given, of %d: the others would be dropped", len(sent), len(had)))
 	}
 	answer := ""
-	for i, g := range body.Attendees {
+	for i, g := range sent {
 		was := had[i]
 		if g["email"] != was["email"] {
 			return problem(http.StatusBadRequest, "badRequest", "the guests given aren't the event's")
@@ -443,6 +476,118 @@ func (c *Calendar) patch(calendarID, id string, req *http.Request) *http.Respons
 	c.answers[id] = given{answer, c.given}
 	c.mu.Unlock()
 	return c.event(calendarID, id)
+}
+
+// edit takes the organiser's change to an event.
+func (c *Calendar) edit(calendarID, id string, in instance, body map[string]any, q url.Values) *http.Response {
+	change := map[string]any{}
+	for k, v := range body {
+		switch k {
+		case "summary", "location", "description", "start", "end":
+			change[k] = v
+		case "attendees":
+			var guests []map[string]any
+			raw, _ := json.Marshal(v)
+			_ = json.Unmarshal(raw, &guests)
+			for _, g := range guests {
+				if _, answered := g["responseStatus"]; !answered {
+					g["responseStatus"] = "needsAction"
+				}
+				if e, _ := g["email"].(string); strings.EqualFold(e, c.account.Email) {
+					g["self"] = true
+				}
+			}
+			if len(guests) == 0 {
+				change[k] = nil
+			} else {
+				change[k] = guests
+			}
+		case "conferenceData":
+			if q.Get("conferenceDataVersion") == "1" {
+				change["hangoutLink"] = "https://meet.example/edited-" + id
+			}
+		default:
+			return problem(http.StatusBadRequest, "badRequest", "calendartest doesn't change "+k)
+		}
+	}
+	start, _ := in.json["start"].(map[string]any)
+	zone, _ := start["timeZone"].(string)
+	loc, err := time.LoadLocation(zone)
+	if err != nil {
+		loc = time.UTC
+	}
+	merged := map[string]any{}
+	for k, v := range in.json {
+		merged[k] = v
+	}
+	for k, v := range change {
+		merged[k] = v
+	}
+	if !when(merged["end"], loc).After(when(merged["start"], loc)) && !when(merged["end"], loc).Equal(when(merged["start"], loc)) {
+		return problem(http.StatusBadRequest, "timeRangeEmpty", "The specified time range is empty.")
+	}
+	c.mu.Lock()
+	if c.edits == nil {
+		c.edits = map[string]map[string]any{}
+	}
+	prior := c.edits[id]
+	if prior == nil {
+		prior = map[string]any{}
+	}
+	for k, v := range change {
+		prior[k] = v
+	}
+	c.edits[id] = prior
+	c.mu.Unlock()
+	return c.event(calendarID, id)
+}
+
+// delete deletes an event, as Google does: the organiser's, one time or a whole series.
+func (c *Calendar) delete(calendarID, id string) *http.Response {
+	in, ok := c.find(calendarID, id)
+	if !ok {
+		return problem(http.StatusNotFound, "notFound", "Not Found")
+	}
+	if c.gone(id) {
+		return problem(http.StatusGone, "deleted", "Resource has been deleted")
+	}
+	if organiser, _ := in.json["organizer"].(map[string]any); organiser["self"] != true {
+		return problem(http.StatusForbidden, "forbidden", "only the organiser can delete an event")
+	}
+	c.mu.Lock()
+	if c.deleted == nil {
+		c.deleted = map[string]bool{}
+	}
+	c.deleted[id] = true
+	c.mu.Unlock()
+	return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}
+}
+
+// gone says whether an event is deleted: itself, or its series.
+func (c *Calendar) gone(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	series, _, _ := strings.Cut(id, "_")
+	return c.deleted[id] || c.deleted[series]
+}
+
+// Deleted lists the events deleted, by ID.
+func (c *Calendar) Deleted() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Sorted(maps.Keys(c.deleted))
+}
+
+// when reads an event's start or end as Google gives it.
+func when(v any, loc *time.Location) time.Time {
+	m, _ := v.(map[string]any)
+	if d, ok := m["date"].(string); ok {
+		t, _ := time.ParseInLocation(time.DateOnly, d, loc)
+		return t
+	}
+	s, _ := m["dateTime"].(string)
+	t, _ := time.Parse(time.RFC3339, s)
+	return t
 }
 
 // eventsOf is a calendar's events: the account's, then those made through the API.

@@ -3,6 +3,7 @@
   // every address again, and sends only from an address the account sends as. What is written
   // is saved as a Gmail draft two seconds after typing stops; Close keeps it, Discard deletes
   // it.
+  import AddressField from './lib/AddressField.svelte'
   import Icon from './lib/Icon.svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
@@ -195,13 +196,10 @@
         {/each}
       </select>
     </label>
-    <label>
-      <span>To</span>
-      <input bind:value={to} autocomplete="off" />
-    </label>
+    <AddressField label="To" {account} bind:value={to} />
     {#if showCopies}
-      <label><span>Cc</span><input bind:value={cc} autocomplete="off" /></label>
-      <label><span>Bcc</span><input bind:value={bcc} autocomplete="off" /></label>
+      <AddressField label="Cc" {account} bind:value={cc} />
+      <AddressField label="Bcc" {account} bind:value={bcc} />
     {:else}
       <button type="button" class="link copies" onclick={() => (showCopies = true)}>Cc and Bcc</button>
     {/if}

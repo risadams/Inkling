@@ -1601,3 +1601,53 @@ test('holds a message before it goes: Undo takes it back, Send now and the wait 
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('suggests whom to write to from the mail kept, and takes one by key or by click', async ({ page, open, errors, outside }) => {
+  const people = [
+    { name: 'Ada Lovelace', email: 'ada@example.com' },
+    { name: 'Adam Bede', email: 'adam@example.org' },
+    { name: '', email: 'bo@example.net' },
+  ]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.People': (_name: unknown, typed: unknown) =>
+      people.filter((p) => p.email.startsWith(String(typed).toLowerCase()) || p.name.toLowerCase().split(' ').some((w) => w.startsWith(String(typed).toLowerCase()))),
+    'accounts.SaveDraft': () => 'r-1',
+  })
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  const to = compose.getByLabel('To')
+  const list = compose.getByRole('listbox', { name: 'Suggested addresses' })
+
+  await to.fill('ad')
+  await expect(list.getByRole('option')).toHaveText(['Ada Lovelace ada@example.com', 'Adam Bede adam@example.org'])
+  await expect(to).toHaveAttribute('aria-expanded', 'true')
+  await to.press('ArrowDown')
+  await expect(list.getByRole('option', { selected: true })).toContainText('Adam Bede')
+  // Enter takes the one chosen, and doesn't send.
+  await to.press('Enter')
+  await expect(to).toHaveValue('Adam Bede <adam@example.org>, ')
+  await expect(list).toHaveCount(0)
+  expect(backend.calls.filter(([m]) => m === 'accounts.Send')).toEqual([])
+
+  // The next, by a word of the name; one already in the field isn't suggested again.
+  await to.pressSequentially('bede')
+  await expect(list).toHaveCount(0)
+  await to.fill('Adam Bede <adam@example.org>, a')
+  await expect(list.getByRole('option')).toHaveText(['Ada Lovelace ada@example.com'])
+  await list.getByRole('option').click()
+  await expect(to).toHaveValue('Adam Bede <adam@example.org>, Ada Lovelace <ada@example.com>, ')
+  await expect(to).toBeFocused()
+
+  // Escape puts the list away and leaves the message open.
+  await to.pressSequentially('b')
+  await expect(list.getByRole('option')).toHaveText(['bo@example.net'])
+  await to.press('Escape')
+  await expect(list).toHaveCount(0)
+  await expect(compose).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.People', 'a0123456789', 'ad', 8])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

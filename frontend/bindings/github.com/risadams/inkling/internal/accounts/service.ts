@@ -171,6 +171,15 @@ export function Original(name: string, messageID: string): $CancellablePromise<g
 }
 
 /**
+ * People suggests whom to write to from an account's mail kept on this computer, by the start
+ * of an address or of a word of a name: those written to first, then those heard from. It
+ * asks Google nothing.
+ */
+export function People(name: string, typed: string, limit: number): $CancellablePromise<store$0.Person[] | null> {
+    return $Call.ByID(2635909800, name, typed, limit);
+}
+
+/**
  * PickFiles asks the user for files to attach (the system's open dialog) and holds them, by
  * IDs the page attaches them with: the page never names a file on disk. It gives none when
  * the user decides not to. Each must be a file of at most 25 MB.

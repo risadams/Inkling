@@ -289,3 +289,14 @@ func (s *Service) connectedTo(name string) (*syncing, *gmail.Provider, error) {
 	}
 	return y, provider, nil
 }
+
+// People suggests whom to write to from an account's mail kept on this computer, by the start
+// of an address or of a word of a name: those written to first, then those heard from. It
+// asks Google nothing.
+func (s *Service) People(ctx context.Context, name, typed string, limit int) ([]store.Person, error) {
+	db, err := s.storeOf(name)
+	if err != nil || db == nil {
+		return []store.Person{}, err
+	}
+	return db.People(ctx, typed, min(max(limit, 1), 50))
+}

@@ -37,6 +37,9 @@ type Draft struct {
 	ThreadID   string     `json:"threadId"`   // Gmail's conversation, for a reply
 	DraftID    string     `json:"draftId"`    // Gmail's draft it is saved as, once saved
 	Files      []Attached `json:"files"`      // what is attached, as internal/accounts holds it
+	// Calendar is an iCalendar file sent beside the text, as calendar programs send theirs: a
+	// proposal of a new time. Go sets it; the page never does.
+	Calendar string `json:"-"`
 }
 
 // ErrNoRecipient is what Write returns for a draft addressed to nobody.
@@ -119,6 +122,15 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 		page = Plain(d.HTML)
 		text = Twin(page)
 	}
+	if d.Calendar != "" && len(files) == 0 {
+		alt := multipart.NewWriter(&b)
+		header("Content-Type", "multipart/alternative; boundary="+alt.Boundary())
+		b.WriteString("\r\n")
+		if err := writeAlternatives(alt, text, page, d.Calendar); err != nil {
+			return nil, err
+		}
+		return b.Bytes(), nil
+	}
 	if len(files) == 0 {
 		if page == "" {
 			header("Content-Type", textType)
@@ -132,7 +144,7 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 		alt := multipart.NewWriter(&b)
 		header("Content-Type", "multipart/alternative; boundary="+alt.Boundary())
 		b.WriteString("\r\n")
-		if err := writeAlternatives(alt, text, page); err != nil {
+		if err := writeAlternatives(alt, text, page, ""); err != nil {
 			return nil, err
 		}
 		return b.Bytes(), nil
@@ -151,7 +163,7 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	} else {
 		var inner bytes.Buffer
 		alt := multipart.NewWriter(&inner)
-		if err := writeAlternatives(alt, text, page); err != nil {
+		if err := writeAlternatives(alt, text, page, ""); err != nil {
 			return nil, err
 		}
 		part, err := m.CreatePart(textproto.MIMEHeader{"Content-Type": {"multipart/alternative; boundary=" + alt.Boundary()}})
@@ -173,16 +185,36 @@ func write(d Draft, now time.Time, files []File) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// calendarType is what an iCalendar file is sent as: with its method, as calendar programs
+// look for it.
+func calendarType(ics string) string {
+	method := "PUBLISH"
+	for line := range strings.SplitSeq(ics, "\r\n") {
+		if m, ok := strings.CutPrefix(line, "METHOD:"); ok && m != "" && !strings.ContainsAny(m, " ;\"") {
+			method = m
+			break
+		}
+	}
+	return "text/calendar; charset=utf-8; method=" + method
+}
+
 // textType is what the text a user writes is.
 const textType = "text/plain; charset=utf-8"
 
 // htmlType is what the rich text a user writes is sent as.
 const htmlType = "text/html; charset=utf-8"
 
-// writeAlternatives writes a message's text and its HTML, the plainer first as the rules ask,
-// and closes them.
-func writeAlternatives(alt *multipart.Writer, text, page string) error {
-	for _, p := range []struct{ kind, body string }{{textType, text}, {htmlType, page}} {
+// writeAlternatives writes a message's text and its HTML, if it has any, then an iCalendar
+// file, if it has one: the plainer first, as the rules ask. It closes them.
+func writeAlternatives(alt *multipart.Writer, text, page, ics string) error {
+	parts := []struct{ kind, body string }{{textType, text}}
+	if page != "" {
+		parts = append(parts, struct{ kind, body string }{htmlType, page})
+	}
+	if ics != "" {
+		parts = append(parts, struct{ kind, body string }{calendarType(ics), ics})
+	}
+	for _, p := range parts {
 		part, err := alt.CreatePart(textproto.MIMEHeader{"Content-Type": {p.kind}, "Content-Transfer-Encoding": {"quoted-printable"}})
 		if err != nil {
 			return err

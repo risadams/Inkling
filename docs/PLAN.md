@@ -46,6 +46,7 @@ First the maintainer, then a small circle, then open source under Apache-2.0. Un
 | Platforms | Windows and macOS first; Linux at the public release | [0010](adr/0010-platforms.md) |
 | Unsubscribe | One click (RFC 8058) through the door, for senders Gmail vouches for: one fixed POST, nothing else | [0011](adr/0011-one-click-unsubscribe.md) |
 | Suggestions from Google | Contacts and the directory, through the People API, only once the user turns them on for an account; nothing found is kept | [0012](adr/0012-suggestions-from-google-contacts.md) |
+| Tasks | Google Tasks through their API, only once the user turns them on for an account; read live, kept nowhere | [0013](adr/0013-google-tasks.md) |
 | Frontend | Svelte 5, TypeScript and Vite, as in Git Revenge; ProseMirror for the composer, to be confirmed in a spike | none yet |
 
 ### Backend
@@ -255,7 +256,7 @@ Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in fo
 **3. A new Google permission.** Each one waits on the owner's yes.
 
 8. **Address completion from Google Contacts and the Workspace directory.** It is an opt-in, asked for only when it is turned on. The permissions are `contacts.readonly` and `directory.readonly` ([ADR 0012](adr/0012-suggestions-from-google-contacts.md)).
-9. **Tasks.** The permission is `tasks`.
+9. **Tasks.** The permission is `tasks` ([ADR 0013](adr/0013-google-tasks.md)).
 10. **Filters.** The permission is `gmail.settings.basic`, which Google classes as restricted. It bears on the verification decision in step 8.
 11. **Google's custom colour labels for events**, only if they are missed. This is a third, read-only permission.
 

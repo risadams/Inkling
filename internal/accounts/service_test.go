@@ -29,6 +29,7 @@ import (
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
+	"github.com/risadams/inkling/internal/taskstest"
 )
 
 // Every test runs on fake time (testing/synctest): a sync that would take minutes takes none.
@@ -43,6 +44,7 @@ type google struct {
 	gmail    *gmailtest.Gmail
 	calendar *calendartest.Calendar
 	people   *peopletest.People
+	tasks    *taskstest.Tasks
 	email    string
 	asked    []string // what the consent page last asked for
 	grant    []string // what the user grants; everything asked for when nil
@@ -58,7 +60,7 @@ type google struct {
 func newGoogle() *google {
 	account := accounttest.New(1, accounttest.Small)
 	return &google{
-		gmail: gmailtest.New(account), calendar: calendartest.New(account), people: peopletest.New(),
+		gmail: gmailtest.New(account), calendar: calendartest.New(account), people: peopletest.New(), tasks: taskstest.New(accounttest.Now, taskstest.List{ID: "L1", Title: "My Tasks"}),
 		email: "user@example.com", access: map[string]bool{}, refresh: map[string]bool{},
 	}
 }
@@ -68,7 +70,7 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 	latency := g.latency
 	g.mu.Unlock()
 	time.Sleep(latency)
-	if req.URL.Host == gmailtest.Host || req.URL.Host == calendartest.Host || req.URL.Host == peopletest.Host {
+	if req.URL.Host == gmailtest.Host || req.URL.Host == calendartest.Host || req.URL.Host == peopletest.Host || req.URL.Host == taskstest.Host {
 		g.mu.Lock()
 		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 		g.tokens = append(g.tokens, token)
@@ -85,6 +87,9 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 		}
 		if req.URL.Host == peopletest.Host {
 			return g.people.Do(req)
+		}
+		if req.URL.Host == taskstest.Host {
+			return g.tasks.Do(req)
 		}
 		return g.gmail.Do(req)
 	}

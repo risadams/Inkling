@@ -43,11 +43,15 @@ const (
 	Events       = "https://www.googleapis.com/auth/calendar.events"
 )
 
-// The permissions asked for only when the user turns suggestions from Google on (ADR 0012):
-// reading the account's contacts, and its organisation's directory.
+// The permissions asked for only when the user turns a feature on for an account: reading its
+// contacts and its organisation's directory, for suggestions from Google (ADR 0012); and its
+// Google Tasks.
 const (
 	Contacts  = "https://www.googleapis.com/auth/contacts.readonly"
 	Directory = "https://www.googleapis.com/auth/directory.readonly"
+	// Tasks is reading and changing the account's Google Tasks, asked for only when the user
+	// turns Tasks on.
+	Tasks = "https://www.googleapis.com/auth/tasks"
 )
 
 // Scopes is everything Inkling asks for at every sign-in.

@@ -37,6 +37,9 @@ type account struct {
 	// People says whether whom to write to is also suggested from the account's Google
 	// Contacts and directory (ADR 0012): the user turned it on, and Google granted it.
 	People bool `json:"people,omitempty"`
+	// Tasks says whether the account's Google Tasks are shown: the user turned them on, and
+	// Google granted it.
+	Tasks bool `json:"tasks,omitempty"`
 }
 
 func readBook(folder string) (book, error) {

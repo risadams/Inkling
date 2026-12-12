@@ -54,7 +54,7 @@ test('turns suggestions from Google on in the browser, and off again', async ({ 
   await page.getByRole('button', { name: /Accounts and settings/ }).click()
   const box = page.getByRole('checkbox', { name: 'Suggest addresses from Google Contacts and the directory' })
   await expect(box).not.toBeChecked()
-  await expect(page.getByText(/Asks Google, in your browser/)).toBeVisible()
+  await expect(page.getByText(/read this account's contacts/)).toBeVisible()
 
   await box.check()
   await expect(page.getByRole('status').filter({ hasText: 'Waiting for your browser' })).toBeVisible()
@@ -62,7 +62,7 @@ test('turns suggestions from Google on in the browser, and off again', async ({ 
   await expect.poll(() => answer !== undefined).toBe(true)
   answer?.()
   await expect(box).toBeChecked()
-  await expect(page.getByText(/Turning this off stops Inkling asking/)).toBeVisible()
+  await expect(page.getByText(/Turning this off stops Inkling using them/).first()).toBeVisible()
 
   await box.uncheck()
   await expect(box).not.toBeChecked()

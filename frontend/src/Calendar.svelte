@@ -14,6 +14,7 @@
   import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import Icon from './lib/Icon.svelte'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
+  import TaskLists from './lib/TaskLists.svelte'
 
   let { account, accounts = [] }: { account: string; accounts?: Status[] } = $props()
 
@@ -452,6 +453,7 @@
         {/each}
       </ul>
     {/if}
+    {#if 'tasks' in a && a.tasks && !a.needsSignIn}<TaskLists account={a.name} email={accounts.length > 1 ? a.email : ''} />{/if}
   {/each}
 </nav>
 

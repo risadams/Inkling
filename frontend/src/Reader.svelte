@@ -9,6 +9,7 @@
   import type { Line } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
+  import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
   import { Events } from '@wailsio/runtime'
   import MessageFrame from './lib/MessageFrame.svelte'
   import Icon from './lib/Icon.svelte'
@@ -309,6 +310,16 @@
   )
 
   // The conversation in a window of its own, beside the mailbox.
+  // Printed from a window of its own, every message in full: the one shown, with mail listed a
+  // message a row.
+  async function print() {
+    failed = ''
+    try {
+      await Printing.Print(account, threadID, messageID, messages[0]?.subject ?? '')
+    } catch (error) {
+      failed = reason(error)
+    }
+  }
   async function popOut() {
     failed = ''
     try {
@@ -375,6 +386,7 @@
       <button class="ib star" title={starred ? 'Starred' : 'Star'} aria-label={starred ? 'Starred' : 'Star'} disabled={acting} aria-pressed={starred} onclick={() => act(starred ? 'unstar' : 'star')}><Icon name="star" /></button>
       <button class="ib" title="Mark unread" aria-label="Mark unread" disabled={acting} onclick={() => act('unread')}><Icon name="mail" /></button>
     {/if}
+    <button class="ib" title="Print" aria-label="Print" onclick={() => void print()}><Icon name="printer" /></button>
     {#if !view}
       <button class="ib open-window" title="Open in a window of its own" aria-label="Open in a window of its own" onclick={() => void popOut()}><Icon name="window" /></button>
     {/if}

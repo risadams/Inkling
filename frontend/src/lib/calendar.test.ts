@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, addresses, answer, dateText, daysOf, hours, localTime, on, place, span, weekOf } from './calendar'
+import { addDays, addresses, answer, AGENDA_DAYS, dateText, daysOf, daysShown, hours, localTime, on, place, readRange, span, step, viewTitle, weekOf } from './calendar'
 
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min)
 const iso = (d: Date) => d.toISOString()
@@ -114,5 +114,42 @@ describe('writing times for Google', () => {
     expect(dateText(local(2027, 1, 4, 23))).toBe('2027-01-04')
     expect(addresses(' a@example.com, b@example.com;c@example.com\nd@example.com ')).toEqual(['a@example.com', 'b@example.com', 'c@example.com', 'd@example.com'])
     expect(addresses(' ')).toEqual([])
+  })
+})
+
+describe('views', () => {
+  // Wednesday 16 December 2026.
+  const wed = new Date(2026, 11, 16, 15, 30)
+
+  it('shows a day, its week, its month in whole weeks, or the agenda from it', () => {
+    expect(daysShown('day', wed)).toEqual([new Date(2026, 11, 16)])
+    expect(daysShown('week', wed)).toEqual(daysOf(new Date(2026, 11, 14)))
+    const month = daysShown('month', wed)
+    // December 2026 begins on a Tuesday and ends on a Thursday: Monday 30 November to Sunday 3 January.
+    expect(month[0]).toEqual(new Date(2026, 10, 30))
+    expect(month.at(-1)).toEqual(new Date(2027, 0, 3))
+    expect(month.length).toBe(35)
+    expect(month.every((d, i) => i === 0 || +d === +addDays(month[i - 1], 1))).toBe(true)
+    const agenda = daysShown('agenda', wed)
+    expect(agenda.length).toBe(AGENDA_DAYS)
+    expect(agenda[0]).toEqual(new Date(2026, 11, 14))
+  })
+
+  it('steps by the view, a month keeping its date where it can', () => {
+    expect(step('day', wed, -1)).toEqual(new Date(2026, 11, 15))
+    expect(step('week', wed, 1)).toEqual(new Date(2026, 11, 23))
+    expect(step('agenda', wed, 1)).toEqual(new Date(2027, 0, 13))
+    expect(step('month', wed, 1)).toEqual(new Date(2027, 0, 16))
+    expect(step('month', new Date(2027, 0, 31), 1)).toEqual(new Date(2027, 1, 28))
+    expect(step('month', new Date(2027, 2, 31), -1)).toEqual(new Date(2027, 1, 28))
+  })
+
+  it('reads the whole of the days shown, and names what is shown', () => {
+    const [from, to] = readRange(daysShown('week', wed))
+    expect(new Date(from)).toEqual(new Date(2026, 11, 14))
+    expect(new Date(to)).toEqual(new Date(2026, 11, 21))
+    expect(viewTitle('month', wed)).toContain('2026')
+    expect(viewTitle('day', wed)).toContain('16')
+    expect(viewTitle('week', wed)).toBe(viewTitle('week', new Date(2026, 11, 20)))
   })
 })

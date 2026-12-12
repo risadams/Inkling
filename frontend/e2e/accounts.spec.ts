@@ -1,39 +1,6 @@
-import type { State, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
+import type { State } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+import { CLIENT, account, conversation, listing } from './helpers'
 import { expect, test } from './support'
-
-// Made up, and plainly so.
-const CLIENT = '1234-test.apps.googleusercontent.com'
-
-const account = (over: Partial<Status> = {}): Status => ({
-  name: 'a0123456789',
-  email: 'user@example.com',
-  stage: 'inbox',
-  headers: 0,
-  headersKept: 0,
-  bodies: 0,
-  bodiesKept: 0,
-  needsSignIn: false,
-  inboxMs: 1400,
-  quota: { background: 0, foreground: 300, limit: 6000, average: 0 },
-  ...over,
-})
-
-/** A folder's page as Go gives it: all of it, unless next says where more begins. */
-const listing = (conversations: Conversation[], next = '') => ({ conversations, next })
-
-const conversation = (n: number, over: Partial<Conversation> = {}): Conversation => ({
-  ThreadID: `t${n}`,
-  Newest: new Date(2026, 11, 11, 9, n).toISOString(),
-  Subject: `Subject ${n}`,
-  Snippet: `Snippet ${n}`,
-  From: [`Writer ${n}`],
-  Messages: 1,
-  Unread: false,
-  Starred: false,
-  Attachments: false,
-  ...over,
-})
 
 test('asks for a Google client first, and keeps it', async ({ page, open, errors, outside }) => {
   let state: State = { client: '', accounts: [] }
@@ -910,10 +877,12 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   })
   await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
-  await calendar.getByRole('button', { name: 'List' }).click()
-  await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(7)
+  await calendar.getByRole('button', { name: 'Agenda' }).click()
+  // The four weeks from this one; listed, the days with something on, and today.
+  const today = (now.getDay() + 6) % 7
+  await expect(calendar.getByRole('heading', { level: 3 })).toHaveCount(new Set([2, 3, 4, today]).size)
   const agendas = () => backend.calls.filter((c) => c[0] === 'accounts.Agenda')
-  expect(agendas()[0]).toEqual(['accounts.Agenda', 'a0123456789', monday.toISOString(), new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString()])
+  expect(agendas().at(-1)).toEqual(['accounts.Agenda', 'a0123456789', monday.toISOString(), new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 28).toISOString()])
 
   // When it was read from Google.
   const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -921,7 +890,8 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
 
   // The days, each with what happens on it; the calendars the user doesn't show aren't listed.
   const day = (n: number) => calendar.getByRole('listitem', { name: new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n)), exact: true })
-  await expect(day(0)).toContainText('Nothing')
+  if (![2, 3, 4].includes(today)) await expect(day(today)).toContainText('Nothing')
+  await expect(day([0, 1, 5, 6].find((n) => n !== today) ?? 0)).toHaveCount(0)
   await expect(day(2).locator('summary')).toHaveText([/All day\s*Founders Day/, /Stand-up/])
   await expect(day(3)).toContainText('Review')
   await day(3).getByText('Review').click()
@@ -971,23 +941,23 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(day(2)).toContainText('Founders Day')
 
   // Other weeks, and back.
-  await calendar.getByRole('button', { name: 'Next week' }).click()
+  await calendar.getByRole('button', { name: 'Next four weeks' }).click()
   await expect.poll(() => agendas().length).toBeGreaterThanOrEqual(2)
-  expect(agendas().at(-1)?.[2]).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7).toISOString())
+  expect(agendas().at(-1)?.[2]).toBe(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 28).toISOString())
   await expect(calendar.getByText('Stand-up')).toHaveCount(0)
   await calendar.getByRole('button', { name: 'Today' }).click()
   await expect(calendar.getByText('Stand-up')).toBeVisible()
 
   // Not read again lately: shown as it was, saying why.
   problem = 'calendar: 500 backendError: try later'
-  await calendar.getByRole('button', { name: 'Next week' }).click()
+  await calendar.getByRole('button', { name: 'Next four weeks' }).click()
   await calendar.getByRole('button', { name: 'Today' }).click()
   await expect(calendar.getByRole('alert')).toContainText("Couldn't read the calendar again: calendar: 500 backendError: try later")
   await expect(calendar.getByText('Stand-up')).toBeVisible()
 
   // Google refusing.
   refuse = true
-  await calendar.getByRole('button', { name: 'Previous week' }).click()
+  await calendar.getByRole('button', { name: 'Previous four weeks' }).click()
   await expect(calendar.getByRole('alert')).toContainText('Google said no')
 
   // Back to the mail.
@@ -1053,12 +1023,12 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
   await opened.getByRole('button', { name: 'Close' }).click()
   await expect(opened).toHaveCount(0)
 
-  // The list remembered, the next time the calendar opens.
-  await page.getByRole('button', { name: 'List' }).click()
+  // The agenda remembered, the next time the calendar opens.
+  await page.getByRole('button', { name: 'Agenda' }).click()
   await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
   await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible()
   await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
-  await expect(page.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-pressed', 'true')
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

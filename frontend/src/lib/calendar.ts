@@ -181,3 +181,71 @@ export function addresses(text: string): string[] {
     .map((a) => a.trim())
     .filter((a) => a !== '')
 }
+
+/** How the calendar is shown: a day or a week of hours, a month of days, or a list of days. */
+export type View = 'day' | 'week' | 'month' | 'agenda'
+
+/** How many days the agenda lists: four weeks, from the Monday of the week it is on. */
+export const AGENDA_DAYS = 28
+
+/**
+ * The days a view shows around the day it is on: that day; its week, Monday first; the whole
+ * weeks its month touches; or the agenda's four weeks from its week.
+ */
+export function daysShown(view: View, on: Date): Date[] {
+  const day = midnight(on)
+  switch (view) {
+    case 'day':
+      return [day]
+    case 'week':
+      return daysOf(weekOf(day))
+    case 'agenda':
+      return Array.from({ length: AGENDA_DAYS }, (_, i) => addDays(weekOf(day), i))
+    case 'month': {
+      const first = new Date(day.getFullYear(), day.getMonth(), 1)
+      const last = new Date(day.getFullYear(), day.getMonth() + 1, 0)
+      const days: Date[] = []
+      for (let d = weekOf(first); d <= last || days.length % 7 !== 0; d = addDays(d, 1)) days.push(d)
+      return days
+    }
+  }
+}
+
+/** The day a step back or on goes to: by a day, a week, a month, or the agenda's length. */
+export function step(view: View, on: Date, by: number): Date {
+  const day = midnight(on)
+  switch (view) {
+    case 'day':
+      return addDays(day, by)
+    case 'week':
+      return addDays(day, 7 * by)
+    case 'agenda':
+      return addDays(day, AGENDA_DAYS * by)
+    case 'month': {
+      // The same date in the month gone to, or its last when it has none such.
+      const month = new Date(day.getFullYear(), day.getMonth() + by, 1)
+      const last = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate()
+      return new Date(month.getFullYear(), month.getMonth(), Math.min(day.getDate(), last))
+    }
+  }
+}
+
+/** What the view shows, as its heading says it. */
+export function viewTitle(view: View, on: Date): string {
+  const days = daysShown(view, on)
+  switch (view) {
+    case 'day':
+      return new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(on)
+    case 'week':
+      return weekText(days[0])
+    case 'month':
+      return new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }).format(on)
+    case 'agenda':
+      return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long', year: 'numeric' }).formatRange(days[0], days[days.length - 1])
+  }
+}
+
+/** The times to read for the days shown, as Go asks for them. */
+export function readRange(days: Date[]): [string, string] {
+  return [days[0].toISOString(), addDays(days[days.length - 1], 1).toISOString()]
+}

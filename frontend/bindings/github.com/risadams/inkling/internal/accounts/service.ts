@@ -46,6 +46,15 @@ export function Agenda(name: string, $from: string, to: string): $CancellablePro
 }
 
 /**
+ * Busy asks Google when people are busy between from and to, RFC 3339 times at most a
+ * fortnight apart, by their addresses: as their calendars let the account see, which is when,
+ * never what. For guests being invited, to find a time.
+ */
+export function Busy(name: string, $from: string, to: string, who: string[] | null): $CancellablePromise<calendar$0.Availability[] | null> {
+    return $Call.ByID(2983655758, name, $from, to, who);
+}
+
+/**
  * CheckAccess tries what Check describes on an account. The label it makes is named
  * "Inkling check" and a few random letters, and is deleted at once.
  */

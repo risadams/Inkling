@@ -2,7 +2,7 @@
   // A new event, or one of the user's own changed: what, when, where, whom to invite, and
   // whether to make it a video call.
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
-  import type { Calendar, Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
+  import type { Availability, Calendar, Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { addDays, addresses, dateText, localTime, midnight, span } from './lib/calendar'
   import { reason } from './lib/accounts'
   import { MOST_REMINDERS, REMINDER_CHOICES, choices, reminderText, remindersText, rule, type Ends, type Repeat } from './lib/repeat'
@@ -78,6 +78,53 @@
     if (!calendarId) calendarId = (calendars.find((c) => c.primary) ?? calendars[0])?.id ?? ''
     if (!date) date = until = dateText(day)
   })
+
+  // When the guests are busy on the day, as their calendars let the account see, read a
+  // moment after the guests or the time last change: to find a time that suits them.
+  let busy = $state<Availability[]>([])
+  let busyFailed = $state('')
+  $effect(() => {
+    const who = addresses(guests)
+    const day = date
+    const [y, m, d] = day.split('-').map(Number)
+    if (who.length === 0 || !y || !m || !d) {
+      busy = []
+      busyFailed = ''
+      return
+    }
+    const start = new Date(y, m - 1, d)
+    let current = true
+    const timer = setTimeout(() => {
+      Accounts.Busy(account, start.toISOString(), addDays(start, 1).toISOString(), who).then(
+        (got) => {
+          if (!current) return
+          busy = got ?? []
+          busyFailed = ''
+        },
+        (error: unknown) => {
+          if (current) busyFailed = reason(error)
+        },
+      )
+    }, 400)
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  })
+  const hourMinute = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+  // The event's own time, changed, is no clash: a guest who accepted is busy then for it.
+  const ownTime = (b: { start: string; end: string }) => !!was && +new Date(b.start) === +was.start && +new Date(b.end) === +was.end
+  const busyTimes = (a: Availability) => (a.busy ?? []).filter((b) => !ownTime(b))
+  const chosen = $derived.by(() => {
+    if (allDay) {
+      const [y, m, d] = date.split('-').map(Number)
+      return y ? { start: new Date(y, m - 1, d), end: new Date(y, m - 1, d + 1) } : null
+    }
+    const start = localTime(date, from)
+    const end = localTime(date, to)
+    return start && end ? { start: new Date(start), end: new Date(end) } : null
+  })
+  const clashes = (a: Availability) => !!chosen && busyTimes(a).some((b) => +new Date(b.start) < +chosen.end && +new Date(b.end) > +chosen.start)
 
   async function save(e: SubmitEvent) {
     e.preventDefault()
@@ -197,6 +244,24 @@
   </fieldset>
   <label class="wide">Where <input bind:value={location} /></label>
   <label class="wide">Guests <input bind:value={guests} placeholder="Addresses, separated by commas" /></label>
+  {#if busy.length > 0 || busyFailed}
+    <div class="busy wide" role="group" aria-label="When the guests are busy">
+      {#if busyFailed}<p class="meta">Couldn't see when the guests are busy: {busyFailed}</p>{/if}
+      {#each busy as a (a.email)}
+        <p class:clash={clashes(a)}>
+          <span class="who">{a.email}</span>
+          {#if !a.known}
+            <span class="unseen">their calendar can't be seen</span>
+          {:else if busyTimes(a).length === 0}
+            <span>free all day</span>
+          {:else}
+            <span>busy {busyTimes(a).map((b) => `${hourMinute.format(new Date(b.start))}–${hourMinute.format(new Date(b.end))}`).join(', ')}</span>
+            {#if clashes(a)}<strong>busy at this time</strong>{/if}
+          {/if}
+        </p>
+      {/each}
+    </div>
+  {/if}
   <label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>
   <label class="wide">Notes <textarea rows="3" bind:value={notes}></textarea></label>
   {#if failed}<p class="problem wide" role="alert">{failed}</p>{/if}
@@ -208,6 +273,24 @@
 </form>
 
 <style>
+  .busy {
+    font-size: 13px;
+  }
+  .busy p {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 2px 0;
+  }
+  .busy .unseen {
+    color: var(--ink-mute);
+  }
+  .busy .who {
+    font-weight: 600;
+  }
+  .busy .clash strong {
+    color: var(--rose-deep);
+  }
   .new {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));

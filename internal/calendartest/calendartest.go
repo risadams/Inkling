@@ -44,6 +44,21 @@ type Calendar struct {
 	reminders map[string]any                 // how events made or changed here remind, by ID
 	deleted   map[string]bool                // events deleted, by ID: one time, or a series
 	given     int                            // answers given so far
+	busy      map[string][]Busy              // when people other than the account are busy, by address
+}
+
+// Busy is a time someone is busy, for freebusy.query.
+type Busy struct{ Start, End time.Time }
+
+// SetBusy says when someone other than the account is busy, as freebusy.query answers for
+// them. Anyone else's calendar can't be seen.
+func (c *Calendar) SetBusy(email string, times ...Busy) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.busy == nil {
+		c.busy = map[string][]Busy{}
+	}
+	c.busy[strings.ToLower(email)] = times
 }
 
 // New serves account's calendars.
@@ -118,6 +133,9 @@ func (c *Calendar) Do(req *http.Request) (*http.Response, error) {
 		case http.MethodDelete:
 			return c.delete(id, event), nil
 		}
+	}
+	if req.Method == http.MethodPost && len(parts) == 1 && parts[0] == "freeBusy" {
+		return c.freeBusy(req), nil
 	}
 	if req.Method == http.MethodPost && len(parts) == 3 && parts[0] == "calendars" && parts[2] == "events" {
 		id, err := url.PathUnescape(parts[1])
@@ -230,6 +248,68 @@ func (c *Calendar) events(id string, q url.Values) *http.Response {
 		out["nextPageToken"] = strconv.Itoa(from + size)
 	}
 	return answer(out)
+}
+
+// freeBusy answers freebusy.query: the account's own calendars by their events, those it
+// was told of by SetBusy, and anyone else as a calendar that can't be seen.
+func (c *Calendar) freeBusy(req *http.Request) *http.Response {
+	var asked struct {
+		TimeMin, TimeMax string
+		Items            []struct{ ID string }
+	}
+	if err := json.NewDecoder(req.Body).Decode(&asked); err != nil {
+		return problem(http.StatusBadRequest, "badRequest", "not JSON")
+	}
+	after, err1 := time.Parse(time.RFC3339, asked.TimeMin)
+	before, err2 := time.Parse(time.RFC3339, asked.TimeMax)
+	if err1 != nil || err2 != nil || !after.Before(before) {
+		return problem(http.StatusBadRequest, "badRequest", "timeMin and timeMax are needed, the one before the other")
+	}
+	if len(asked.Items) == 0 || len(asked.Items) > 50 {
+		return problem(http.StatusBadRequest, "badRequest", "between 1 and 50 calendars are asked about")
+	}
+	stamp := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+	calendars := map[string]any{}
+	for _, item := range asked.Items {
+		var busy []map[string]string
+		if i := slices.IndexFunc(c.account.Calendars, func(cal accounttest.Calendar) bool { return strings.EqualFold(cal.ID, item.ID) }); i >= 0 {
+			cal := c.account.Calendars[i]
+			loc, err := time.LoadLocation(cal.TimeZone)
+			if err != nil {
+				return problem(http.StatusInternalServerError, "backendError", "no such time zone: "+cal.TimeZone)
+			}
+			for _, e := range c.eventsOf(cal) {
+				if e.Status == "cancelled" {
+					continue
+				}
+				for _, s := range Starts(e, loc, before) {
+					in := c.instance(e, s, loc)
+					if !c.gone(in.json["id"].(string)) && in.end.After(after) && in.start.Before(before) {
+						busy = append(busy, map[string]string{"start": stamp(in.start), "end": stamp(in.end)})
+					}
+				}
+			}
+			slices.SortFunc(busy, func(a, b map[string]string) int { return strings.Compare(a["start"], b["start"]) })
+		} else {
+			c.mu.Lock()
+			times, known := c.busy[strings.ToLower(item.ID)]
+			c.mu.Unlock()
+			if !known {
+				calendars[item.ID] = map[string]any{"busy": []any{}, "errors": []map[string]string{{"domain": "global", "reason": "notFound"}}}
+				continue
+			}
+			for _, t := range times {
+				if t.End.After(after) && t.Start.Before(before) {
+					busy = append(busy, map[string]string{"start": stamp(t.Start), "end": stamp(t.End)})
+				}
+			}
+		}
+		if busy == nil {
+			busy = []map[string]string{}
+		}
+		calendars[item.ID] = map[string]any{"busy": busy}
+	}
+	return answer(map[string]any{"kind": "calendar#freeBusy", "timeMin": asked.TimeMin, "timeMax": asked.TimeMax, "calendars": calendars})
 }
 
 // UID is an event's iCalendar UID, as Google gives it, and as its invitations by email do:

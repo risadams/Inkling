@@ -253,6 +253,36 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 	return nil
 }
 
+// Busy asks Google when people are busy between from and to, RFC 3339 times at most a
+// fortnight apart, by their addresses: as their calendars let the account see, which is when,
+// never what. For guests being invited, to find a time.
+func (s *Service) Busy(ctx context.Context, name, from, to string, who []string) ([]calendar.Availability, error) {
+	start, err1 := time.Parse(time.RFC3339, from)
+	end, err2 := time.Parse(time.RFC3339, to)
+	if err1 != nil || err2 != nil || !start.Before(end) {
+		return nil, fmt.Errorf("busy times need two times, the one before the other: %q and %q", from, to)
+	}
+	if end.Sub(start) > longestBusy {
+		return nil, errors.New("busy times are asked for a fortnight at most")
+	}
+	s.mu.Lock()
+	y := s.syncs[name]
+	s.mu.Unlock()
+	if y == nil {
+		return nil, fmt.Errorf("there is no account %q", name)
+	}
+	y.mu.Lock()
+	p := y.calendar
+	y.mu.Unlock()
+	if p == nil {
+		return nil, errors.New("the account isn't connected yet")
+	}
+	return p.Busy(ctx, start, end, who)
+}
+
+// longestBusy is the longest stretch busy times are asked for.
+const longestBusy = 14 * 24 * time.Hour
+
 // CreateEvent makes an event in one of the account's calendars, one the user may write to.
 // Google invites the guests; the event is kept at once, and the calendars read again.
 func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d calendar.Draft) (calendar.Event, error) {

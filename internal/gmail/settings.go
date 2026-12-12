@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"strings"
 
+	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -31,6 +33,9 @@ type Identity struct {
 	Default  bool   `json:"default"`  // the one a new message is from
 	Primary  bool   `json:"primary"`  // the address the account signs in with
 	Verified bool   `json:"verified"` // Gmail has checked the account may use it
+	// Signature is what Gmail adds under a message from the address, as plain text: Gmail
+	// keeps it as HTML, and Inkling writes plain text. Empty when there is none.
+	Signature string `json:"signature"`
 }
 
 // SendAs lists the addresses the account can send as (ADR 0002). Google's reference says
@@ -43,6 +48,7 @@ func (p *Provider) SendAs(ctx context.Context) ([]Identity, error) {
 			IsDefault          bool   `json:"isDefault"`
 			IsPrimary          bool   `json:"isPrimary"`
 			VerificationStatus string `json:"verificationStatus"`
+			Signature          string `json:"signature"`
 		} `json:"sendAs"`
 	}
 	if err := p.get(ctx, costSendAs, "/gmail/v1/users/me/settings/sendAs", &answer); err != nil {
@@ -53,7 +59,8 @@ func (p *Provider) SendAs(ctx context.Context) ([]Identity, error) {
 		identities = append(identities, Identity{
 			Email: s.SendAsEmail, Name: s.DisplayName, Default: s.IsDefault, Primary: s.IsPrimary,
 			// Gmail gives no status for the primary address, which needs none.
-			Verified: s.IsPrimary || s.VerificationStatus == "accepted",
+			Verified:  s.IsPrimary || s.VerificationStatus == "accepted",
+			Signature: strings.TrimSpace(compose.TextOf(s.Signature)),
 		})
 	}
 	return identities, nil

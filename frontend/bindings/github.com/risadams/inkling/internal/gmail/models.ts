@@ -23,6 +23,12 @@ export interface Identity {
      * Gmail has checked the account may use it
      */
     "verified": boolean;
+
+    /**
+     * Signature is what Gmail adds under a message from the address, as plain text: Gmail
+     * keeps it as HTML, and Inkling writes plain text. Empty when there is none.
+     */
+    "signature": string;
 }
 
 /**

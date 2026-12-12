@@ -156,7 +156,9 @@ func (c *Calendar) calendarList(q url.Values) *http.Response {
 			"accessRole": cal.Access, "selected": !c.unshown[cal.ID],
 		}
 		if cal.Primary {
+			// The main calendar reminds of its events ten minutes before, as Google's does.
 			item["primary"] = true
+			item["defaultReminders"] = []map[string]any{{"method": "popup", "minutes": 10}}
 		}
 		items = append(items, item)
 	}
@@ -242,6 +244,16 @@ func (c *Calendar) instance(e accounttest.Event, start time.Time, loc *time.Loca
 	if e.Meeting != "" {
 		j["hangoutLink"] = e.Meeting
 	}
+	// An event's own reminders, or its calendar's when it has none of its own.
+	reminders := map[string]any{"useDefault": len(e.Reminders) == 0}
+	if len(e.Reminders) > 0 {
+		var overrides []map[string]any
+		for _, r := range e.Reminders {
+			overrides = append(overrides, map[string]any{"method": "popup", "minutes": int(r.Minutes())})
+		}
+		reminders["overrides"] = overrides
+	}
+	j["reminders"] = reminders
 	var in instance
 	if e.AllDay {
 		days := int(e.End.Sub(e.Start).Hours()/24 + 0.5)

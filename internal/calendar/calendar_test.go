@@ -517,3 +517,36 @@ func TestAChangeKeepsWhatItDoesntChange(t *testing.T) {
 		t.Errorf("asked %q", s.urls)
 	}
 }
+
+func TestRemindersOnScreen(t *testing.T) {
+	p := New(canned{
+		"/users/me/calendarList": `200 {"items": [
+			{"id": "user@example.com", "primary": true, "selected": true, "defaultReminders": [{"method": "popup", "minutes": 10}, {"method": "email", "minutes": 60}]},
+			{"id": "team@example.com", "selected": true}]}`,
+		"/calendars/user@example.com/events": `200 {"items": [
+			{"id": "default", "status": "confirmed", "start": {"dateTime": "2027-01-04T09:00:00Z"}, "end": {"dateTime": "2027-01-04T10:00:00Z"}, "reminders": {"useDefault": true}},
+			{"id": "left-out", "status": "confirmed", "start": {"dateTime": "2027-01-04T09:00:00Z"}, "end": {"dateTime": "2027-01-04T10:00:00Z"}},
+			{"id": "own", "status": "confirmed", "start": {"dateTime": "2027-01-04T09:00:00Z"}, "end": {"dateTime": "2027-01-04T10:00:00Z"},
+				"reminders": {"useDefault": false, "overrides": [{"method": "email", "minutes": 1440}, {"method": "popup", "minutes": 30}, {"method": "popup", "minutes": 5}]}},
+			{"id": "none", "status": "confirmed", "start": {"dateTime": "2027-01-04T09:00:00Z"}, "end": {"dateTime": "2027-01-04T10:00:00Z"}, "reminders": {"useDefault": false}}]}`,
+	})
+	ctx := context.Background()
+	cals, err := p.Calendars(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only what shows on screen: Google sends the e-mail ones itself.
+	if !slices.Equal(cals[0].Reminders, []int{10}) || len(cals[1].Reminders) != 0 {
+		t.Errorf("the calendars remind %v and %v", cals[0].Reminders, cals[1].Reminders)
+	}
+	events, err := p.Events(ctx, "user@example.com", time.Now(), time.Now().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]int{"default": {10}, "left-out": {10}, "own": {30, 5}, "none": nil}
+	for _, e := range events {
+		if got := RemindersOf(e, cals[0]); !slices.Equal(got, want[e.ID]) {
+			t.Errorf("%s reminds %v, want %v", e.ID, got, want[e.ID])
+		}
+	}
+}

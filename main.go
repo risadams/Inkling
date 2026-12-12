@@ -142,7 +142,7 @@ func main() {
 	app.Event.OnApplicationEvent(events.Mac.ApplicationShouldHandleReopen, func(*application.ApplicationEvent) {
 		inkling.Open()
 	})
-	addTestNotification(app, inkling, notices)
+	addNotifications(app, inkling, notices, accountService)
 	showUnread := addTray(app, inkling)
 
 	startAccounts(accountService)

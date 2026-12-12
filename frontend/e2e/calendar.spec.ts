@@ -85,3 +85,60 @@ test('shows a month of days, with a busy day cut short, and opens a day from it'
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test("overlays every account's calendars, each event answered in its own account", async ({ page, open, errors, outside }) => {
+  const work = account({ name: 'b0123456789', email: 'work@example.org', stage: 'done' })
+  let failWork = false
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' }), work] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Respond': () => ({}),
+    'accounts.Agenda': (name: unknown) => {
+      if (name === work.name) {
+        if (failWork) throw new Error('Google is busy')
+        return {
+          read: now.toISOString(), problem: '',
+          calendars: [{ id: 'work@example.org', name: 'Team', colour: '#ac725e', primary: true, access: 'owner', shown: true, timeZone: 'UTC' }],
+          events: [{ ...event('w1', 'Board meeting', at(0, 15), at(0, 16)), calendarId: 'work@example.org', organiser: { name: 'Boss', email: 'boss@example.org', self: false }, guests: [{ name: '', email: 'work@example.org', self: true, response: 'needsAction', optional: false }], response: 'needsAction' }],
+        }
+      }
+      return {
+        read: now.toISOString(), problem: '',
+        calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'UTC' }],
+        events: [event('a', 'Breakfast', at(0, 8), at(0, 9))],
+      }
+    },
+  })
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  const calendar = page.getByRole('region', { name: /\d{4}/ })
+  const side = page.getByRole('navigation', { name: 'Calendar accounts' })
+  // Both accounts read for the same days; both accounts' events in one week.
+  await expect(calendar.getByRole('button', { name: /Breakfast/ })).toBeVisible()
+  await expect(calendar.getByRole('button', { name: /Board meeting/ })).toBeVisible()
+  const agendas = backend.calls.filter((c) => c[0] === 'accounts.Agenda')
+  expect(new Set(agendas.map((c) => c[1]))).toEqual(new Set(['a0123456789', work.name]))
+  await expect(side.getByRole('list', { name: 'Calendars of user@example.com' }).getByRole('checkbox')).toHaveCount(1)
+  await expect(side.getByRole('list', { name: 'Calendars of work@example.org' }).getByRole('checkbox', { name: 'Team' })).toBeChecked()
+
+  // An invitation in the other account is answered there.
+  await calendar.getByRole('button', { name: /Board meeting/ }).click()
+  const opened = page.getByRole('complementary', { name: 'Event' })
+  await opened.getByRole('group', { name: 'Going?' }).getByRole('button', { name: 'Yes' }).click()
+  await expect.poll(() => backend.calls.filter((c) => c[0] === 'accounts.Respond')).toEqual([['accounts.Respond', work.name, 'work@example.org', 'w1', 'accepted', false]])
+
+  // One account's calendar hidden, kept on this computer; the other's stays.
+  await side.getByRole('checkbox', { name: 'Team' }).uncheck()
+  await expect(calendar.getByRole('button', { name: /Board meeting/ })).toHaveCount(0)
+  await expect(calendar.getByRole('button', { name: /Breakfast/ })).toBeVisible()
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('inkling.calendar.hidden'))) ?? '[]')).toEqual([`${work.name}\nwork@example.org`])
+  await side.getByRole('checkbox', { name: 'Team' }).check()
+
+  // One account that can't be read says so, by its address; the other is still shown.
+  failWork = true
+  await calendar.getByRole('button', { name: 'Next week' }).click()
+  await calendar.getByRole('button', { name: 'Today' }).click()
+  await expect(calendar.getByRole('alert')).toContainText("Couldn't read the calendar: work@example.org: ")
+  await expect(calendar.getByRole('button', { name: /Breakfast/ })).toBeVisible()
+  expect(errors.filter((e) => !e.includes('Google is busy'))).toEqual([])
+  expect(outside).toEqual([])
+})

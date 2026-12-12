@@ -65,6 +65,16 @@ type Calendar struct {
 	// Reminders are how many minutes before its events start the calendar reminds of them on
 	// screen, for an event that has none of its own.
 	Reminders []int `json:"reminders"`
+	// Labels are its custom colour labels for events, once Inkling may read them: Google keeps
+	// them on the calendar, and an event names the one it has.
+	Labels []Label `json:"labels,omitempty"`
+}
+
+// Label is one of a calendar's custom colour labels for events.
+type Label struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Colour string `json:"colour"` // as #rrggbb
 }
 
 // Person is someone an event names.
@@ -118,6 +128,38 @@ type Event struct {
 	// the office or the place, if it is named.
 	WorkingAt string `json:"workingAt"`
 	Place     string `json:"place"`
+	// ColourID is its colour from Google's fixed palette for events, by its number, and Label
+	// its custom colour label, by its ID, which comes before ColourID: "" for its calendar's.
+	ColourID string `json:"colourId,omitempty"`
+	Label    string `json:"label,omitempty"`
+	// Colour is its own colour, as #rrggbb, worked out from Label or ColourID once they are
+	// read (see Paint): "" for its calendar's.
+	Colour string `json:"colour,omitempty"`
+}
+
+// Paint works out each event's own colour: its custom label's, if its calendar's labels are
+// known and hold it, else its colour from the fixed palette, if the palette is known. Google
+// says a label comes before the palette's colour.
+func Paint(events []Event, cals []Calendar, palette map[string]string) {
+	labels := map[string]string{}
+	for _, c := range cals {
+		for _, l := range c.Labels {
+			labels[c.ID+"\n"+l.ID] = l.Colour
+		}
+	}
+	for i := range events {
+		e := &events[i]
+		e.Colour = ""
+		if e.Label != "" {
+			if colour, ok := labels[e.CalendarID+"\n"+e.Label]; ok {
+				e.Colour = colour
+				continue
+			}
+		}
+		if e.ColourID != "" {
+			e.Colour = palette[e.ColourID]
+		}
+	}
 }
 
 // The sorts of time Google keeps besides events, which only a calendar's owner can make, on
@@ -242,6 +284,8 @@ type event struct {
 	Original    *when    `json:"originalStartTime"`
 	HangoutLink string   `json:"hangoutLink"`
 	EventType   string   `json:"eventType"`
+	ColorID     string   `json:"colorId"`
+	LabelID     string   `json:"eventLabelId"`
 	OutOfOffice *struct {
 		AutoDeclineMode string `json:"autoDeclineMode"`
 		DeclineMessage  string `json:"declineMessage"`
@@ -324,7 +368,7 @@ func (e event) read(calendarID string) Event {
 		ID: e.ID, CalendarID: calendarID, Summary: e.Summary, Location: e.Location, Notes: e.Description,
 		Status: e.Status, Repeats: e.Recurring != "", Series: e.Recurring, Meeting: e.HangoutLink,
 		Organiser: Person{Name: e.Organizer.DisplayName, Email: e.Organizer.Email, Self: e.Organizer.Self},
-		UID:       e.ICalUID,
+		UID:       e.ICalUID, ColourID: e.ColorID, Label: e.LabelID,
 	}
 	if e.EventType == OutOfOffice || e.EventType == FocusTime {
 		out.Kind = e.EventType
@@ -363,6 +407,46 @@ func (e event) read(calendarID string) Event {
 		}
 	}
 	return out
+}
+
+// Palette gives Google's fixed colours for events, as #rrggbb by their number. Reading them
+// needs no more than listing calendars does.
+func (p *Provider) Palette(ctx context.Context) (map[string]string, error) {
+	var answer struct {
+		Event map[string]struct {
+			Background string `json:"background"`
+		} `json:"event"`
+	}
+	if err := p.get(ctx, "/colors", &answer); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for k, v := range answer.Event {
+		out[k] = v.Background
+	}
+	return out, nil
+}
+
+// Labels gives a calendar's custom colour labels for events. Reading them needs
+// calendar.calendars.readonly.
+func (p *Provider) Labels(ctx context.Context, calendarID string) ([]Label, error) {
+	var answer struct {
+		LabelProperties struct {
+			EventLabels []struct {
+				ID              string `json:"id"`
+				Name            string `json:"name"`
+				BackgroundColor string `json:"backgroundColor"`
+			} `json:"eventLabels"`
+		} `json:"labelProperties"`
+	}
+	if err := p.get(ctx, "/calendars/"+url.PathEscape(calendarID), &answer); err != nil {
+		return nil, err
+	}
+	labels := []Label{}
+	for _, l := range answer.LabelProperties.EventLabels {
+		labels = append(labels, Label{ID: l.ID, Name: l.Name, Colour: l.BackgroundColor})
+	}
+	return labels, nil
 }
 
 // get asks for path, and reads the answer into into. When Google says to slow down, it waits

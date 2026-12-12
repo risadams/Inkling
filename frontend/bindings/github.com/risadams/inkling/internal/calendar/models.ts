@@ -64,6 +64,12 @@ export interface Calendar {
      * screen, for an event that has none of its own.
      */
     "reminders": number[] | null;
+
+    /**
+     * Labels are its custom colour labels for events, once Inkling may read them: Google keeps
+     * them on the calendar, and an event names the one it has.
+     */
+    "labels"?: Label[] | null;
 }
 
 /**
@@ -223,6 +229,19 @@ export interface Event {
      */
     "workingAt": string;
     "place": string;
+
+    /**
+     * ColourID is its colour from Google's fixed palette for events, by its number, and Label
+     * its custom colour label, by its ID, which comes before ColourID: "" for its calendar's.
+     */
+    "colourId"?: string;
+    "label"?: string;
+
+    /**
+     * Colour is its own colour, as #rrggbb, worked out from Label or ColourID once they are
+     * read (see Paint): "" for its calendar's.
+     */
+    "colour"?: string;
 }
 
 /**
@@ -242,6 +261,19 @@ export interface Guest {
      */
     "response": string;
     "optional": boolean;
+}
+
+/**
+ * Label is one of a calendar's custom colour labels for events.
+ */
+export interface Label {
+    "id": string;
+    "name": string;
+
+    /**
+     * as #rrggbb
+     */
+    "colour": string;
 }
 
 /**

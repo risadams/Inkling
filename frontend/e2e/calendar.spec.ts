@@ -239,3 +239,23 @@ test('a new event made late in the evening ends at midnight, not the morning bef
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('an event with a colour of its own shows it, and the rest their calendar’s', async ({ page, open, errors, outside }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: now.toISOString(), problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'Europe/London' }],
+      events: [{ ...event('a', 'Breakfast', at(0, 8), at(0, 9)), colourId: '11', colour: '#dc2127' }, event('b', 'Lunch', at(0, 12), at(0, 13))],
+    }),
+  })
+  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  const calendar = page.getByRole('region', { name: /\d{4}/ })
+  await calendar.getByRole('button', { name: 'Day', exact: true }).click()
+  const ink = (name: string) => calendar.getByRole('button', { name }).evaluate((b) => getComputedStyle(b).getPropertyValue('--ink-of').trim())
+  expect(await ink('Breakfast')).toBe('#dc2127')
+  expect(await ink('Lunch')).toBe('#16a765')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

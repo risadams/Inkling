@@ -183,6 +183,8 @@ type Status struct {
 	People bool `json:"people"`
 	// Tasks says whether the account's Google Tasks are shown.
 	Tasks bool `json:"tasks"`
+	// Labels says whether events show their calendars' custom colour labels.
+	Labels bool `json:"labels"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -204,7 +206,7 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks}
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels}
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -326,7 +328,7 @@ func (s *Service) signIn(ctx context.Context, hint string, adding string) (Statu
 	case <-y.inbox:
 	case <-ctx.Done():
 	}
-	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks}
+	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels}
 	y.fill(&status)
 	if x, ok := extras[adding]; ok && !*x.on(&a) {
 		return status, x.refused
@@ -388,7 +390,7 @@ func (s *Service) startSync(a account, token signin.Token, signedIn time.Time) *
 		return nil
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
-	y := &syncing{cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), kick: make(chan struct{}, 1), calendarKick: make(chan struct{}, 1), stage: "starting", signedIn: signedIn}
+	y := &syncing{name: a.Name, cancel: cancel, done: make(chan struct{}), inbox: make(chan struct{}), kick: make(chan struct{}, 1), calendarKick: make(chan struct{}, 1), stage: "starting", signedIn: signedIn}
 	y.onInbox = func(after time.Duration) { s.recordInbox(a.Name, after) }
 	s.syncs[a.Name] = y
 	go s.run(ctx, a, token, y)
@@ -556,11 +558,13 @@ type syncing struct {
 	quota       *quota.Limiter
 	gmail       *gmail.Provider
 	calendar    *calendar.Provider
-	people      *people.Provider // whom to write to, from Google, when the user turned it on
-	tasks       *tasks.Provider  // the account's Google Tasks, when the user turned them on
-	granted     []string         // the permissions the account's grant holds
-	identities  []gmail.Identity // the addresses it sends as, once asked for
-	began, over time.Time        // when the sync began and finished, this launch
+	people      *people.Provider  // whom to write to, from Google, when the user turned it on
+	tasks       *tasks.Provider   // the account's Google Tasks, when the user turned them on
+	palette     map[string]string // Google's fixed colours for events, once read
+	name        string            // the account's name in Inkling
+	granted     []string          // the permissions the account's grant holds
+	identities  []gmail.Identity  // the addresses it sends as, once asked for
+	began, over time.Time         // when the sync began and finished, this launch
 	stage       string
 	at          mailsync.Progress
 	problem     string

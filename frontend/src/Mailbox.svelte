@@ -72,7 +72,7 @@
 
   // Features that need a permission beyond the usual ones (ADR 0012, ADR 0013): turning one
   // on signs the account in again, in the browser, asking for it too.
-  type Extra = 'people' | 'tasks'
+  type Extra = 'people' | 'tasks' | 'labels'
   const EXTRAS: { extra: Extra; label: string; hint: string }[] = [
     {
       extra: 'people',
@@ -84,6 +84,11 @@
       label: 'Show Google Tasks in the calendar',
       hint: "Asks Google, in your browser, to let Inkling see and change this account's tasks. They are read from Google when shown, and nothing is kept.",
     },
+    {
+      extra: 'labels',
+      label: 'Show the colour labels of events',
+      hint: "Events show Google's palette colours already. Custom colour labels are kept on each calendar, so this asks Google, in your browser, to let Inkling read the calendars' settings.",
+    },
   ]
   let turning = $state<{ name: string; extra: Extra; call: CancellablePromise<Status> } | null>(null)
   let turnFailed = $state<Record<string, string>>({})
@@ -92,7 +97,7 @@
     const on = box.checked
     const key = `${name} ${extra}`
     turnFailed = { ...turnFailed, [key]: '' }
-    const call = extra === 'people' ? Accounts.SuggestFromGoogle(name, on) : Accounts.UseTasks(name, on)
+    const call = extra === 'people' ? Accounts.SuggestFromGoogle(name, on) : extra === 'tasks' ? Accounts.UseTasks(name, on) : Accounts.ShowLabels(name, on)
     turning = { name, extra, call }
     try {
       box.checked = (await call)[extra]

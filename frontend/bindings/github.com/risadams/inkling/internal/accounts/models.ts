@@ -311,6 +311,11 @@ export interface Status {
      * Tasks says whether the account's Google Tasks are shown.
      */
     "tasks": boolean;
+
+    /**
+     * Labels says whether events show their calendars' custom colour labels.
+     */
+    "labels": boolean;
 }
 
 /**

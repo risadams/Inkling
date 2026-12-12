@@ -40,6 +40,9 @@ type account struct {
 	// Tasks says whether the account's Google Tasks are shown: the user turned them on, and
 	// Google granted it.
 	Tasks bool `json:"tasks,omitempty"`
+	// Labels says whether events show their calendars' custom colour labels: the user turned
+	// them on, and Google granted it.
+	Labels bool `json:"labels,omitempty"`
 }
 
 func readBook(folder string) (book, error) {

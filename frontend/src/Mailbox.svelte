@@ -70,6 +70,32 @@
     void call?.cancel()
   }
 
+  // Suggestions from Google Contacts and the directory: turning them on signs the account in
+  // again, in the browser, asking for those permissions too (ADR 0012).
+  let suggesting = $state<{ name: string; call: CancellablePromise<Status> } | null>(null)
+  let suggestFailed = $state<Record<string, string>>({})
+  // The box shows what came of it: the state is read again only after a moment.
+  async function suggestFromGoogle(name: string, box: HTMLInputElement) {
+    const on = box.checked
+    suggestFailed = { ...suggestFailed, [name]: '' }
+    const call = Accounts.SuggestFromGoogle(name, on)
+    suggesting = { name, call }
+    try {
+      box.checked = (await call).people
+    } catch (error) {
+      box.checked = !on
+      if (suggesting?.call === call) suggestFailed = { ...suggestFailed, [name]: reason(error) }
+    } finally {
+      if (suggesting?.call === call) suggesting = null
+      changed()
+    }
+  }
+  function stopSuggesting() {
+    const call = suggesting?.call
+    suggesting = null
+    void call?.cancel()
+  }
+
   // Removing asks first: it signs the account out with Google and deletes its mail here.
   let removing = $state('')
   let removeFailed = $state('')
@@ -887,6 +913,30 @@
                 {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
                 {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
               </dl>
+              {#if !account.needsSignIn}
+                <div class="from-google small">
+                  <label
+                    ><input
+                      type="checkbox"
+                      checked={account.people}
+                      disabled={suggesting !== null}
+                      onchange={(e) => void suggestFromGoogle(account.name, e.currentTarget)}
+                    /> Suggest addresses from Google Contacts and the directory</label
+                  >
+                  {#if suggesting?.name === account.name}
+                    <p role="status">Waiting for your browser… <button class="link" onclick={stopSuggesting}>Stop waiting</button></p>
+                  {:else if suggestFailed[account.name]}
+                    <p class="problem" role="alert">{suggestFailed[account.name]}</p>
+                  {:else if account.people}
+                    <p class="hint">Turning this off stops Inkling asking. To take the permission back, remove Inkling's access in your Google Account.</p>
+                  {:else}
+                    <p class="hint">
+                      Asks Google, in your browser, to let Inkling read this account's contacts and, for a work or school account, its directory. They are searched as you type an
+                      address, and nothing found is kept.
+                    </p>
+                  {/if}
+                </div>
+              {/if}
               {#if account.stage === 'done' && !account.needsSignIn}
                 <LabelManager account={account.name} email={account.email} labels={(foldersOf[account.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([account.name])} />
               {/if}
@@ -1567,6 +1617,12 @@
   }
   .check p {
     margin: 0 0 4px;
+  }
+  .from-google p {
+    margin: 4px 0 0 22px;
+  }
+  .from-google .hint {
+    color: var(--ink-mute);
   }
   .actions {
     display: flex;

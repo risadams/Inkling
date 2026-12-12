@@ -157,10 +157,15 @@
       return y ? { start: new Date(y, m - 1, d), end: new Date(y, m - 1, d + 1) } : null
     }
     const start = localTime(date, from)
-    const end = localTime(date, to)
+    const [y, m, d] = date.split('-').map(Number)
+    const end = y ? localTime(dateText(addDays(new Date(y, m - 1, d), endDays())), to) : null
     return start && end ? { start: new Date(start), end: new Date(end) } : null
   })
   const clashes = (a: Availability) => !!chosen && busyTimes(a).some((b) => +new Date(b.start) < +chosen.end && +new Date(b.end) > +chosen.start)
+
+  // How many days after it starts it ends: as it did, for one changed; an end at midnight
+  // is the end of the day it starts, as the hour after 23:00 is.
+  const endDays = () => endsLater || (to === '00:00' && from !== '00:00' ? 1 : 0)
 
   async function save(e: SubmitEvent) {
     e.preventDefault()
@@ -180,7 +185,7 @@
     } else {
       start = localTime(date, from)
       const [y, m, d] = date.split('-').map(Number)
-      end = endsLater && start ? localTime(dateText(addDays(new Date(y, m - 1, d), endsLater)), to) : localTime(date, to)
+      end = start ? localTime(dateText(addDays(new Date(y, m - 1, d), endDays())), to) : null
       if (!start || !end) {
         failed = 'Give the day, and when it starts and ends.'
         return

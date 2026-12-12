@@ -34,6 +34,9 @@ type account struct {
 	// InboxMs is how long the inbox took to be ready after the account last signed in, in
 	// milliseconds (#34). Only the number is kept.
 	InboxMs int64 `json:"inboxMs,omitempty"`
+	// People says whether whom to write to is also suggested from the account's Google
+	// Contacts and directory (ADR 0012): the user turned it on, and Google granted it.
+	People bool `json:"people,omitempty"`
 }
 
 func readBook(folder string) (book, error) {

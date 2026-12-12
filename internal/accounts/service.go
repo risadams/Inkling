@@ -22,6 +22,7 @@ import (
 	"github.com/risadams/inkling/internal/keychain"
 	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/mailsync"
+	"github.com/risadams/inkling/internal/people"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
@@ -177,6 +178,8 @@ type Status struct {
 	// reads the inbox again when Changed moves.
 	Checked string `json:"checked,omitempty"`
 	Changed string `json:"changed,omitempty"`
+	// People says whether whom to write to is also suggested from Google (ADR 0012).
+	People bool `json:"people"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -198,7 +201,7 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}}
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People}
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -239,8 +242,15 @@ var ErrNoMail = errors.New("permission to read and change mail wasn't given: sig
 // account that signs in again keeps its name and its database. Cancelling the call stops
 // waiting for the browser.
 func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
+	return s.signIn(ctx, hint, false)
+}
+
+// signIn signs in, asking for the permissions suggestions from Google need too when
+// withPeople says so, or when the account signing in again has them turned on.
+func (s *Service) signIn(ctx context.Context, hint string, withPeople bool) (Status, error) {
 	s.mu.Lock()
 	clientID := s.book.Client
+	hinted, _ := s.book.byEmail(hint)
 	s.mu.Unlock()
 	if clientID == "" {
 		return Status{}, ErrNoClient
@@ -249,7 +259,12 @@ func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
 	if err != nil {
 		return Status{}, fmt.Errorf("the OAuth client can't be read from the keychain: %w", err)
 	}
-	r, err := signin.Flow{OAuth: oauth, HTTP: s.o.HTTP, Listen: s.o.Listen, Open: s.o.Open, Hint: hint}.Run(ctx)
+	asking := withPeople || hint != "" && hinted.People
+	var extra []string
+	if asking {
+		extra = []string{signin.Contacts, signin.Directory}
+	}
+	r, err := signin.Flow{OAuth: oauth, HTTP: s.o.HTTP, Listen: s.o.Listen, Open: s.o.Open, Hint: hint, Extra: extra}.Run(ctx)
 	if err != nil {
 		return Status{}, err
 	}
@@ -270,6 +285,7 @@ func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
 		a.Email, a.Added = r.Email, time.Now().UTC()
 	}
 	a.Client = oauth.ID
+	a.People = asking && (r.Grant.Has(signin.Contacts) || r.Grant.Has(signin.Directory))
 	if err := s.vault.PutGrant(a.Name, r.Grant); err != nil {
 		s.mu.Unlock()
 		return Status{}, err
@@ -302,8 +318,11 @@ func (s *Service) SignIn(ctx context.Context, hint string) (Status, error) {
 	case <-y.inbox:
 	case <-ctx.Done():
 	}
-	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}}
+	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People}
 	y.fill(&status)
+	if withPeople && !a.People {
+		return status, ErrNoPeople
+	}
 	return status, nil
 }
 
@@ -411,7 +430,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	limiter := quota.Gmail()
 	provider := gmail.New(client, limiter)
 	calendars := calendar.New(client)
-	y.connected(limiter, provider, calendars)
+	y.connected(limiter, provider, calendars, people.New(client), client.grant.Scopes)
 	// The calendars are kept alongside, from the start: they are small, and quick to read.
 	calendarCtx, stopCalendars := context.WithCancel(ctx)
 	var following sync.WaitGroup
@@ -529,6 +548,8 @@ type syncing struct {
 	quota       *quota.Limiter
 	gmail       *gmail.Provider
 	calendar    *calendar.Provider
+	people      *people.Provider // whom to write to, from Google, when the user turned it on
+	granted     []string         // the permissions the account's grant holds
 	identities  []gmail.Identity // the addresses it sends as, once asked for
 	began, over time.Time        // when the sync began and finished, this launch
 	stage       string
@@ -594,9 +615,9 @@ func (y *syncing) checked(n int) {
 
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
-func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider) {
+func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider, who *people.Provider, granted []string) {
 	y.mu.Lock()
-	y.quota, y.gmail, y.calendar, y.began = l, p, c, time.Now()
+	y.quota, y.gmail, y.calendar, y.people, y.granted, y.began = l, p, c, who, granted, time.Now()
 	y.mu.Unlock()
 }
 

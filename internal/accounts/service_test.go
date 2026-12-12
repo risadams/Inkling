@@ -25,6 +25,7 @@ import (
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/gmailtest"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/peopletest"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
@@ -41,7 +42,9 @@ type google struct {
 	mu       sync.Mutex
 	gmail    *gmailtest.Gmail
 	calendar *calendartest.Calendar
+	people   *peopletest.People
 	email    string
+	asked    []string // what the consent page last asked for
 	grant    []string // what the user grants; everything asked for when nil
 	issued   int
 	access   map[string]bool
@@ -55,7 +58,7 @@ type google struct {
 func newGoogle() *google {
 	account := accounttest.New(1, accounttest.Small)
 	return &google{
-		gmail: gmailtest.New(account), calendar: calendartest.New(account),
+		gmail: gmailtest.New(account), calendar: calendartest.New(account), people: peopletest.New(),
 		email: "user@example.com", access: map[string]bool{}, refresh: map[string]bool{},
 	}
 }
@@ -65,7 +68,7 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 	latency := g.latency
 	g.mu.Unlock()
 	time.Sleep(latency)
-	if req.URL.Host == gmailtest.Host || req.URL.Host == calendartest.Host {
+	if req.URL.Host == gmailtest.Host || req.URL.Host == calendartest.Host || req.URL.Host == peopletest.Host {
 		g.mu.Lock()
 		token := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer ")
 		g.tokens = append(g.tokens, token)
@@ -79,6 +82,9 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 		}
 		if req.URL.Host == calendartest.Host {
 			return g.calendar.Do(req)
+		}
+		if req.URL.Host == peopletest.Host {
+			return g.people.Do(req)
 		}
 		return g.gmail.Do(req)
 	}
@@ -110,7 +116,7 @@ func (g *google) Do(req *http.Request) (*http.Response, error) {
 		claims, _ := json.Marshal(map[string]any{"iss": "https://accounts.google.com", "email": g.email, "email_verified": true})
 		scopes := g.grant
 		if scopes == nil {
-			scopes = signin.Scopes
+			scopes = g.asked
 		}
 		return answer(http.StatusOK, map[string]any{
 			"access_token": access, "expires_in": 3599, "refresh_token": refresh, "token_type": "Bearer",
@@ -190,6 +196,9 @@ func (r *rig) service(t *testing.T) *Service {
 				r.mu.Unlock()
 				return nil
 			}
+			r.google.mu.Lock()
+			r.google.asked = strings.Fields(page.Query().Get("scope"))
+			r.google.mu.Unlock()
 			l.answers <- url.Values{"state": {page.Query().Get("state")}, "code": {"code"}}
 			return nil
 		},

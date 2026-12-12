@@ -1,0 +1,254 @@
+// Package people searches an account's Google Contacts and its organisation's directory for
+// whom to write to, through the Google People API (ADR 0012). It is asked only when the user
+// has turned suggestions from Google on, and keeps nothing but a few minutes' answers in
+// memory.
+package people
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// API is where the People API answers.
+const API = "https://people.googleapis.com/v1"
+
+const (
+	// What is read of each person: nothing but names and addresses.
+	readMask = "names,emailAddresses"
+	// The most Google gives for one search of the contacts.
+	mostContacts = 30
+	// The largest answer read.
+	maxAnswer = 1 << 20
+	// How long an answer is used again for the same words typed, and how many are kept.
+	keepFor  = 5 * time.Minute
+	keepMost = 200
+)
+
+// Client sends a request as the account.
+type Client interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+// Person is someone found, by an address of theirs: a person with two addresses is found
+// twice.
+type Person struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// ErrNoDirectory is returned by Directory for an account that has none: one that isn't in a
+// Google Workspace organisation.
+var ErrNoDirectory = errors.New("people: the account has no directory")
+
+// Provider searches one account.
+type Provider struct {
+	client Client
+	now    func() time.Time
+
+	mu          sync.Mutex
+	warm        bool // the contacts were asked to make ready for searching
+	noDirectory bool // the account has no directory: it isn't asked again
+	kept        map[string]answer
+}
+
+type answer struct {
+	found []Person
+	at    time.Time
+}
+
+// New makes a Provider that asks Google through client.
+func New(client Client) *Provider {
+	return &Provider{client: client, now: time.Now, kept: map[string]answer{}}
+}
+
+// Contacts finds the account's own contacts whose name or address starts with what is typed,
+// at most limit of them.
+func (p *Provider) Contacts(ctx context.Context, typed string, limit int) ([]Person, error) {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return []Person{}, nil
+	}
+	if found, ok := p.recall("c:" + typed); ok {
+		return first(found, limit), nil
+	}
+	p.mu.Lock()
+	warm := p.warm
+	p.mu.Unlock()
+	if !warm {
+		// Google asks for one search with nothing typed first, to make the contacts ready
+		// for searching; its answer is of no use.
+		if err := p.get(ctx, "/people:searchContacts", url.Values{"query": {""}, "readMask": {readMask}, "pageSize": {"1"}}, &struct{}{}); err != nil {
+			return nil, err
+		}
+		p.mu.Lock()
+		p.warm = true
+		p.mu.Unlock()
+	}
+	var got struct {
+		Results []struct {
+			Person person `json:"person"`
+		} `json:"results"`
+	}
+	if err := p.get(ctx, "/people:searchContacts", url.Values{"query": {typed}, "readMask": {readMask}, "pageSize": {strconv.Itoa(mostContacts)}}, &got); err != nil {
+		return nil, err
+	}
+	var found []Person
+	for _, r := range got.Results {
+		found = append(found, r.Person.addresses()...)
+	}
+	p.remember("c:"+typed, found)
+	return first(found, limit), nil
+}
+
+// Directory finds people in the account's organisation whose name or address starts with
+// what is typed, at most limit of them. An account with no directory gets ErrNoDirectory, at
+// once from then on.
+func (p *Provider) Directory(ctx context.Context, typed string, limit int) ([]Person, error) {
+	typed = strings.TrimSpace(typed)
+	if typed == "" {
+		return []Person{}, nil
+	}
+	p.mu.Lock()
+	none := p.noDirectory
+	p.mu.Unlock()
+	if none {
+		return nil, ErrNoDirectory
+	}
+	if found, ok := p.recall("d:" + typed); ok {
+		return first(found, limit), nil
+	}
+	var got struct {
+		People []person `json:"people"`
+	}
+	q := url.Values{
+		"query": {typed}, "readMask": {readMask}, "pageSize": {strconv.Itoa(mostContacts)},
+		"sources": {"DIRECTORY_SOURCE_TYPE_DOMAIN_PROFILE", "DIRECTORY_SOURCE_TYPE_DOMAIN_CONTACT"},
+	}
+	if err := p.get(ctx, "/people:searchDirectoryPeople", q, &got); err != nil {
+		var e *Error
+		// Google doesn't document what it answers an account outside any organisation, so
+		// any turn-down of the request itself is taken to mean there is no directory, for
+		// the rest of the launch.
+		if errors.As(err, &e) && (e.Code == http.StatusBadRequest || e.Code == http.StatusForbidden || e.Code == http.StatusNotFound) {
+			p.mu.Lock()
+			p.noDirectory = true
+			p.mu.Unlock()
+			return nil, ErrNoDirectory
+		}
+		return nil, err
+	}
+	var found []Person
+	for _, x := range got.People {
+		found = append(found, x.addresses()...)
+	}
+	p.remember("d:"+typed, found)
+	return first(found, limit), nil
+}
+
+// person is how Google gives a person.
+type person struct {
+	Names []struct {
+		DisplayName string `json:"displayName"`
+		Metadata    struct {
+			Primary bool `json:"primary"`
+		} `json:"metadata"`
+	} `json:"names"`
+	EmailAddresses []struct {
+		Value string `json:"value"`
+	} `json:"emailAddresses"`
+}
+
+// addresses gives a person once for each address they have, under their main name.
+func (x person) addresses() []Person {
+	name := ""
+	for i, n := range x.Names {
+		if i == 0 || n.Metadata.Primary {
+			name = n.DisplayName
+		}
+	}
+	var found []Person
+	seen := map[string]bool{}
+	for _, e := range x.EmailAddresses {
+		email := strings.TrimSpace(e.Value)
+		if email == "" || !strings.Contains(email, "@") || seen[strings.ToLower(email)] {
+			continue
+		}
+		seen[strings.ToLower(email)] = true
+		found = append(found, Person{Name: strings.TrimSpace(name), Email: email})
+	}
+	return found
+}
+
+func first(found []Person, limit int) []Person {
+	if limit < 0 {
+		limit = 0
+	}
+	return append([]Person{}, found[:min(len(found), limit)]...)
+}
+
+func (p *Provider) recall(key string) ([]Person, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, ok := p.kept[strings.ToLower(key)]
+	if !ok || p.now().Sub(a.at) > keepFor {
+		return nil, false
+	}
+	return a.found, true
+}
+
+func (p *Provider) remember(key string, found []Person) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.kept) >= keepMost {
+		clear(p.kept)
+	}
+	p.kept[strings.ToLower(key)] = answer{found: found, at: p.now()}
+}
+
+// Error is what Google answered when it turned a request down.
+type Error struct {
+	Code    int
+	Status  string // Google's word for it, such as PERMISSION_DENIED
+	Message string
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("people: Google said %d %s: %s", e.Code, e.Status, e.Message)
+}
+
+func (p *Provider) get(ctx context.Context, path string, q url.Values, into any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, API+path+"?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	r, err := p.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Body.Close() }()
+	body := io.LimitReader(r.Body, maxAnswer)
+	if r.StatusCode != http.StatusOK {
+		var e struct {
+			Error struct {
+				Code    int    `json:"code"`
+				Status  string `json:"status"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.NewDecoder(body).Decode(&e)
+		return &Error{Code: r.StatusCode, Status: e.Error.Status, Message: e.Error.Message}
+	}
+	if err := json.NewDecoder(body).Decode(into); err != nil {
+		return fmt.Errorf("people: Google's answer can't be read: %w", err)
+	}
+	return nil
+}

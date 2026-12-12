@@ -1,7 +1,9 @@
 <script lang="ts">
   // An address field that suggests whom to write to, from the account's mail kept on this
   // computer: the address being typed (after the last comma) is looked up as the typing
-  // pauses. Up and Down choose, Enter or Tab takes the one chosen, Escape puts the list away.
+  // pauses. When the account has suggestions from Google on, its contacts and directory are
+  // asked too, a little later, and those found are added below. Up and Down choose, Enter or
+  // Tab takes the one chosen, Escape puts the list away.
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Person } from '../../bindings/github.com/risadams/inkling/internal/store/models'
   import { complete, readAddresses, typing } from './addresses'
@@ -26,21 +28,54 @@
       return
     }
     let stale = false
+    let local: Person[] = []
+    let google: Person[] = []
+    // Those found here first, then Google's, each address once, and not those the field
+    // already has.
+    const show = () => {
+      const there = new Set(readAddresses(value).addresses.map((a) => a.email.toLowerCase()))
+      const shown: Person[] = []
+      for (const p of [...local, ...google]) {
+        const key = p.email.toLowerCase()
+        if (!there.has(key) && !shown.some((q) => q.email.toLowerCase() === key) && shown.length < 10) shown.push(p)
+      }
+      if (shown.length !== people.length) marked = 0
+      people = shown
+    }
     const timer = setTimeout(() => {
       Accounts.People(name, asked, 8).then(
         (found) => {
           if (stale) return
-          // Not those the field already has.
-          const there = new Set(readAddresses(value).addresses.map((a) => a.email.toLowerCase()))
-          people = (found ?? []).filter((p) => !there.has(p.email.toLowerCase()))
+          local = found ?? []
           marked = 0
+          show()
         },
-        () => !stale && (people = []),
+        () => {
+          if (stale) return
+          local = []
+          show()
+        },
       )
     }, 120)
+    // Google is asked only for two letters or more, and only once the typing has paused a
+    // while longer: each search is one of the account's requests to Google.
+    const later =
+      asked.length >= 2
+        ? setTimeout(() => {
+            Accounts.FromGoogle(name, asked, 8).then(
+              (found) => {
+                if (stale) return
+                google = found ?? []
+                show()
+              },
+              () => {},
+            )
+          }, 350)
+        : undefined
     return () => {
       stale = true
       clearTimeout(timer)
+      clearTimeout(later)
     }
   })
 

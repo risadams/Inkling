@@ -43,7 +43,14 @@ const (
 	Events       = "https://www.googleapis.com/auth/calendar.events"
 )
 
-// Scopes is everything Inkling asks for.
+// The permissions asked for only when the user turns suggestions from Google on (ADR 0012):
+// reading the account's contacts, and its organisation's directory.
+const (
+	Contacts  = "https://www.googleapis.com/auth/contacts.readonly"
+	Directory = "https://www.googleapis.com/auth/directory.readonly"
+)
+
+// Scopes is everything Inkling asks for at every sign-in.
 var Scopes = []string{"openid", "email", GmailModify, CalendarList, Events}
 
 // Client sends a request. A client that internal/door made is one.
@@ -70,6 +77,8 @@ type Flow struct {
 	Open func(address string) error
 	// Hint is the address of the account to sign in, if known: Google then offers it first.
 	Hint string
+	// Extra is what to ask for beside Scopes, such as Contacts.
+	Extra []string
 }
 
 // Result is what a sign-in gives.
@@ -114,7 +123,7 @@ func (f Flow) Run(ctx context.Context) (Result, error) {
 		"client_id":             {f.OAuth.ID},
 		"redirect_uri":          {answer.Address()},
 		"response_type":         {"code"},
-		"scope":                 {strings.Join(Scopes, " ")},
+		"scope":                 {strings.Join(append(slices.Clone(Scopes), f.Extra...), " ")},
 		"code_challenge":        {base64.RawURLEncoding.EncodeToString(challenge[:])},
 		"code_challenge_method": {"S256"},
 		"state":                 {state},

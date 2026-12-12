@@ -90,7 +90,7 @@ These lists were agreed on 2026-12-10. They include what the two surveys added t
 
 - Creating and managing labels, mute, an inbox split by Gmail's categories.
 - Sender checks: a warning on failed authentication or a look-alike name.
-- One-click unsubscribe, PDF preview, print, templates.
+- One-click unsubscribe, print, templates. PDF preview is held back: see the risks below.
 - Switching conversation view off, registering as the default mail app, and opening a conversation in its own window.
 
 **Later**
@@ -182,7 +182,7 @@ Noted, with no change:
 - **Snooze and send later** are in seven and six of the nine mail clients. The two vendors that explain theirs lean on a server. They stay "later".
 - **The cache is thin by comparison.** Mailspring keeps three months of bodies, and its users ask for control over the window and for export. Both windows are already settings here, and export is on the "later" list.
 - **Search through Gmail matches whole words only**, by Mimestream's account of the API. Results from Gmail will behave as they do in Gmail.
-- **Attachment preview is where Mailspring's worst advisories of 2026 were.** PDF preview stays "soon after", and it is built to the same rules as message HTML.
+- **Attachment preview is where Mailspring's worst advisories of 2026 were.** PDF preview has to keep to the same rules as message HTML, and on 2026-12-12 it couldn't. The web views' own PDF viewers can't be locked down under Wails v3.1.0: a link in a PDF can take the window elsewhere, as Wails can't cancel a navigation, and PDF script can't be turned off. Rendering the pages to images in Go would keep to the rules, at a cost. It is held back until one of those changes. Until then a PDF opens in the user's own PDF app, as any attachment does.
 - **Linux** is the most-voted request at eM Client. It stays at the public release.
 - **Sign-in that expires.** A Google project left in "Testing" loses its sign-in every seven days. The setup guide in step 8 has to steer people to Personal mode or an Internal app.
 - **Google's terms.** Two documents need a proper reading before step 8: the Workspace developer policy, on copies of user data, and an addendum that takes effect on 2027-02-01. [ADR-0009](adr/0009-calendars-through-the-google-api.md) has the detail.

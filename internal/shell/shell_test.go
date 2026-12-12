@@ -82,7 +82,7 @@ func TestAQuitFromElsewhereLetsTheWindowClose(t *testing.T) {
 
 func TestTheTrayMenuOpensAndQuits(t *testing.T) {
 	s, window, quits := started()
-	menu := s.TrayMenu()
+	menu := s.TrayMenu(nil)
 
 	var labels []string
 	for _, item := range menu {
@@ -112,7 +112,7 @@ func TestLinesAddedToTheTrayMenuGoBetweenOpenAndQuit(t *testing.T) {
 	s.AddToTray(MenuItem{Label: "First", Do: func() { chosen = append(chosen, "first") }})
 	s.AddToTray(MenuItem{Label: "Second", Do: func() { chosen = append(chosen, "second") }})
 
-	menu := s.TrayMenu()
+	menu := s.TrayMenu(nil)
 
 	var labels []string
 	for _, item := range menu {

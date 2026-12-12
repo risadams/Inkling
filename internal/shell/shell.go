@@ -69,13 +69,19 @@ func (s *Shell) Quitting() {
 // MenuItem is one line of the tray icon's menu.
 type MenuItem struct {
 	Label string
-	// Do runs when the line is chosen. A dividing line has no label and nothing to do.
+	// Do runs when the line is chosen. A dividing line has no label and nothing to do; a
+	// line with a label and nothing to do is a heading, shown dimmed.
 	Do func()
 }
 
 // Divider reports whether the item is a dividing line.
 func (item MenuItem) Divider() bool {
-	return item.Do == nil
+	return item.Do == nil && item.Label == ""
+}
+
+// Heading reports whether the item is a line that says what follows, and does nothing.
+func (item MenuItem) Heading() bool {
+	return item.Do == nil && item.Label != ""
 }
 
 // AddToTray gives the tray menu lines besides the shell's own. They go between Open and Quit,
@@ -84,9 +90,16 @@ func (s *Shell) AddToTray(items ...MenuItem) {
 	s.added = append(s.added, items...)
 }
 
-// TrayMenu is what the tray icon offers, top to bottom.
-func (s *Shell) TrayMenu() []MenuItem {
+// TrayMenu is what the tray icon offers, top to bottom, with the events coming up as Upcoming
+// words them: each opens Inkling.
+func (s *Shell) TrayMenu(coming []string) []MenuItem {
 	menu := []MenuItem{{Label: "Open " + about.Name, Do: s.Open}}
+	if len(coming) > 0 {
+		menu = append(menu, MenuItem{}, MenuItem{Label: "Coming up"})
+		for _, line := range coming {
+			menu = append(menu, MenuItem{Label: line, Do: s.Open})
+		}
+	}
 	if len(s.added) > 0 {
 		menu = append(menu, MenuItem{})
 		menu = append(menu, s.added...)

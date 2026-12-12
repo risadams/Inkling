@@ -161,10 +161,11 @@ func main() {
 		inkling.Open()
 	})
 	addNotifications(app, inkling, notices, accountService)
-	showUnread := addTray(app, inkling)
+	showUnread, showComing := addTray(app, inkling)
 
 	startAccounts(accountService)
 	go followUnread(accountService, showUnread)
+	go followComing(accountService, showComing)
 	err = app.Run()
 	accounts.Stop(accountService)
 	if err != nil {

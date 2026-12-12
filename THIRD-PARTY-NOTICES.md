@@ -64,7 +64,7 @@ Some of the above carry work by others under a notice of its own. Nothing can ch
 | [SQLite 3.55.0](https://sqlite.org/copyright.html) | Public domain | No copyright is claimed | go-sqlite3-wasm |
 | [chacha20](https://github.com/aead/chacha20) | MIT | Copyright (c) 2016 Andreas Auernhammer | adiantum |
 
-The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. The three images under `build/` are still the template's own: `appicon.png`, which becomes the app's icon, and the two that the macOS disk image uses. All of it comes under Wails's MIT licence.
+The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. Two images under `build/darwin` are still the template's own: the two that the macOS disk image uses. Inkling's icons are its own, drawn from `build/icons`. All of it comes under Wails's MIT licence.
 
 ## Licence texts
 

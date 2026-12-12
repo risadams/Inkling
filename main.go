@@ -77,6 +77,7 @@ func main() {
 	app = application.New(application.Options{
 		Name:        about.Name,
 		Description: "A desktop mail and calendar client that keeps to itself.",
+		Icon:        appIcon,
 		Services: []application.Service{
 			application.NewService(&about.Service{}),
 			application.NewService(&notificationsLifecycle{notices}),

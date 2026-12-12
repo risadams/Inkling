@@ -154,19 +154,14 @@ tasks:
       - wails3 generate bindings -f '{{.BUILD_FLAGS}}' -clean=true{{if eq .OBFUSCATED "true"}} -obfuscated{{end}} -ts -i
 
   generate:icons:
-    summary: Generates the Windows `.ico` and the Mac `.icns` from `appicon.png`
-    # One picture is the source of every icon. The template also compiles an Icon Composer file
-    # into `darwin/Assets.car`, which macOS 26 prefers over the `.icns`. To add one, append
-    # `-iconcomposerinput <name>.icon -macassetdir darwin` and list the file under sources.
+    summary: Inkling's icons are drawn, not generated
+    # Every icon is drawn from the pictures in build/icons by `npm run icons` in frontend, which
+    # draws small sizes from a bolder picture than large ones, and is committed. Nothing here
+    # makes them again, so a build leaves them as drawn.
     run: once
-    dir: build
-    sources:
-      - "appicon.png"
-    generates:
-      - "darwin/icons.icns"
-      - "windows/icon.ico"
     cmds:
-      - wails3 generate icons -input appicon.png -macfilename darwin/icons.icns -windowsfilename windows/icon.ico
+      - cmd: echo "Icons are drawn by 'npm run icons' in frontend, and committed."
+        silent: true
 
   dev:frontend:
     summary: Runs the frontend in development mode

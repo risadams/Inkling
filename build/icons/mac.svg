@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The large tile on macOS's icon grid: 824 of 1024, with room for the Dock's shadow. -->
+  <defs><filter id="s" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#1a1614" flood-opacity="0.28"/></filter></defs>
+  <g filter="url(#s)">
+    <rect x="100" y="100" width="824" height="824" rx="185" fill="#f4ecdd"/>
+  </g>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#d8c9ad" stroke-width="3"/>
+  <g transform="translate(206 206) scale(9.5625)">
+    <rect x="6" y="14" width="52" height="38" rx="6" fill="#1a5b6e"/>
+    <path d="M9.5 18.5 32 37l22.5-18.5" fill="none" stroke="#f4ecdd" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M32 21.5C32 21.5 23 32 23 38.5a9 9 0 0 0 18 0C41 32 32 21.5 32 21.5Z" fill="#cb0162" stroke="#f4ecdd" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke"/>
+    <path d="M27.5 39.5a4.6 4.6 0 0 0 3 4.3" fill="none" stroke="#f4ecdd" stroke-width="1.8" stroke-linecap="round"/>
+  </g>
+</svg>

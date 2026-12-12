@@ -1,13 +1,24 @@
 package main
 
 import (
+	_ "embed"
 	"runtime"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/icons"
 
 	"github.com/risadams/inkling/internal/about"
 	"github.com/risadams/inkling/internal/shell"
+)
+
+// The sealed drop, drawn by frontend/scripts/icons.mjs from build/icons: on its paper tile for
+// Windows and Linux, and in one colour for the macOS menu bar, which tints it to suit.
+var (
+	//go:embed build/icons/tray.png
+	trayIcon []byte
+	//go:embed build/icons/tray-template.png
+	trayTemplate []byte
+	//go:embed build/appicon.png
+	appIcon []byte
 )
 
 // addTray puts Inkling's icon in the tray, which on macOS is the menu bar, with the menu the
@@ -17,7 +28,9 @@ func addTray(app *application.App, inkling *shell.Shell) {
 	tray.SetTooltip(about.Name)
 	if runtime.GOOS == "darwin" {
 		// A template icon takes the menu bar's own colour, light or dark.
-		tray.SetTemplateIcon(icons.SystrayMacTemplate)
+		tray.SetTemplateIcon(trayTemplate)
+	} else {
+		tray.SetIcon(trayIcon)
 	}
 
 	menu := app.NewMenu()

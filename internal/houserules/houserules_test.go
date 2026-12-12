@@ -240,7 +240,11 @@ func TestEveryGoModuleHasItsLicenceOnRecord(t *testing.T) {
 // allow that and ask at most that their notice comes along: MIT-0 and the public domain,
 // where SQLite is, ask for nothing. A dependency under any other one is a decision to make
 // before it goes in: whether Inkling can carry it, and what it asks.
-var acceptedLicences = []string{"Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MIT-0", "Public domain"}
+//
+// OFL-1.1 is for fonts, accepted for the brand canvas's typefaces (2026-12-11): a font under it
+// may go out inside software with its copyright and licence, as long as the font isn't sold on
+// its own and a changed one doesn't keep the font's reserved name.
+var acceptedLicences = []string{"Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "MIT-0", "OFL-1.1", "Public domain"}
 
 func TestEveryRecordedLicenceIsOneInklingAccepts(t *testing.T) {
 	notices := read(t, "THIRD-PARTY-NOTICES.md")

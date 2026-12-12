@@ -592,6 +592,9 @@
     font-size: 19px;
     font-weight: 500;
     letter-spacing: -0.01em;
+    font-variation-settings:
+      'SOFT' 50,
+      'WONK' 1;
   }
   .views {
     display: flex;

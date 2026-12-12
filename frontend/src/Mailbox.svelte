@@ -22,6 +22,8 @@
   import Icon, { type IconName } from './lib/Icon.svelte'
   import LabelManager from './lib/LabelManager.svelte'
   import { SECOND_ZONE } from './lib/calendar'
+  import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
+  import type { Template } from './lib/templates'
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
   import type { Command } from './lib/palette'
@@ -318,6 +320,44 @@
   $effect(() => localStorage.setItem('inkling.mail.conversations', grouped ? 'on' : 'off'))
   // Whether Inkling is the system's default mail app, read as the settings open; and asking to
   // be it, which on some systems opens their own settings for the user to choose.
+  // A settings file: this computer's settings saved to move to another, or another's read,
+  // shown, and kept only once the user says. Templates read are cleaned as pasted mail is.
+  let settingsNote = $state('')
+  let settingsRead = $state<{ file: string; changes: Change[]; skipped: number } | null>(null)
+  async function saveSettingsFile() {
+    settingsNote = ''
+    try {
+      const path = await Accounts.SaveSettings(settingsFile(localStorage))
+      if (path) settingsNote = `Saved to ${path}`
+    } catch (error) {
+      settingsNote = `Couldn't save the settings: ${reason(error)}`
+    }
+  }
+  async function readSettingsFile() {
+    settingsNote = ''
+    settingsRead = null
+    try {
+      const read = await Accounts.ReadSettings()
+      if (!read.file) return
+      settingsRead = { file: read.file, ...changesFrom(read.text, localStorage) }
+    } catch (error) {
+      settingsNote = `Couldn't read the settings: ${reason(error)}`
+    }
+  }
+  async function keepSettings() {
+    if (!settingsRead) return
+    const changes = await Promise.all(
+      settingsRead.changes.map(async (c) => {
+        if (c.key !== 'inkling.compose.templates') return c
+        const list = JSON.parse(c.value) as Template[]
+        const cleaned = await Promise.all(list.map(async (t) => ({ ...t, html: t.html ? await Accounts.CleanPaste(t.html) : '' })))
+        return { ...c, value: JSON.stringify(cleaned) }
+      }),
+    )
+    apply(changes, localStorage)
+    // Each part of the page reads its settings as it starts.
+    location.reload()
+  }
   let defaultMail = $state<DefaultMailState | null>(null)
   let defaultMailNote = $state('')
   $effect(() => {
@@ -885,6 +925,30 @@
             <h2 class="meta">Google client</h2>
             <p class="small">Inkling signs in to Google through a client of your own.</p>
             <div class="actions"><button class="quiet" onclick={editClient}>Change the Google client…</button></div>
+          </div>
+          <div class="settings-account" role="group" aria-label="Settings file">
+            <h2 class="meta">Settings file</h2>
+            <p class="small">Move these settings and your templates to another computer. The file holds no account, no password and no mail.</p>
+            <div class="actions">
+              <button class="quiet" onclick={() => void saveSettingsFile()}>Save settings to a file…</button>
+              <button class="quiet" onclick={() => void readSettingsFile()}>Load settings from a file…</button>
+            </div>
+            {#if settingsRead}
+              {#if settingsRead.changes.length === 0}
+                <p class="small" role="status">{settingsRead.file} changes nothing here.</p>
+              {:else}
+                <p class="small">{settingsRead.file} would change:</p>
+                <ul class="small changes" aria-label="Settings it would change">
+                  {#each settingsRead.changes as c (c.key)}<li><strong>{c.name}</strong>: {c.now} → {c.then}</li>{/each}
+                </ul>
+                <div class="actions">
+                  <button class="quiet" onclick={() => void keepSettings()}>Use these settings</button>
+                  <button class="link" onclick={() => (settingsRead = null)}>Cancel</button>
+                </div>
+              {/if}
+              {#if settingsRead.skipped > 0}<p class="small">{settingsRead.skipped} {settingsRead.skipped === 1 ? 'setting' : 'settings'} in it Inkling doesn't keep, left out.</p>{/if}
+            {/if}
+            {#if settingsNote}<p class="small" role="status">{settingsNote}</p>{/if}
           </div>
         </section>
       {:else}

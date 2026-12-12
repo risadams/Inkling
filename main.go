@@ -91,6 +91,10 @@ func main() {
 			return app.Dialog.OpenFile().SetTitle("Add events from a file").CanChooseFiles(true).
 				AddFilter("Calendar files (*.ics)", "*.ics").PromptForSingleSelection()
 		},
+		func() (string, error) {
+			return app.Dialog.OpenFile().SetTitle("Load settings from a file").CanChooseFiles(true).
+				AddFilter("Settings files (*.json)", "*.json").PromptForSingleSelection()
+		},
 		notices)
 
 	// A message being written, or a conversation being read, can have a window of its own

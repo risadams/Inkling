@@ -16,6 +16,7 @@
   import Icon from './lib/Icon.svelte'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
   import TaskLists from './lib/TaskLists.svelte'
+  import { contextMenu, type Entry } from './lib/menu.svelte'
 
   let { account, accounts = [] }: { account: string; accounts?: Status[] } = $props()
 
@@ -407,6 +408,82 @@
   }
   let newAt = $state<{ start: Date; end: Date } | null>(null)
 
+  // Right-click menus, from the canvas's Right-click menus board: the event's own toolbar, a
+  // click closer; what needs the event shown (proposing, deleting, saving) opens it first.
+  let ask = $state<{ key: string; what: 'propose' | 'delete' | 'save' } | null>(null)
+  const askOf = (e: Shown) => (ask?.key === keyOf(e) ? ask.what : null)
+  const GOING: [string, string][] = [
+    ['accepted', 'Yes'],
+    ['tentative', 'Maybe'],
+    ['declined', 'No'],
+  ]
+  function eventMenu(e: Shown, open: () => void): { label: string; entries: Entry[] } {
+    const key = keyOf(e)
+    const title = e.summary || '(No title)'
+    const openAsk = (what: 'propose' | 'delete' | 'save') => () => {
+      open()
+      ask = { key, what }
+    }
+    const going = async (value: string) => {
+      dragFailed = ''
+      try {
+        await Accounts.Respond(e.account, e.calendarId, e.id, value, false)
+        reread++
+      } catch (error) {
+        dragFailed = `Couldn't answer: ${reason(error)}`
+      }
+    }
+    const invited = !!e.response && !e.organiser.self
+    const mine = changeable(e)
+    return {
+      label: title,
+      entries: [
+        { head: e.allDay ? title : `${title} · ${startsAt.format(span(e).start)}` },
+        { label: 'Open', icon: 'open', run: open },
+        null,
+        ...(invited
+          ? [
+              { head: 'Going?' },
+              ...GOING.map(([value, label]): Entry => ({ label, checked: e.response === value, run: () => going(value) })),
+              e.organiser.email && !e.allDay ? { label: 'Propose a new time…', icon: 'propose' as const, run: openAsk('propose') } : null,
+              null,
+            ]
+          : []),
+        mine ? { label: 'Edit…', icon: 'pen', run: () => ((editing = e), (creating = false)) } : null,
+        { label: 'Save as a calendar file', icon: 'download', run: openAsk('save') },
+        null,
+        mine ? { label: 'Delete…', icon: 'trash', danger: true, run: openAsk('delete') } : null,
+      ],
+    }
+  }
+  const slotDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  // An empty hour in a day's column: where an event could go.
+  function slotMenu(ev: MouseEvent): { label: string; entries: Entry[] } | null {
+    if (!(ev.target instanceof Element) || ev.target !== ev.currentTarget || writable.length === 0) return null
+    const at = pointAt(ev as PointerEvent)
+    const start = atMinutes(days[at.day], Math.floor(at.minute / 60) * 60)
+    const end = new Date(+start + 3_600_000)
+    return {
+      label: 'Free time',
+      entries: [
+        { head: `${slotDay.format(start)} · ${startsAt.format(start)}` },
+        {
+          label: 'New event here',
+          icon: 'plus',
+          run: () => {
+            newAt = { start, end }
+            editing = null
+            creating = true
+          },
+        },
+        { label: 'New event in words…', icon: 'words', disabled: targets.length === 0, run: () => quickBox?.focus() },
+        null,
+        { label: 'Add events from a file…', icon: 'fromFile', disabled: targets.length === 0, run: readFile },
+      ],
+    }
+  }
+  let quickBox = $state<HTMLInputElement | null>(null)
+
   // An event found, shown on its day and opened.
   function goTo(e: Shown) {
     words = ''
@@ -419,7 +496,7 @@
   <div class="side-action">
     <button class="ink" disabled={writable.length === 0} aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}><Icon name="plus" size={18} />New event</button>
     <form class="quick" onsubmit={quickAdd}>
-      <input aria-label="Add an event in words" placeholder="Lunch with Sam Friday 1pm" disabled={!loaded || targets.length === 0 || quickAdding} bind:value={quick} />
+      <input bind:this={quickBox} aria-label="Add an event in words" placeholder="Lunch with Sam Friday 1pm" disabled={!loaded || targets.length === 0 || quickAdding} bind:value={quick} />
     </form>
     <button class="link from-file" disabled={!loaded || targets.length === 0} onclick={() => void readFile()}>Add events from a file</button>
   </div>
@@ -445,7 +522,16 @@
       <ul class="legend" aria-label={accounts.length > 1 ? `Calendars of ${a.email}` : 'Calendars'}>
         {#each calendars as c (c.id)}
           {@const key = calendarKey(a.name, c.id)}
-          <li>
+          <li
+            {@attach contextMenu(() => ({
+              label: c.name,
+              entries: [
+                { head: a.email ? `${c.name} · ${a.email}` : c.name },
+                { label: 'Shown', checked: !hidden.includes(key), run: () => toggle(key, hidden.includes(key)) },
+                { label: 'Save as an .ics file', icon: 'download', run: () => exportCalendar(a.name, c) },
+              ],
+            }))}
+          >
             <label class="row">
               <input type="checkbox" style:accent-color={c.colour || 'var(--accent-a)'} checked={!hidden.includes(key)} onchange={(e) => toggle(key, e.currentTarget.checked)} />
               <span class="label">{c.name}</span>
@@ -583,7 +669,7 @@
         {#each days as day (+day)}
           <ul aria-label="{dayName.format(day)}, all day">
             {#each on(day, events).filter((e) => e.allDay) as e (keyOf(e))}
-              <li>
+              <li {@attach contextMenu(() => eventMenu(e, () => (opened = keyOf(e))))}>
                 <button class="block" class:declined={e.response === 'declined'} aria-pressed={opened === keyOf(e)} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === keyOf(e) ? '' : keyOf(e))}>{e.summary || '(No title)'}</button>
               </li>
             {/each}
@@ -606,13 +692,13 @@
         </div>
         {#each days as day, i (+day)}
           <!-- Dragging over empty hours makes an event; the form does the same from the keyboard. -->
-          <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)} bind:this={columns[i]} onpointerdown={(ev) => {
+          <ol class="column" style:height="{24 * HOUR}px" aria-label={dayName.format(day)} bind:this={columns[i]} {@attach contextMenu(slotMenu)} onpointerdown={(ev) => {
               if (ev.target === ev.currentTarget && writable.length > 0) press(ev, 'new', null, i)
             }}>
             {#each place(day, events) as p (keyOf(p.event))}
               {@const e = p.event}
               {@const key = keyOf(e)}
-              <li class:moving={!!shownAt(e)} style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
+              <li class:moving={!!shownAt(e)} {@attach contextMenu(() => eventMenu(e, () => (opened = key)))} style:top="{p.top * 100}%" style:height="{p.height * 100}%" style:left="{(p.lane / p.lanes) * 100}%" style:width="{100 / p.lanes}%">
                 <button class="block" class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'} class:draggable={draggable(e)} aria-pressed={opened === key} style:--ink-of={colourOf(e)}
                   onpointerdown={(ev) => draggable(e) && press(ev, 'move', e, i)}
                   onclick={() => {
@@ -662,7 +748,7 @@
               <ul>
                 {#each listed.slice(0, listed.length > 4 ? 3 : 4) as e (keyOf(e))}
                   {@const key = keyOf(e)}
-                  <li>
+                  <li {@attach contextMenu(() => eventMenu(e, () => (opened = key)))}>
                     <button class="chip" class:all={e.allDay} class:declined={e.response === 'declined'} aria-pressed={opened === key} style:--ink-of={colourOf(e)} onclick={() => (opened = opened === key ? '' : key)}>
                       {#if !e.allDay && +span(e).start >= +day}<span class="time mono">{startsAt.format(span(e).start)}</span>{/if}
                       <span class="what">{e.summary || '(No title)'}</span>
@@ -696,14 +782,14 @@
             {#each listed as e (keyOf(e))}
               {@const said = answer(e.response)}
               <li class:declined={e.response === 'declined'} class:tentative={e.status === 'tentative' || e.response === 'tentative'}>
-                <details>
+                <details {@attach (node) => contextMenu(() => eventMenu(e, () => ((node as HTMLDetailsElement).open = true)))(node)}>
                   <summary>
                     <span class="bar" style:background={colourOf(e)}></span>
                     <span class="time mono">{hours(e, day)}</span>
                     <span class="what">{e.summary || '(No title)'}</span>
                     {#if said}<span class="said meta">{said}</span>{/if}
                   </summary>
-                  <EventDetails event={e} account={e.account} answered={() => reread++} changeable={changeable(e)} edit={() => ((editing = e), (creating = false))} deleted={() => reread++} />
+                  <EventDetails event={e} account={e.account} answered={() => reread++} changeable={changeable(e)} edit={() => ((editing = e), (creating = false))} deleted={() => reread++} ask={askOf(e)} asked={() => (ask = null)} />
                 </details>
               </li>
             {/each}
@@ -721,7 +807,7 @@
         <button class="quiet" onclick={() => (opened = '')}>Close</button>
       </header>
       <p class="meta">{hours(openedEvent, new Date(openedEvent.allDay ? openedEvent.start + 'T00:00' : openedEvent.start))}{#if said} · {said}{/if}</p>
-      <EventDetails event={openedEvent} account={openedEvent.account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} />
+      <EventDetails event={openedEvent} account={openedEvent.account} answered={() => reread++} changeable={changeable(openedEvent)} edit={() => ((editing = openedEvent ?? null), (creating = false))} deleted={() => ((opened = ''), reread++)} ask={askOf(openedEvent)} asked={() => (ask = null)} />
     </aside>
   {/if}
   {#if read && problems.length === 0}

@@ -107,7 +107,7 @@ func main() {
 			if strings.HasPrefix(path, "/#read=") {
 				width, height = 900, 820
 			}
-			w := app.Window.NewWithOptions(application.WebviewWindowOptions{Name: name, Title: title, Width: width, Height: height, URL: path})
+			w := app.Window.NewWithOptions(application.WebviewWindowOptions{Name: name, Title: title, Width: width, Height: height, URL: path, DefaultContextMenuDisabled: true})
 			w.OnWindowEvent(events.Common.WindowRuntimeReady, func(*application.WindowEvent) {
 				w.ExecJS(gate.Script())
 			})
@@ -181,11 +181,15 @@ func main() {
 		},
 	})
 
+	// Right-click shows Inkling's own menus or nothing: the web view's own menu (Back, Reload,
+	// Save as) is off in a release build, in message frames too, which no script of the page
+	// reaches. A development build keeps it, for Inspect, on Shift + right click.
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  about.Name,
-		Width:  1280,
-		Height: 800,
-		URL:    "/",
+		Title:                      about.Name,
+		Width:                      1280,
+		Height:                     800,
+		URL:                        "/",
+		DefaultContextMenuDisabled: true,
 	})
 
 	// The page is handed the key by script run in the window: no frame and no request can

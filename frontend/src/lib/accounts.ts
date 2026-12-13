@@ -109,6 +109,9 @@ export const INKS = ['var(--accent-a)', 'var(--accent-b)', 'var(--accent-c)', 'v
 /** A conversation in the list, with the account it came to. */
 export type Listed = Conversation & { account: string }
 
+/** What a conversation's right-click menu in the list asks of it, once it is open. */
+export type Asked = 'reply' | 'replyAll' | 'forward' | 'labels' | 'snooze' | 'filter' | 'task' | 'save'
+
 /**
  * The shared inbox: each account's conversations in one list, newest first. Where two came at
  * the same moment, the account listed first comes first, so the order holds from one read to

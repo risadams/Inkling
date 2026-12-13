@@ -6,6 +6,7 @@
   import ComposeWindow from './ComposeWindow.svelte'
   import ReadWindow from './ReadWindow.svelte'
   import Mailbox from './Mailbox.svelte'
+  import ContextMenu from './lib/ContextMenu.svelte'
   import Mark from './lib/Mark.svelte'
   import { busy, reason } from './lib/accounts'
 
@@ -41,6 +42,8 @@
     return () => clearInterval(timer)
   })
 </script>
+
+<ContextMenu />
 
 <div class="app">
   {#if composeToken}

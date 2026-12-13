@@ -11,12 +11,15 @@
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
   import { Events } from '@wailsio/runtime'
+  import { untrack } from 'svelte'
+  import { contextMenu, type Entry } from './lib/menu.svelte'
+  import { copyText } from './lib/clip'
   import MessageFrame from './lib/MessageFrame.svelte'
   import Icon from './lib/Icon.svelte'
   import EventDetails from './lib/EventDetails.svelte'
   import { hours, span } from './lib/calendar'
   import { shortcut } from './lib/keys'
-  import { INKS, fileSize, reason, when } from './lib/accounts'
+  import { INKS, fileSize, reason, when, type Asked } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
   import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
@@ -37,6 +40,11 @@
     messageID = '',
     tasks = false,
     filterLike,
+    ask = null,
+    asked,
+    write,
+    showPerson,
+    mailWith,
   }: {
     account: string
     threadID: string
@@ -56,7 +64,79 @@
     opened: () => void
     acted: (action: string, thread: string, message: string) => void
     reply: (draft: Draft) => void
+    // ask is something asked from a right-click menu on the conversation in the list, done once
+    // it has opened; asked says it has been.
+    ask?: { thread: string; what: Asked } | null
+    asked?: () => void
+    // Where an address in a message leads, from its right-click menu: writing to it, the
+    // person in People, all mail with them. Left out where the window can't.
+    write?: (name: string, email: string) => void
+    showPerson?: (email: string) => void
+    mailWith?: (email: string) => void
   } = $props()
+
+  // Right-click menus, from the canvas's Right-click menus board.
+  function addressMenu(a: Address): { label: string; entries: Entry[] } {
+    const first = a.name ? a.name.split(/\s+/)[0] : a.email
+    return {
+      label: a.email,
+      entries: [
+        { head: a.email },
+        write ? { label: `Write to ${first}`, icon: 'pen', run: () => write(a.name ?? '', a.email) } : null,
+        { label: 'Copy address', icon: 'copy', run: () => copyText(a.email) },
+        showPerson ? { label: 'Show in People', icon: 'people', run: () => showPerson(a.email) } : null,
+        mailWith ? { label: `All mail with ${first}`, icon: 'search', run: () => mailWith(a.email) } : null,
+        null,
+        filterLike ? { label: 'Filter mail like this', icon: 'filter', run: () => filterLike?.(a.email) } : null,
+      ],
+    }
+  }
+  function fileMenu(m: Message, n: number, from: HTMLElement): { label: string; entries: Entry[] } {
+    const file = m.attachments?.[n]
+    const name = file?.name || 'Unnamed file'
+    return {
+      label: name,
+      entries: [
+        { head: name },
+        { label: 'Open', icon: 'open', run: () => openFile(m.id, n) },
+        file && SHOWN.includes(file.type.toLowerCase()) ? { label: 'Preview', icon: 'eye', run: () => showPicture(m.id, n, file.name || 'Unnamed picture', from) } : null,
+        { label: 'Save…', icon: 'download', run: () => saveFile(m.id, n) },
+      ],
+    }
+  }
+
+  $effect(() => {
+    const a = ask
+    if (!a || loading || a.thread !== threadID || messages.length === 0) return
+    untrack(() => {
+      asked?.()
+      const newest = messages.at(-1)?.id ?? ''
+      switch (a.what) {
+        case 'reply':
+        case 'replyAll':
+          void startReply(newest, a.what === 'replyAll')
+          break
+        case 'forward':
+          void startForward(newest)
+          break
+        case 'labels':
+          choosing = true
+          break
+        case 'snooze':
+          snoozing = true
+          break
+        case 'filter':
+          filterLike?.(messages[0].from.email)
+          break
+        case 'task':
+          void addTask()
+          break
+        case 'save':
+          void exportAll()
+          break
+      }
+    })
+  })
 
   // Saving an attachment: Go asks where, then fetches it. "" when the user decided not to.
   let saved = $state('')
@@ -465,9 +545,6 @@
   function person(a: Address): string {
     return a.name || a.email
   }
-  function people(list: Address[] | null): string {
-    return (list ?? []).map(person).join(', ')
-  }
   const subject = $derived(messages[0]?.subject || '(no subject)')
 </script>
 
@@ -594,7 +671,7 @@
   <ol aria-label="Messages">
     {#each messages as m (m.id)}
       <li class:open={open === m.id}>
-        <button class="who" class:big={open === m.id} aria-expanded={open === m.id} onclick={() => (open = m.id)}>
+        <button class="who" class:big={open === m.id} aria-expanded={open === m.id} onclick={() => (open = m.id)} {@attach contextMenu(() => addressMenu(m.from))}>
           <span class="avatar" aria-hidden="true" style:--hue={hue(m.from)}>{initial(m.from)}</span>
           <span class="names">
             <span class="from" title={m.from.email}>{#if m.unread}<span class="dot"><span class="visually-hidden">New</span></span>{/if}{person(m.from)}{#if m.warnings?.length && open !== m.id}<span
@@ -602,7 +679,13 @@
                   title="The sender may not be who they seem"><Icon name="spam" size={14} /><span class="visually-hidden">, the sender may not be who they seem</span></span
                 >{/if}</span>
             {#if open === m.id}
-              <span class="mono addresses">{m.from.email}{#if m.to?.length} · to {people(m.to)}{/if}{#if m.cc?.length} · cc {people(m.cc)}{/if}</span>
+              <span class="mono addresses"
+                >{m.from.email}{#if m.to?.length}
+                  · to {#each m.to as a, i (i)}{#if i > 0},
+                    {/if}<span class="address" {@attach contextMenu(() => addressMenu(a))}>{person(a)}</span>{/each}{/if}{#if m.cc?.length}
+                  · cc {#each m.cc as a, i (i)}{#if i > 0},
+                    {/if}<span class="address" {@attach contextMenu(() => addressMenu(a))}>{person(a)}</span>{/each}{/if}</span
+              >
             {/if}
           </span>
           <span class="mono date">{when(m.received)}</span>
@@ -634,7 +717,7 @@
             {#if m.attachments?.length}
               <ul class="files" aria-label="Attachments">
                 {#each m.attachments as file, n (n)}
-                  <li>
+                  <li {@attach (node) => contextMenu(() => fileMenu(m, n, node.querySelector('button') ?? node))(node)}>
                     <button class="open-file" aria-label="Open {file.name || 'the attachment'}, {fileSize(file.size)}" title="Open {file.name || 'the attachment'}" disabled={opening === `${m.id}/${n}`} onclick={() => openFile(m.id, n)}>
                       <span class="file-icon"><Icon name="draft" size={18} /></span>
                       <span class="file"><span class="file-name">{file.name || 'Unnamed file'}</span> <span class="mono">{fileSize(file.size)}</span></span>

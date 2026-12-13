@@ -14,6 +14,7 @@ A desktop app built on a webview has two ways out to the network: the Go process
 - **Only Go makes network requests.** The page's content policy allows none, so the webview can reach nothing but the app itself.
 - **Go makes them through one client with a short list of allowed hosts:**
   - Google's sign-in and API hosts, for the accounts the user added.
+  - The IMAP and SMTP servers of other accounts the user added, over TLS, on the mail ports alone ([ADR 0015](0015-mail-over-imap.md)).
   - GitHub's API, for the update check.
   - Image hosts the user has allowed ([ADR 0007](0007-remote-content.md)).
   - A sender's unsubscribe page, for one request when the user asks to unsubscribe in one click ([ADR 0011](0011-one-click-unsubscribe.md)).

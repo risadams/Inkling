@@ -22,6 +22,7 @@
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import LabelManager from './lib/LabelManager.svelte'
+  import FilterManager from './lib/FilterManager.svelte'
   import { SECOND_ZONE } from './lib/calendar'
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
   import type { Template } from './lib/templates'
@@ -72,7 +73,9 @@
 
   // Features that need a permission beyond the usual ones (ADR 0012, ADR 0013): turning one
   // on signs the account in again, in the browser, asking for it too.
-  type Extra = 'people' | 'tasks' | 'labels'
+  type Extra = 'people' | 'tasks' | 'labels' | 'filters'
+  // A sender to start a filter for, by account, as from the reader's "Filter mail like this".
+  let filterFrom = $state<Record<string, string>>({})
   const EXTRAS: { extra: Extra; label: string; hint: string }[] = [
     {
       extra: 'people',
@@ -89,6 +92,11 @@
       label: 'Show the colour labels of events',
       hint: "Events show Google's palette colours already. Custom colour labels are kept on each calendar, so this asks Google, in your browser, to let Inkling read the calendars' settings.",
     },
+    {
+      extra: 'filters',
+      label: 'See and make Gmail filters',
+      hint: "Asks Google, in your browser, to let Inkling see and change this account's basic Gmail settings, where its filters are kept.",
+    },
   ]
   let turning = $state<{ name: string; extra: Extra; call: CancellablePromise<Status> } | null>(null)
   let turnFailed = $state<Record<string, string>>({})
@@ -97,7 +105,7 @@
     const on = box.checked
     const key = `${name} ${extra}`
     turnFailed = { ...turnFailed, [key]: '' }
-    const call = extra === 'people' ? Accounts.SuggestFromGoogle(name, on) : extra === 'tasks' ? Accounts.UseTasks(name, on) : Accounts.ShowLabels(name, on)
+    const call = extra === 'people' ? Accounts.SuggestFromGoogle(name, on) : extra === 'tasks' ? Accounts.UseTasks(name, on) : extra === 'labels' ? Accounts.ShowLabels(name, on) : Accounts.UseFilters(name, on)
     turning = { name, extra, call }
     try {
       box.checked = (await call)[extra]
@@ -952,6 +960,9 @@
               {#if account.stage === 'done' && !account.needsSignIn}
                 <LabelManager account={account.name} email={account.email} labels={(foldersOf[account.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([account.name])} />
               {/if}
+              {#if account.filters && account.stage === 'done' && !account.needsSignIn}
+                <FilterManager account={account.name} email={account.email} labels={(foldersOf[account.name] ?? []).filter((f) => !f.system)} from={filterFrom[account.name] ?? ''} />
+              {/if}
               {#if checks[account.name]}
                 {@const c = checks[account.name]}
                 <div class="check small" role="status" aria-label="What Google allows {account.email}">
@@ -1190,7 +1201,10 @@
           {/key}
         {:else if selected && reading}
           {#key here}
-            <Reader account={here} threadID={reading} messageID={readingMessage} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} tasks={accounts.find((a) => a.name === here)?.tasks ?? false} close={() => (reading = '')} opened={() => {
+            <Reader account={here} threadID={reading} messageID={readingMessage} folder={shared ? 'INBOX' : folder} labels={(foldersOf[here] ?? []).filter((f) => !f.system)} tasks={accounts.find((a) => a.name === here)?.tasks ?? false} filterLike={accounts.find((a) => a.name === here)?.filters ? (email) => {
+              filterFrom = { ...filterFrom, [here]: email }
+              settingsOpen = true
+            } : undefined} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
             }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} />

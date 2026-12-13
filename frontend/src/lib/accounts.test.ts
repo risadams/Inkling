@@ -14,6 +14,7 @@ const status = (over: Partial<Status>): Status => ({
   people: false,
   tasks: false,
   labels: false,
+  filters: false,
   quota: { background: 0, foreground: 0, limit: 6000, average: 0 },
   ...over,
 })

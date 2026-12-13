@@ -19,6 +19,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,11 +37,15 @@ const QuotaPerMinute = 6000
 
 // The quota each request costs, as Gmail counts it.
 const (
-	CostLabels   = 1
-	CostList     = 5
-	CostMetadata = 20
-	CostFull     = 60
-	CostThread   = 120
+	CostLabels = 1
+	// CostFilterList is what settings.filters.list costs, and CostFilterWrite what making or
+	// deleting a filter does.
+	CostFilterList  = 1
+	CostFilterWrite = 5
+	CostList        = 5
+	CostMetadata    = 20
+	CostFull        = 60
+	CostThread      = 120
 
 	CostProfile     = 1
 	CostHistory     = 2
@@ -83,7 +88,9 @@ type Gmail struct {
 	forgotten   int64               // changes up to this ID are no longer kept
 	made        []accounttest.Label // labels made through the API, in the order they were made
 	madeSoFar   int
-	forbid      map[string]bool // paths answered as a permission the token lacks
+	forbid      map[string]bool  // paths answered as a permission the token lacks
+	filters     []map[string]any // the account's filters, as Gmail gives them
+	filterIDs   int
 }
 
 // New serves an account.
@@ -703,6 +710,48 @@ func (g *Gmail) settings(req *http.Request) (status int, header http.Header, bod
 		g.mu.Unlock()
 		status, header, body = success(map[string]any{"sendAs": list})
 		return status, header, body, true
+	case req.Method == http.MethodGet && path == "settings/filters":
+		g.spend(CostFilterList)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		answer := map[string]any{}
+		if len(g.filters) > 0 { // Gmail leaves the list out when there are none
+			answer["filter"] = g.filters
+		}
+		status, header, body = success(answer)
+		return status, header, body, true
+	case req.Method == http.MethodPost && path == "settings/filters":
+		g.spend(CostFilterWrite)
+		var asked map[string]any
+		if req.Body == nil || json.NewDecoder(req.Body).Decode(&asked) != nil || asked["criteria"] == nil || asked["action"] == nil {
+			status, header, body = failure(http.StatusBadRequest, "invalidArgument", "Filter doesn't have any criteria")
+			return status, header, body, true
+		}
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		for _, f := range g.filters {
+			if reflect.DeepEqual(f["criteria"], asked["criteria"]) && reflect.DeepEqual(f["action"], asked["action"]) {
+				status, header, body = failure(http.StatusBadRequest, "failedPrecondition", "Filter already exists")
+				return status, header, body, true
+			}
+		}
+		g.filterIDs++
+		asked["id"] = "ANe1Bmj" + strings.Repeat("x", g.filterIDs)
+		g.filters = append(g.filters, asked)
+		status, header, body = success(asked)
+		return status, header, body, true
+	case req.Method == http.MethodDelete && strings.HasPrefix(path, "settings/filters/"):
+		g.spend(CostFilterWrite)
+		id := strings.TrimPrefix(path, "settings/filters/")
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		i := slices.IndexFunc(g.filters, func(f map[string]any) bool { return f["id"] == id })
+		if i < 0 {
+			status, header, body = failure(http.StatusNotFound, "notFound", "Filter not found")
+			return status, header, body, true
+		}
+		g.filters = slices.Delete(g.filters, i, i+1)
+		return http.StatusNoContent, nil, nil, true
 	case req.Method == http.MethodPost && path == "labels":
 		g.spend(CostLabelCreate)
 		var asked struct{ Name string }
@@ -1059,4 +1108,11 @@ func searching(search string) func(accounttest.Message) bool {
 		}
 		return true
 	}
+}
+
+// Filters lists the account's filters, as Gmail keeps them.
+func (g *Gmail) Filters() []map[string]any {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.filters)
 }

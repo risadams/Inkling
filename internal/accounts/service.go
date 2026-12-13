@@ -185,6 +185,8 @@ type Status struct {
 	Tasks bool `json:"tasks"`
 	// Labels says whether events show their calendars' custom colour labels.
 	Labels bool `json:"labels"`
+	// Filters says whether the account's Gmail filters can be seen and changed here.
+	Filters bool `json:"filters"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -206,7 +208,7 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels}
+		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters}
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -328,7 +330,7 @@ func (s *Service) signIn(ctx context.Context, hint string, adding string) (Statu
 	case <-y.inbox:
 	case <-ctx.Done():
 	}
-	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels}
+	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters}
 	y.fill(&status)
 	if x, ok := extras[adding]; ok && !*x.on(&a) {
 		return status, x.refused

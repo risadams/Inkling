@@ -43,6 +43,9 @@ type account struct {
 	// Labels says whether events show their calendars' custom colour labels: the user turned
 	// them on, and Google granted it.
 	Labels bool `json:"labels,omitempty"`
+	// Filters says whether the account's Gmail filters can be seen and changed here: the user
+	// turned them on, and Google granted it.
+	Filters bool `json:"filters,omitempty"`
 }
 
 func readBook(folder string) (book, error) {

@@ -22,18 +22,23 @@ type extra struct {
 // Inkling see them.
 var ErrNoTasks = errors.New("permission to see your tasks wasn't given, so Tasks stay off")
 
+// ErrNoFilters is returned when the user signed in to turn filters on, and didn't let Inkling
+// see them.
+var ErrNoFilters = errors.New("permission to see and change your filters wasn't given, so filters stay off")
+
 // ErrNoLabels is returned when the user signed in to turn colour labels on, and didn't let
 // Inkling read them.
 var ErrNoLabels = errors.New("permission to read your calendars' colour labels wasn't given, so they stay off")
 
 var extras = map[string]extra{
-	"people": {scopes: []string{signin.Contacts, signin.Directory}, on: func(a *account) *bool { return &a.People }, refused: ErrNoPeople},
-	"tasks":  {scopes: []string{signin.Tasks}, on: func(a *account) *bool { return &a.Tasks }, refused: ErrNoTasks},
-	"labels": {scopes: []string{signin.CalendarLabels}, on: func(a *account) *bool { return &a.Labels }, refused: ErrNoLabels},
+	"people":  {scopes: []string{signin.Contacts, signin.Directory}, on: func(a *account) *bool { return &a.People }, refused: ErrNoPeople},
+	"tasks":   {scopes: []string{signin.Tasks}, on: func(a *account) *bool { return &a.Tasks }, refused: ErrNoTasks},
+	"labels":  {scopes: []string{signin.CalendarLabels}, on: func(a *account) *bool { return &a.Labels }, refused: ErrNoLabels},
+	"filters": {scopes: []string{signin.GmailFilters}, on: func(a *account) *bool { return &a.Filters }, refused: ErrNoFilters},
 }
 
 // extraNames is extras' names, in the order their permissions are asked for.
-var extraNames = []string{"people", "tasks", "labels"}
+var extraNames = []string{"people", "tasks", "labels", "filters"}
 
 // turn turns an extra on or off for an account. Turning it on signs the account in again,
 // through the browser, asking for its permissions too. Turning it off stops Inkling using it;

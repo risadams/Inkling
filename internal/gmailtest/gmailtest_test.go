@@ -52,7 +52,7 @@ func TestABatchHoldsAHundredAtMost(t *testing.T) {
 
 func TestItServesOnlyWhatItKnows(t *testing.T) {
 	g := New(accounttest.New(1, accounttest.Small))
-	for _, path := range []string{"messages/nope", "messages?q=larger:10M", "messages/x?format=raw", "settings/filters"} {
+	for _, path := range []string{"messages/nope", "messages?q=larger:10M", "messages/x?format=raw", "settings/forwardingAddresses"} {
 		r, err := g.Do(get(t, "https://gmail.googleapis.com/gmail/v1/users/me/"+path))
 		if err != nil || r.StatusCode/100 == 2 {
 			t.Errorf("%s: %v %v", path, r.Status, err)

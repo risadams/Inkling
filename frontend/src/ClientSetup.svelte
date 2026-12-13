@@ -5,6 +5,7 @@
   import { untrack } from 'svelte'
   import { looksLikeClientID, reason } from './lib/accounts'
   import ImapForm from './lib/ImapForm.svelte'
+  import CalDAVForm from './lib/CalDAVForm.svelte'
   import MicrosoftForm from './lib/MicrosoftForm.svelte'
 
   let {
@@ -18,6 +19,7 @@
   // Mail at another provider needs no Google client: it is added over IMAP instead, or for
   // Microsoft's, through the user's Entra registration.
   let imapOpen = $state(false)
+  let caldavOpen = $state(false)
   let microsoftOpen = $state(false)
 
   // The form starts from the client in use, and is the user's to change from there.
@@ -68,16 +70,19 @@
     <h2 class="other">Mail somewhere else</h2>
     {#if imapOpen}
       <ImapForm added={() => added?.()} cancel={() => (imapOpen = false)} />
+    {:else if caldavOpen}
+      <CalDAVForm added={() => added?.()} cancel={() => (caldavOpen = false)} />
     {:else if microsoftOpen}
       <MicrosoftForm registration={microsoft} added={() => added?.()} saved={() => changed?.()} cancel={() => (microsoftOpen = false)} />
     {:else}
       <p>
         For an account at iCloud, Fastmail, Yahoo or another provider, Inkling signs in over IMAP with an app password instead, and needs no Google client. Microsoft's accounts sign in
-        through an app you register with Microsoft.
+        through an app you register with Microsoft. Calendars alone, with no mail, can come from any server that speaks CalDAV.
       </p>
       <div class="choices">
         <button class="quiet" onclick={() => (microsoftOpen = true)}>Microsoft 365 or Outlook.com</button>
         <button class="quiet" onclick={() => (imapOpen = true)}>Other mail (IMAP)</button>
+        <button class="quiet" onclick={() => (caldavOpen = true)}>Calendars only (CalDAV)</button>
       </div>
     {/if}
   {/if}

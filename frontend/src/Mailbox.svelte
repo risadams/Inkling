@@ -32,7 +32,7 @@
   import type { Command } from './lib/palette'
 
   let {
-    accounts,
+    accounts: every,
     changed,
     editClient,
     hasClient = true,
@@ -42,8 +42,14 @@
 
   const inks = INKS
 
+  // The accounts with mail, which the rail, the mailbox, People and Tasks show: an account of
+  // calendars alone (CalDAV) is in the calendar and the settings only.
+  const accounts = $derived(every.filter((a) => a.kind !== 'caldav'))
+
   let chosen = $state('')
   const selected = $derived(accounts.find((a) => a.name === chosen) ?? accounts[0])
+  // The account the calendar opens on: the one chosen, or one with calendars alone.
+  const calendarAccount = $derived(selected?.name ?? every[0]?.name ?? '')
   const inkOf = (name: string) => inks[Math.max(0, accounts.findIndex((a) => a.name === name)) % inks.length]
 
   // Whether the shared inbox is shown: every account's inbox in one list, newest first.
@@ -52,9 +58,11 @@
   // An account to sign in again, as it asks when Google or Microsoft stop taking its sign-in.
   let again = $state<{ kind: string; email: string } | null>(null)
   function added(account: Status) {
-    chosen = account.name
     again = null
     changed()
+    // An account of calendars alone has no mail to show: its calendars are shown.
+    if (account.kind === 'caldav') view = 'calendar'
+    else chosen = account.name
   }
 
   // A sender to start a filter for, by account, as from the reader's "Filter mail like this".
@@ -630,7 +638,15 @@
 
   // The view shown along the top: the mail, the calendar or the tasks; and the accounts' workings.
   let view = $state<'mail' | 'calendar' | 'people' | 'tasks'>('mail')
+  let openedOnCalendar = false // once, so Mail can still be chosen
   const calendarOpen = $derived(view === 'calendar')
+  // With calendars alone and no mail, Inkling opens on the calendar.
+  $effect.pre(() => {
+    if (accounts.length === 0 && every.length > 0 && !openedOnCalendar) {
+      openedOnCalendar = true
+      view = 'calendar'
+    }
+  })
   let tasksQuery = $state('')
   let peopleQuery = $state('')
   let settingsOpen = $state(false)
@@ -804,7 +820,7 @@
     <div class="brand"><Mark /><span class="name">Inkling</span></div>
     <nav class="views" aria-label="Views">
       <button aria-current={view === 'mail' && !settingsOpen ? 'page' : undefined} onclick={showMail}><Icon name="mail" />Mail</button>
-      <button aria-current={view === 'calendar' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
+      <button aria-current={view === 'calendar' && !settingsOpen ? 'page' : undefined} disabled={!calendarAccount} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
       <button aria-current={view === 'people' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openPeople}><Icon name="people" />People</button>
       <button aria-current={view === 'tasks' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openTasks}><Icon name="tasks" />Tasks</button>
     </nav>
@@ -847,7 +863,7 @@
   <div class="panes">
     {#if settingsOpen}
       <Settings
-        {accounts}
+        accounts={every}
         {foldersOf}
         {loadFolders}
         bind:section
@@ -857,14 +873,19 @@
         {changed}
         {editClient}
         added={(account) => {
+          settingsOpen = false
+          // Added, its calendars are shown, for an account of calendars alone.
+          if (account.kind === 'caldav') {
+            view = 'calendar'
+            return
+          }
           // Added, its mail is shown, as it arrives.
           chosen = account.name
           shared = false
-          settingsOpen = false
         }}
       />
-    {:else if selected && calendarOpen}
-      {#key selected.name}<Calendar account={selected.name} {accounts} />{/key}
+    {:else if calendarAccount && calendarOpen}
+      {#key calendarAccount}<Calendar account={calendarAccount} accounts={every} />{/key}
     {:else if selected && view === 'people'}
       <People {accounts} query={peopleQuery} openSettings={() => openSettings('accounts')} openMessage={openThread} write={writeTo} {mailWith} />
     {:else if selected && view === 'tasks'}

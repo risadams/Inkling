@@ -15,6 +15,7 @@ import (
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/imap"
 	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/store"
 )
 
 // An IMAP account's calendars, over CalDAV (ADR 0016): found on its provider's server with the
@@ -91,9 +92,122 @@ func (s *Service) AddCalendars(ctx context.Context, name, start string) (Status,
 	if strings.TrimSpace(start) == "" {
 		start = s.CalDAVStart(a.Email)
 	}
-	first, err := hostOf(start)
+	home, hosts, err := s.findCalendars(ctx, a.Email, password, start)
 	if err != nil {
 		return Status{}, err
+	}
+
+	s.mu.Lock()
+	b := s.book
+	a.CalDAV, a.CalDAVHosts = home, hosts
+	b.Accounts = replaced(b.Accounts, a)
+	err = b.write(s.o.Folder)
+	if err == nil {
+		s.book = b
+	}
+	s.tellCalendarServers()
+	s.mu.Unlock()
+	if err != nil {
+		return Status{}, err
+	}
+	return s.restart(ctx, a), nil
+}
+
+// AddCalDAV adds an account of calendars alone, over CalDAV (ADR 0016), as for a Nextcloud
+// server or a provider whose mail isn't read here: the name it signs in with (usually its
+// address), an app password, and where its server is ("" for where Inkling would look for an
+// address). Its calendars are found and kept from then on; the password is kept in the
+// keychain. Added again, it takes the new password and server.
+func (s *Service) AddCalDAV(ctx context.Context, user, password, start string) (Status, error) {
+	if s.o.Calendars == nil || s.o.CalendarServers == nil {
+		return Status{}, ErrNoCalDAV
+	}
+	user, start = strings.TrimSpace(user), strings.TrimSpace(start)
+	switch {
+	case user == "" || strings.ContainsAny(user, " \t\r\n"):
+		return Status{}, errors.New("give the name the server signs you in with, usually your address")
+	case password == "":
+		return Status{}, errors.New("the app password is empty")
+	case start == "" && !strings.Contains(user, "@"):
+		return Status{}, errors.New("give the calendar server's address, such as https://cloud.example.com/remote.php/dav")
+	}
+	if start == "" {
+		start = s.CalDAVStart(user)
+	}
+	s.mu.Lock()
+	known, isKnown := s.book.byEmail(user)
+	s.mu.Unlock()
+	if isKnown && known.Kind != KindCalDAV {
+		if known.Kind == KindIMAP {
+			return Status{}, errors.New("that address is in Inkling already: add its calendars from its account in Settings")
+		}
+		return Status{}, errors.New("that address is in Inkling already, signed in another way")
+	}
+	home, hosts, err := s.findCalendars(ctx, user, password, start)
+	if err != nil {
+		return Status{}, err
+	}
+
+	s.mu.Lock()
+	b := s.book
+	a := known
+	if !isKnown {
+		if a.Name, err = newName(); err != nil {
+			s.tellCalendarServers()
+			s.mu.Unlock()
+			return Status{}, err
+		}
+		a.Email, a.Added, a.Kind = user, time.Now().UTC(), KindCalDAV
+	}
+	a.CalDAV, a.CalDAVHosts = home, hosts
+	if err = s.vault.PutPassword(a.Name, password); err == nil {
+		b.Accounts = replaced(b.Accounts, a)
+		if err = b.write(s.o.Folder); err == nil {
+			s.book = b
+		}
+	}
+	s.tellCalendarServers()
+	s.mu.Unlock()
+	if err != nil {
+		return Status{}, err
+	}
+	return s.restart(ctx, a), nil
+}
+
+// syncCalDAV keeps an account of calendars alone: its store, its calendars read and kept as
+// an IMAP account's are, and no mail.
+func (s *Service) syncCalDAV(ctx context.Context, a account, y *syncing) error {
+	password, err := s.vault.Password(a.Name)
+	if err != nil {
+		return fmt.Errorf("the account's app password can't be read from the keychain: %w", err)
+	}
+	db, err := store.Open(s.o.Folder, a.Name, s.o.Keys, store.Options{})
+	if err != nil {
+		return err
+	}
+	y.opened(db)
+	dav, err := s.calDAVProvider(a, password)
+	if err != nil {
+		return err
+	}
+	y.reads(calDAVReader(dav))
+	y.mu.Lock()
+	y.dav, y.stage = dav, "done"
+	y.mu.Unlock()
+	y.reachedInbox() // it has none to wait for
+	s.followCalendars(ctx, y, db, s.calDAVEvery)
+	return nil
+}
+
+// findCalendars finds the calendars of whoever signs in as user with password, from start: a
+// server's address, or its host, or a bare domain whose records name its server. The door is
+// let through to each host as it is tried; it is told again of the accounts' own servers if
+// none are found, and the caller tells it once what is found is kept. It gives where they are
+// and the hosts they are reached on.
+func (s *Service) findCalendars(ctx context.Context, user, password, start string) (home string, hosts []string, err error) {
+	first, err := hostOf(start)
+	if err != nil {
+		return "", nil, err
 	}
 
 	// The hosts tried are let through as they come: the first, one its domain's records name,
@@ -109,9 +223,9 @@ func (s *Service) AddCalendars(ctx context.Context, name, start string) (Status,
 		s.mu.Unlock()
 	}
 	let(first)
-	added := false
+	// Until they are kept, the door goes back to the accounts' own servers if they aren't.
 	defer func() {
-		if !added {
+		if err != nil {
 			s.mu.Lock()
 			s.tellCalendarServers()
 			s.mu.Unlock()
@@ -127,7 +241,7 @@ func (s *Service) AddCalendars(ctx context.Context, name, start string) (Status,
 	defer cancel()
 	f := caldav.Finding{
 		Client:   s.o.Calendars(),
-		User:     a.Email,
+		User:     user,
 		Password: password,
 		Start:    start,
 		May: func(host string) bool {
@@ -149,43 +263,34 @@ func (s *Service) AddCalendars(ctx context.Context, name, start string) (Status,
 			return found, err
 		}
 	}
-	home, err := caldav.Find(finding, f)
+	home, err = caldav.Find(finding, f)
 	switch {
 	case errors.Is(err, caldav.ErrSignIn):
-		return Status{}, errors.New("the calendar server didn't accept the account's address and app password")
+		return "", nil, errors.New("the calendar server didn't accept that name and app password")
 	case err != nil:
-		return Status{}, fmt.Errorf("the account's calendars couldn't be found: %w", err)
+		return "", nil, fmt.Errorf("the account's calendars couldn't be found: %w", err)
 	}
-	homeHost, err := hostOf(home)
+	var homeHost string
+	homeHost, err = hostOf(home)
 	if err != nil {
-		return Status{}, err
+		return "", nil, err
 	}
 	if !ours(homeHost) {
-		return Status{}, fmt.Errorf("the server keeps the calendars on %s, which isn't its own", homeHost)
+		return "", nil, fmt.Errorf("the server keeps the calendars on %s, which isn't its own", homeHost)
 	}
 	let(homeHost)
-	p, err := caldav.New(caldav.Config{Client: s.o.Calendars(), User: a.Email, Password: password, Home: home, Address: a.Email})
+	var p *caldav.Provider
+	p, err = caldav.New(caldav.Config{Client: s.o.Calendars(), User: user, Password: password, Home: home, Address: user})
 	if err != nil {
-		return Status{}, err
+		return "", nil, err
 	}
-	if _, err := p.Calendars(finding); err != nil {
-		return Status{}, fmt.Errorf("the account's calendars couldn't be read: %w", err)
+	if _, err = p.Calendars(finding); err != nil {
+		return "", nil, fmt.Errorf("the account's calendars couldn't be read: %w", err)
 	}
-
 	s.mu.Lock()
-	b := s.book
-	a.CalDAV = home
-	a.CalDAVHosts = slices.Clone(trying)
-	b.Accounts = replaced(b.Accounts, a)
-	if err := b.write(s.o.Folder); err != nil {
-		s.mu.Unlock()
-		return Status{}, err
-	}
-	s.book = b
-	added = true
-	s.tellCalendarServers()
-	s.mu.Unlock()
-	return s.restart(ctx, a), nil
+	defer s.mu.Unlock()
+	return home, slices.Clone(trying), nil
+
 }
 
 // ForgetCalendars stops keeping an account's calendars, and forgets those kept.
@@ -195,6 +300,10 @@ func (s *Service) ForgetCalendars(ctx context.Context, name string) (Status, err
 	if !ok {
 		s.mu.Unlock()
 		return Status{}, fmt.Errorf("there is no account %q", name)
+	}
+	if a.Kind == KindCalDAV {
+		s.mu.Unlock()
+		return Status{}, errors.New("an account of calendars alone has nothing without them: remove the account instead")
 	}
 	b := s.book
 	a.CalDAV, a.CalDAVHosts = "", nil

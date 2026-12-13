@@ -54,6 +54,17 @@ export function ActOnMessage(name: string, threadID: string, messageID: string, 
 }
 
 /**
+ * AddCalDAV adds an account of calendars alone, over CalDAV (ADR 0016), as for a Nextcloud
+ * server or a provider whose mail isn't read here: the name it signs in with (usually its
+ * address), an app password, and where its server is ("" for where Inkling would look for an
+ * address). Its calendars are found and kept from then on; the password is kept in the
+ * keychain. Added again, it takes the new password and server.
+ */
+export function AddCalDAV(user: string, password: string, start: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2405540573, user, password, start);
+}
+
+/**
  * AddCalendars finds an IMAP account's calendars, from start (a server's address, or just its
  * host; "" for CalDAVStart's), signing in with the account's address and app password, and
  * keeps them from then on. Its server may send Inkling on to other hosts under its own domain,

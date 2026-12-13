@@ -23,7 +23,7 @@ export const ICON_NAMES: Record<Exclude<IconChoice, 'provider'>, string> = {
 }
 
 /** A glyph as the rail draws it: an icon's name, or 'initial' for a letter. */
-export type Glyph = 'gmail' | 'microsoft' | 'at' | Exclude<IconChoice, 'provider'>
+export type Glyph = 'gmail' | 'microsoft' | 'at' | 'calendar' | Exclude<IconChoice, 'provider'>
 
 /** The longest name an account takes. */
 export const NAME_LENGTH = 40
@@ -35,6 +35,8 @@ export function provider(kind: string): { glyph: Glyph; own: string; reached: st
       return { glyph: 'gmail', own: "Gmail's own", reached: 'Gmail, signed in with Google' }
     case 'microsoft':
       return { glyph: 'microsoft', own: "Microsoft's own", reached: 'Microsoft 365 or Outlook.com, signed in with Microsoft' }
+    case 'caldav':
+      return { glyph: 'calendar', own: "Calendars' own", reached: 'Calendars alone, over CalDAV with an app password' }
     default:
       return { glyph: 'at', own: "Other mail's own", reached: 'IMAP and SMTP, with an app password' }
   }

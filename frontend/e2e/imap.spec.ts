@@ -4,7 +4,7 @@ import { expect, test } from './support'
 // A provider Inkling knows, as Go's ServerFor gives it. Made up, and plainly so.
 const KNOWN = { provider: 'Example Mail', host: 'imap.mail.example', smtp: 'smtp.mail.example', smtpPort: 587, help: 'https://help.mail.example/app-passwords', elsewhere: '' }
 const UNKNOWN = { provider: '', host: '', smtp: '', smtpPort: 0, help: '', elsewhere: '' }
-const imap = (over = {}) => account({ name: 'a9876543210', email: 'someone@mail.example', kind: 'imap', quota: { background: 0, foreground: 0, limit: 0, average: 0 }, ...over })
+const imap = (over = {}) => account({ name: 'a9876543210', email: 'someone@mail.example', kind: 'imap', quota: { background: 0, foreground: 0, limit: 0, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 }, ...over })
 
 test('adds mail at another provider over IMAP, with no Google client', async ({ page, open, errors, outside }) => {
   let accounts: unknown[] = []
@@ -142,7 +142,7 @@ test("adds an IMAP account's calendars, and stops reading them", async ({ page, 
 
 test('adds calendars alone over CalDAV, kept out of the mail', async ({ page, open, errors }) => {
   let accounts: unknown[] = []
-  const calendarsOnly = account({ name: 'c0123456789', email: 'someone@cloud.example', kind: 'caldav', stage: 'done', caldav: 'cloud.example', quota: { background: 0, foreground: 0, limit: 0, average: 0 } })
+  const calendarsOnly = account({ name: 'c0123456789', email: 'someone@cloud.example', kind: 'caldav', stage: 'done', caldav: 'cloud.example', quota: { background: 0, foreground: 0, limit: 0, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 } })
   const backend = await open({
     'accounts.State': () => ({ client: '', accounts }),
     'accounts.List': () => listing([]),

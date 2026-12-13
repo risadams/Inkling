@@ -82,6 +82,9 @@ type Limiter struct {
 	changed chan struct{}
 	// What each priority has spent since the limiter was made.
 	total [2]int
+	// The most spent in any one window, by everyone and by background work: the reserve is
+	// intact while background work never spent more than the limit less the reserve.
+	peak, backgroundPeak int
 }
 
 // New makes a limiter.
@@ -140,6 +143,8 @@ func (l *Limiter) Take(ctx context.Context, p Priority, units int) error {
 			if p == Background {
 				l.backgroundInWindow += units
 			}
+			l.peak = max(l.peak, l.inWindow)
+			l.backgroundPeak = max(l.backgroundPeak, l.backgroundInWindow)
 			l.total[p] += units
 			l.mu.Unlock()
 			return nil
@@ -229,6 +234,18 @@ func (l *Limiter) Spent() (background, foreground int) {
 	defer l.mu.Unlock()
 	return l.total[Background], l.total[Foreground]
 }
+
+// Peaks says the most spent in any one window since the limiter was made: by everyone, and by
+// background work alone. With the limit and the reserve, it shows whether the reserve was
+// kept (#34).
+func (l *Limiter) Peaks() (all, background int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.peak, l.backgroundPeak
+}
+
+// Limits says how much may be spent in a window, and how much of it background work leaves.
+func (l *Limiter) Limits() (limit, reserve int) { return l.limit, l.reserve }
 
 // InWindow says what each priority has spent in the last window: what the limit is held
 // against now.

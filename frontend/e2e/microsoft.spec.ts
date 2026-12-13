@@ -3,7 +3,7 @@ import { expect, test } from './support'
 
 // Made up, and plainly so.
 const REGISTRATION = '00000000-0000-0000-0000-000000000001'
-const outlook = (over = {}) => account({ name: 'a5555555555', email: 'someone@work.example', kind: 'microsoft', quota: { background: 0, foreground: 0, limit: 0, average: 0 }, ...over })
+const outlook = (over = {}) => account({ name: 'a5555555555', email: 'someone@work.example', kind: 'microsoft', quota: { background: 0, foreground: 0, limit: 0, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 }, ...over })
 
 test('adds a Microsoft account through the user’s own registration', async ({ page, open, errors, outside }) => {
   let microsoft = ''

@@ -100,8 +100,8 @@ test('follows a sync until it is done', async ({ page, open }) => {
       polls++
       const stage =
         polls < 3
-          ? account({ stage: 'headers', headers: 12000, headersKept: 450 * polls, quota: { background: 5400, foreground: 0, limit: 6000, average: 0 } })
-          : account({ stage: 'done', headers: 12000, headersKept: 12000, quota: { background: 0, foreground: 0, limit: 6000, average: 89 } })
+          ? account({ stage: 'headers', headers: 12000, headersKept: 450 * polls, quota: { background: 5400, foreground: 0, limit: 6000, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 } })
+          : account({ stage: 'done', headers: 12000, headersKept: 12000, inboxMs: 1800, quota: { background: 0, foreground: 0, limit: 6000, average: 89, peak: 95, backgroundPeak: 90, ceiling: 90 } })
       return { client: CLIENT, accounts: [stage] }
     },
     'accounts.List': () => listing([conversation(1)]),
@@ -113,7 +113,12 @@ test('follows a sync until it is done', async ({ page, open }) => {
   await expect(page.getByRole('progressbar')).toHaveCount(0)
   await expect(nav).not.toContainText('in the last minute')
   await openSettings(page)
-  await expect(page.getByRole('main', { name: 'Settings' })).toContainText('89% of the quota')
+  const settings = page.getByRole('main', { name: 'Settings' })
+  await expect(settings).toContainText('89% of the quota')
+  await expect(settings).toContainText('most in a minute 95%, the sync 90% of the 90% it may spend')
+  // The figures go to the clipboard as numbers alone, for the sync proof's note (#34).
+  await settings.getByRole('button', { name: 'Copy the sync figures' }).click()
+  await expect(page.getByText('The sync figures are copied.')).toBeVisible()
 })
 
 test('stops waiting for the browser when asked', async ({ page, open, errors }) => {

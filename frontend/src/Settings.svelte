@@ -21,6 +21,7 @@
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
   import { loadTemplates, saveTemplates, type Template } from './lib/templates'
   import { FONTS, MESSAGE_TEXT, TEXT_NAMES, TEXT_SIZES, ZOOM, fontName, isFontName } from './lib/type'
+  import { copyText } from './lib/clip'
   import { CALENDAR_VIEWS, HOLDS, prefs, set, setMany, tell, told, undo, type Mode, type Theme } from './lib/prefs.svelte'
   import { SECTIONS, find, type SectionId } from './lib/sections'
 
@@ -208,9 +209,26 @@
     if (a.inboxMs) parts.push(`inbox in ${seconds(a.inboxMs)}`)
     if (busy(a) || quotaShare(a.quota) > 0) parts.push(`quota ${quotaShare(a.quota)}% in the last minute`)
     if (a.quota.average) parts.push(`average ${a.quota.average}% of the quota`)
+    if (a.quota.peak) parts.push(`most in a minute ${a.quota.peak}%, the sync ${a.quota.backgroundPeak}% of the ${a.quota.ceiling}% it may spend`)
     if (a.headers) parts.push(`headers ${count(a.headersKept)} of ${count(a.headers)}`)
     if (a.bodies) parts.push(`messages ${count(a.bodiesKept)} of ${count(a.bodies)}`)
     return parts.join(' · ')
+  }
+
+  // The sync's figures alone, to paste into the sync proof's note (#34): numbers, and nothing
+  // that says whose mail it was.
+  async function copyFigures(a: Status) {
+    const lines = [
+      'Inkling first sync',
+      `Inbox after sign-in: ${a.inboxMs ? seconds(a.inboxMs) : 'not measured'}`,
+      `Average share of the quota: ${a.quota.average}%`,
+      `Most in any minute: ${a.quota.peak}% (the sync ${a.quota.backgroundPeak}%, which may spend ${a.quota.ceiling}%)`,
+      `Headers: ${a.headersKept} of ${a.headers}`,
+      `Messages: ${a.bodiesKept} of ${a.bodies}`,
+      `Stage: ${a.stage}`,
+    ]
+    await copyText(lines.join('\n'))
+    tell('The sync figures are copied.')
   }
 
 
@@ -635,6 +653,7 @@
                         <button class="quiet" onclick={() => (removing = '')}>Keep</button>
                       {:else}
                         {#if ready(a)}<button class="quiet" onclick={() => void checkNow(a.name)}>Check now</button>{/if}
+                        {#if a.kind === 'google' && a.inboxMs}<button class="plain" onclick={() => void copyFigures(a)}>Copy the sync figures</button>{/if}
                         {#if !a.needsSignIn && a.kind === 'google'}
                           <button
                             class="plain"

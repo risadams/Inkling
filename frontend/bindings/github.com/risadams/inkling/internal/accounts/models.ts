@@ -378,6 +378,15 @@ export interface Quota {
      * its first minute is out.
      */
     "average": number;
+
+    /**
+     * Peak is the most spent in any one minute this launch, and BackgroundPeak the most the
+     * sync spent: both as whole percentages of the quota. The reserve was kept while
+     * BackgroundPeak stayed at or under Ceiling, the share background work may spend (#34).
+     */
+    "peak": number;
+    "backgroundPeak": number;
+    "ceiling": number;
 }
 
 /**

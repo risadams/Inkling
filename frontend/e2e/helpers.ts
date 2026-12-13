@@ -23,7 +23,7 @@ export const account = (over: Partial<Status> = {}): Status => ({
   filters: false,
   kind: 'google',
   inboxMs: 1400,
-  quota: { background: 0, foreground: 300, limit: 6000, average: 0 },
+  quota: { background: 0, foreground: 300, limit: 6000, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 },
   ...over,
 })
 

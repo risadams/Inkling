@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/text/encoding/htmlindex"
 
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -74,4 +75,26 @@ func Text(raw []byte, contentType string) string {
 		}
 	}
 	return strings.ToValidUTF8(string(raw), "\uFFFD")
+}
+
+// Lines gives every line of a message's header, in the order they came, each folded line
+// joined back to one. What follows the header is left alone.
+func Lines(raw []byte) []mail.Line {
+	var lines []mail.Line
+	for line := range strings.Lines(string(raw)) {
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			break // the end of the header
+		}
+		if (line[0] == ' ' || line[0] == '\t') && len(lines) > 0 {
+			lines[len(lines)-1].Value += " " + strings.TrimSpace(line)
+			continue
+		}
+		name, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		lines = append(lines, mail.Line{Name: strings.TrimSpace(name), Value: strings.TrimSpace(value)})
+	}
+	return lines
 }

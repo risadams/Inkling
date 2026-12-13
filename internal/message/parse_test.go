@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -199,5 +200,18 @@ func TestParseCopesWithMailInTheWild(t *testing.T) {
 	}
 	if _, _, err := Parse([]byte("not a header at all"), ""); err == nil {
 		t.Log("a message that is one line of nonsense reads as a header with nothing in it")
+	}
+}
+
+func TestLinesReadsTheHeaderInOrder(t *testing.T) {
+	lines := Lines(crlf("Received: from a\n\tby b\nSubject: x\nNot a line\nreceived: c\n\nBody: not a header\n"))
+	want := []mail.Line{{Name: "Received", Value: "from a by b"}, {Name: "Subject", Value: "x"}, {Name: "received", Value: "c"}}
+	if len(lines) != len(want) {
+		t.Fatalf("%+v", lines)
+	}
+	for i := range want {
+		if lines[i] != want[i] {
+			t.Errorf("line %d: %+v, want %+v", i, lines[i], want[i])
+		}
 	}
 }

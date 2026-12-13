@@ -379,6 +379,3 @@ func (p *Provider) Conversation(ctx context.Context, thread string) ([]store.Hea
 	})
 	return headers, bodies, err
 }
-
-// The sync half of a mail account, for now; the actions come next (ADR 0015).
-var _ mail.Provider = (*Provider)(nil)

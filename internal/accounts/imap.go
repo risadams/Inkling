@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -29,6 +30,9 @@ func (a account) status() Status {
 	st := Status{Name: a.Name, Email: a.Email, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters, Kind: "google"}
 	if a.overIMAP() {
 		st.Kind = a.Kind
+		if hosts := a.calDAVHosts(); a.CalDAV != "" && len(hosts) > 0 {
+			st.CalDAV = hosts[0]
+		}
 	} else {
 		st.Quota = Quota{Limit: quota.GmailPerMinute}
 	}
@@ -292,5 +296,25 @@ func (s *Service) syncIMAP(ctx context.Context, a account, token signin.Token, y
 	provider := s.imapProvider(a, password, tokens)
 	defer func() { _ = provider.Close() }()
 	y.connected(nil, provider, nil, nil, nil, nil)
+	if a.CalDAV != "" && password != "" {
+		// Its calendars over CalDAV, kept alongside its mail as Google's are (ADR 0016).
+		dav, err := s.calDAVProvider(a, password)
+		if err != nil {
+			return err
+		}
+		y.reads(calDAVReader(dav))
+		calendarCtx, stopCalendars := context.WithCancel(ctx)
+		var following sync.WaitGroup
+		following.Go(func() { s.followCalendars(calendarCtx, y, db, s.o.CalDAVEvery) })
+		defer func() {
+			stopCalendars()
+			following.Wait()
+		}()
+	} else if kept, err := db.KeptCalendars(ctx); err == nil && len(kept) > 0 {
+		// Calendars it no longer has here, forgotten.
+		if err := db.KeepCalendars(ctx, store.Calendars{}); err != nil {
+			return err
+		}
+	}
 	return s.keep(ctx, a, y, db, provider, s.o.IMAPEvery)
 }

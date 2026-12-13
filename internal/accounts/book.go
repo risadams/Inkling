@@ -57,6 +57,12 @@ type account struct {
 	// SMTP is the server an IMAP account sends through, on SMTPPort: 465, or 587.
 	SMTP     string `json:"smtp,omitempty"`
 	SMTPPort int    `json:"smtpPort,omitempty"`
+	// CalDAV is where an IMAP account's calendars are over CalDAV (ADR 0016), as caldav.Find
+	// gave it: "" for none. They sign in as its mail does, with its app password.
+	CalDAV string `json:"caldav,omitempty"`
+	// CalDAVHosts are the hosts its calendar server sent Inkling to on the way, all under the
+	// server's own domain, which the door lets through.
+	CalDAVHosts []string `json:"caldavHosts,omitempty"`
 }
 
 // The kinds of account reached over IMAP: with an app password, and Microsoft's, which signs

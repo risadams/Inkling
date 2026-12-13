@@ -30,6 +30,8 @@ import (
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
 
+	"github.com/risadams/inkling/internal/caldav"
+	"github.com/risadams/inkling/internal/caldavtest"
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/door"
@@ -63,6 +65,12 @@ type mailServer struct {
 	listen func() (signin.Answer, error)
 	open   func(string) error
 	tokens map[string]bool // the access tokens the servers take
+
+	// For calendars over CalDAV: the servers, by host, what the door was told of each time,
+	// and the CalDAV server a domain's records name.
+	dav          map[string]*caldavtest.Server
+	davAllowed   [][]string
+	davLookedFor map[string]string
 }
 
 // Doer sends a request, as the service's HTTP client does.
@@ -264,6 +272,18 @@ func (m *mailServer) imapService(t *testing.T, folder string, keys keychain.Keyc
 			allowed = slices.Clone(hosts)
 			m.allowed = append(m.allowed, allowed)
 			m.mu.Unlock()
+		},
+		CalDAVEvery: 50 * time.Millisecond,
+		Calendars:   func() caldav.Client { return davDoor{m} },
+		CalendarServers: func(hosts ...string) {
+			m.mu.Lock()
+			m.davAllowed = append(m.davAllowed, slices.Clone(hosts))
+			m.mu.Unlock()
+		},
+		CalDAVServer: func(_ context.Context, domain string) (string, error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return m.davLookedFor[domain], nil
 		},
 	})
 	if err := s.start(t.Context()); err != nil {

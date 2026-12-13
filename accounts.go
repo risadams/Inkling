@@ -10,6 +10,7 @@ import (
 
 	"github.com/risadams/inkling/internal/about"
 	"github.com/risadams/inkling/internal/accounts"
+	"github.com/risadams/inkling/internal/caldav"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
 	"github.com/risadams/inkling/internal/notify"
@@ -54,6 +55,10 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		},
 		Servers: way.Servers,
 		MailTLS: way.MailTLS,
+		// Their calendars over CalDAV reach their own servers, and nothing else, likewise.
+		Calendars:       func() caldav.Client { return way.Calendars() },
+		CalendarServers: way.CalendarServers,
+		CalDAVServer:    way.CalDAVServer,
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.
 		Notify: func(email string, arrived []store.Header) {

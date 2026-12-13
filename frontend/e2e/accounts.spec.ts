@@ -27,6 +27,29 @@ test('asks for a Google client first, and keeps it', async ({ page, open, errors
   expect(outside).toEqual([])
 })
 
+test('walks through making a Google client, opening only Google\'s pages', async ({ page, open, errors, outside }) => {
+  const backend = await open({
+    'accounts.State': () => ({ client: '', microsoft: '', accounts: [] }),
+    'accounts.OpenGooglePage': () => {},
+  })
+  const steps = page.getByRole('group').filter({ hasText: 'How to make one, step by step' })
+  await page.getByText('How to make one, step by step').click()
+  await expect(steps.getByRole('listitem').first()).toContainText('Make a project.')
+  for (const [name, key] of [
+    ['New project', 'project'],
+    ['Gmail API', 'gmail'],
+    ['Google Calendar API', 'calendar'],
+    ['Personal mode', 'personal'],
+    ['Clients', 'clients'],
+  ]) {
+    await steps.getByRole('button', { name, exact: true }).click()
+    await expect.poll(() => backend.calls).toContainEqual(['accounts.OpenGooglePage', key])
+  }
+  await expect(steps).toContainText('Desktop app')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
 test('says why a client was refused', async ({ page, open }) => {
   await open({
     'accounts.SaveClient': () => {

@@ -7,6 +7,7 @@
   import ImapForm from './lib/ImapForm.svelte'
   import CalDAVForm from './lib/CalDAVForm.svelte'
   import MicrosoftForm from './lib/MicrosoftForm.svelte'
+  import GoogleClientSteps from './lib/GoogleClientSteps.svelte'
 
   let {
     saved,
@@ -50,9 +51,10 @@
   <span class="note" aria-hidden="true">first, a key</span>
   <h1 id="setup-heading">Your Google client</h1>
   <p>
-    Inkling signs in to Google with an OAuth client you make yourself, so your mail never passes through anyone else's project. In the Google Cloud console, make a client of the type
-    <em>Desktop app</em>, and turn on the Gmail and Calendar APIs (and, if you want them, the People API for addresses from Google Contacts and the Tasks API for Google Tasks). Then copy its ID and secret here.
+    Inkling signs in to Google with an OAuth client you make yourself, so your mail never passes through anyone else's project. Make one of the type <em>Desktop app</em> in the Google
+    Cloud console, then copy its ID and secret here.
   </p>
+  <GoogleClientSteps />
   <form onsubmit={save}>
     <label>
       <span class="meta">Client ID</span>
@@ -148,7 +150,11 @@
   }
   .choices {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
+  }
+  .choices button {
+    white-space: nowrap;
   }
   .other {
     margin: 1rem 0 0;

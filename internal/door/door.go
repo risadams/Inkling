@@ -12,7 +12,8 @@
 // program is given, which is the one a library uses when it makes a request on the quiet.
 //
 // The servers of mail accounts that aren't Google's are reached here too, over TLS, and only
-// those of accounts the user added (Mail, ADR 0015).
+// those of accounts the user added (Mail, ADR 0015); and so are the CalDAV servers of the
+// calendars the user added, over HTTPS (Calendars, ADR 0016).
 //
 // The one thing Inkling listens for is here too: the user's browser coming back from signing
 // in to Google, on 127.0.0.1 alone (Loopback).
@@ -88,8 +89,11 @@ type Door struct {
 	roots    *x509.CertPool // the authorities a mail server's certificate is checked by; nil for the system's
 	mailDial dialer         // opens a connection to a mail server
 
-	mu      sync.Mutex
-	servers []string // the mail servers of the accounts the user added (Servers)
+	lookup resolver // looks a domain's CalDAV server up; nil for the system's
+
+	mu            sync.Mutex
+	servers       []string // the mail servers of the accounts the user added (Servers)
+	calendarHosts []string // the CalDAV servers of the calendars the user added (CalendarServers)
 }
 
 // New makes a Door. All that a request through it says about who is asking is Inkling's name
@@ -160,6 +164,8 @@ type gate struct {
 	images   bool                   // whether this is the way out for pictures
 	allowed  func(host string) bool // for pictures: the hosts the user has allowed
 	oneClick bool                   // whether this is the way out for unsubscribing (OneClick)
+	// calendars says this is the way out to CalDAV servers (Calendars).
+	calendars bool
 }
 
 func (g gate) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -230,6 +236,15 @@ func (g gate) check(req *http.Request) error {
 	}
 	if g.oneClick {
 		return checkOneClick(req, refuse)
+	}
+	if g.calendars {
+		g.door.mu.Lock()
+		listed := slices.Contains(g.door.calendarHosts, host)
+		g.door.mu.Unlock()
+		if !listed {
+			return refuse("it is not the CalDAV server of any calendar the user added")
+		}
+		return nil
 	}
 	if !g.images {
 		if !slices.ContainsFunc(destinations, func(d destination) bool { return d.host == host }) {

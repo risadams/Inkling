@@ -11,7 +11,7 @@ import (
 func TestPGPMIMEEncryptedRoundTrip(t *testing.T) {
 	ben := newPerson(t, "Ben", "ben@example.test")
 	inner := "Content-Type: text/plain; charset=utf-8\r\n\r\nThe plan.\r\n"
-	msg, err := Encrypt([]byte(inner), []*Key{ben.public(t)}, nil, now)
+	msg, err := Encrypt([]byte(inner), []*Key{ben.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestFindPGPMIMEInAMessage(t *testing.T) {
 		t.Errorf("its signature: %+v", s)
 	}
 
-	msg, err := Encrypt([]byte("x"), []*Key{ana.public(t)}, nil, now)
+	msg, err := Encrypt([]byte("x"), []*Key{ana.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -346,6 +346,31 @@ export interface Quota {
 }
 
 /**
+ * Sealing is what the page needs to know to offer OpenPGP on a message being written.
+ */
+export interface Sealing {
+    /**
+     * Key is the fingerprint of the key the account signs with; "" when it has none.
+     */
+    "key": string;
+
+    /**
+     * Locked says that key needs its passphrase before it can sign.
+     */
+    "locked": boolean;
+
+    /**
+     * Missing are the recipients with no key mail can be encrypted to.
+     */
+    "missing": string[] | null;
+
+    /**
+     * Mutual says every recipient asked for encrypted mail (Autocrypt), and each has a key.
+     */
+    "mutual": boolean;
+}
+
+/**
  * Server is what Inkling suggests for adding an address over IMAP.
  */
 export type Server = imap$0.Known;

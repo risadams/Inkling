@@ -21,6 +21,7 @@ export type {
     PGPKeys,
     Protection,
     Quota,
+    Sealing,
     Server,
     SettingsRead,
     Shown,

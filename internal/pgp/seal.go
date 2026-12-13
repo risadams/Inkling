@@ -29,19 +29,31 @@ func (e *CantEncryptError) Error() string {
 	return "pgp: mail can't be encrypted to key " + e.Key
 }
 
-// Encrypt encrypts data to the keys in to, and signs it inside the encryption with signer if
-// one is given, unlocked. It gives an armored message in the MDC format (ADR 0017). The sender's
-// own key belongs in to as well, or they can't read what they sent.
-func Encrypt(data []byte, to []*Key, signer *Key, now time.Time) ([]byte, error) {
-	if len(to) == 0 {
+// Encrypt encrypts data to the keys in to, and to those in hidden without naming them in the
+// message (for Bcc), and signs it inside the encryption with signer if one is given, unlocked.
+// It gives an armored message in the MDC format (ADR 0017). The sender's own key belongs in to
+// as well, or they can't read what they sent.
+func Encrypt(data []byte, to, hidden []*Key, signer *Key, now time.Time) ([]byte, error) {
+	if len(to)+len(hidden) == 0 {
 		return nil, ErrNoRecipients
 	}
-	var recipients []*openpgp.Entity
-	for _, k := range to {
-		if !k.CanEncrypt(now) {
-			return nil, &CantEncryptError{Key: k.Fingerprint()}
+	entities := func(keys []*Key) ([]*openpgp.Entity, error) {
+		var out []*openpgp.Entity
+		for _, k := range keys {
+			if !k.CanEncrypt(now) {
+				return nil, &CantEncryptError{Key: k.Fingerprint()}
+			}
+			out = append(out, k.e)
 		}
-		recipients = append(recipients, k.e)
+		return out, nil
+	}
+	recipients, err := entities(to)
+	if err != nil {
+		return nil, err
+	}
+	unnamed, err := entities(hidden)
+	if err != nil {
+		return nil, err
 	}
 	var signers []*openpgp.Entity
 	if signer != nil {
@@ -55,7 +67,13 @@ func Encrypt(data []byte, to []*Key, signer *Key, now time.Time) ([]byte, error)
 	if err != nil {
 		return nil, err
 	}
-	w, err := openpgp.Encrypt(a, recipients, nil, signers, &openpgp.FileHints{ModTime: now}, config(now))
+	cfg := config(now)
+	if len(unnamed) > 0 {
+		// The signature would name the recipients it is for, and those not named would find it
+		// bad: with hidden ones, it names none.
+		cfg.CheckIntendedRecipients = new(bool)
+	}
+	w, err := openpgp.Encrypt(a, recipients, unnamed, signers, &openpgp.FileHints{ModTime: now}, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("pgp: the message can't be encrypted: %w", err)
 	}

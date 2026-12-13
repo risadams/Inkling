@@ -327,3 +327,33 @@ func TestACalendarFileBesideTheText(t *testing.T) {
 		t.Errorf("calendar %q", calendar)
 	}
 }
+
+func TestSplitPartsAMessageFromWhatItCarries(t *testing.T) {
+	d := Draft{From: store.Address{Name: "Ana", Email: "ana@example.test"}, To: []store.Address{{Email: "ben@example.test"}}, Subject: "Plans", Text: "Meet at noon."}
+	raw, err := Write(d, time.Date(2027, 1, 4, 9, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	outer, entity := Split(raw)
+	for _, want := range []string{"From: ", "To: ", "Subject: Plans", "Date: ", "Message-ID: ", "MIME-Version: 1.0"} {
+		if !strings.Contains(string(outer), want) {
+			t.Errorf("the message's own header has no %q:\n%s", want, outer)
+		}
+	}
+	if strings.Contains(string(outer), "Content-") || !strings.HasSuffix(string(outer), "\r\n") {
+		t.Errorf("the message's own header:\n%q", outer)
+	}
+	if !strings.HasPrefix(string(entity), "Content-Type: text/plain") || !strings.Contains(string(entity), "Content-Transfer-Encoding: quoted-printable\r\n\r\nMeet at noon.") {
+		t.Errorf("the entity:\n%q", entity)
+	}
+	// Put back together, it is the message.
+	if string(outer)+string(entity) != string(raw) {
+		t.Errorf("the parts don't make the message:\n%q", string(outer)+string(entity))
+	}
+	// A folded field goes whole with the field it is part of.
+	folded := "Subject: a\r\nContent-Type: multipart/mixed;\r\n boundary=b\r\nX-Other: c\r\n\r\nbody"
+	o, e := Split([]byte(folded))
+	if string(o) != "Subject: a\r\nX-Other: c\r\n" || string(e) != "Content-Type: multipart/mixed;\r\n boundary=b\r\n\r\nbody" {
+		t.Errorf("folded: %q, %q", o, e)
+	}
+}

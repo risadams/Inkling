@@ -65,7 +65,7 @@ func TestOpeningOpenPGPMail(t *testing.T) {
 
 		// Ben's encrypted, signed mail, with his key in its Autocrypt header.
 		inner := "Content-Type: text/html; charset=utf-8\r\n\r\n<p>The vault code is 7311.</p><img src=\"https://tracker.test/x.png\">\r\n"
-		sealed, err := pgp.Encrypt([]byte(inner), []*pgp.Key{myKeys[0]}, benOpen, now)
+		sealed, err := pgp.Encrypt([]byte(inner), []*pgp.Key{myKeys[0]}, nil, benOpen, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestOpeningOpenPGPMail(t *testing.T) {
 		// Inline, clear-signed by a key not held, with words around it.
 		carol, _ := pgp.Generate("Carol", "carol@example.test", []byte("not a real passphrase"), now)
 		carolOpen, _ := carol.Unlock([]byte("not a real passphrase"))
-		block, err := pgp.Encrypt([]byte("Inline secret."), []*pgp.Key{myKeys[0]}, carolOpen, now)
+		block, err := pgp.Encrypt([]byte("Inline secret."), []*pgp.Key{myKeys[0]}, nil, carolOpen, now)
 		if err != nil {
 			t.Fatal(err)
 		}

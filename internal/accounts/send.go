@@ -69,13 +69,20 @@ func (s *Service) Reply(ctx context.Context, name, threadID, messageID string, a
 	if i < 0 {
 		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
-	original, text := headers[i], quotable(bodies[i])
+	original := headers[i]
+	body, encrypted, err := s.readable(ctx, name, db, original, bodies[i])
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	text := quotable(body)
 	var mine []string
 	for _, id := range ids {
 		mine = append(mine, id.Email)
 	}
 	d := compose.Reply(original, text, mine, all)
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
+	// A reply to encrypted mail is encrypted too, unless the user says otherwise.
+	d.Encrypt = encrypted
 	return d, nil
 }
 
@@ -117,7 +124,12 @@ func (s *Service) Forward(ctx context.Context, name, threadID, messageID string)
 		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
 	original := headers[i]
-	d := compose.Forward(original, quotable(bodies[i]))
+	body, encrypted, err := s.readable(ctx, name, db, original, bodies[i])
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	d := compose.Forward(original, quotable(body))
+	d.Encrypt = encrypted
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
 	if d.Files, err = s.holdFilesOf(ctx, provider, original); err != nil {
 		return compose.Draft{}, err
@@ -172,6 +184,9 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 	if err != nil {
 		return err
 	}
+	if raw, err = s.seal(ctx, name, d, raw, false); err != nil {
+		return err
+	}
 	_, provider, err := s.connectedTo(name)
 	if err != nil {
 		return err
@@ -197,6 +212,12 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 // device: a new one, or in place of d.DraftID (15 units). It gives the draft's ID. It may go
 // to nobody yet, but only from one of the account's addresses.
 func (s *Service) SaveDraft(ctx context.Context, name string, d compose.Draft) (string, error) {
+	return s.saveDraft(ctx, name, d, false)
+}
+
+// saveDraft saves a draft; ready, it is saved as it is to be sent, signed and encrypted to its
+// recipients, as one to be sent later is.
+func (s *Service) saveDraft(ctx context.Context, name string, d compose.Draft, ready bool) (string, error) {
 	ids, err := s.Identities(ctx, name)
 	if err != nil {
 		return "", err
@@ -210,6 +231,10 @@ func (s *Service) SaveDraft(ctx context.Context, name string, d compose.Draft) (
 	}
 	raw, err := compose.WriteDraft(d, time.Now(), files...)
 	if err != nil {
+		return "", err
+	}
+	// A draft to be encrypted is saved encrypted to the sender's own key, never as plain text.
+	if raw, err = s.seal(ctx, name, d, raw, !ready); err != nil {
 		return "", err
 	}
 	_, provider, err := s.connectedTo(name)
@@ -266,11 +291,16 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 	if len(headers) > 1 {
 		d.ThreadID = threadID
 	}
-	if bodies[i] != nil {
-		d.Text = bodies[i].Text
+	body, encrypted, err := s.readable(ctx, name, db, h, bodies[i])
+	if err != nil {
+		return compose.Draft{}, err
+	}
+	d.Encrypt = encrypted
+	if body != nil {
+		d.Text = body.Text
 		// Written as rich text, it opens as rich text, made plain as it would be sent.
-		if strings.TrimSpace(bodies[i].HTML) != "" {
-			d.HTML = compose.Plain(clean.HTML(bodies[i].HTML, clean.Options{}).HTML)
+		if strings.TrimSpace(body.HTML) != "" {
+			d.HTML = compose.Plain(clean.HTML(body.HTML, clean.Options{}).HTML)
 		}
 	}
 	// Its files come with it, or saving it again would drop them.

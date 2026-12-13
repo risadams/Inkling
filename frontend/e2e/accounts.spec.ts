@@ -3,11 +3,11 @@ import { CLIENT, account, conversation, listing } from './helpers'
 import { expect, test } from './support'
 
 test('asks for a Google client first, and keeps it', async ({ page, open, errors, outside }) => {
-  let state: State = { client: '', accounts: [] }
+  let state: State = { client: '', microsoft: '', accounts: [] }
   const backend = await open({
     'accounts.State': () => state,
     'accounts.SaveClient': (id: string) => {
-      state = { client: id, accounts: [] }
+      state = { client: id, microsoft: '', accounts: [] }
     },
   })
 
@@ -40,12 +40,12 @@ test('says why a client was refused', async ({ page, open }) => {
 })
 
 test('signs in, and shows the inbox at once', async ({ page, open, errors, outside }) => {
-  let state: State = { client: CLIENT, accounts: [] }
+  let state: State = { client: CLIENT, microsoft: '', accounts: [] }
   const backend = await open({
     'accounts.State': () => state,
     'accounts.SignIn': () => {
       const a = account()
-      state = { client: CLIENT, accounts: [a] }
+      state = { client: CLIENT, microsoft: '', accounts: [a] }
       return a
     },
     'accounts.List': () => listing([conversation(1, { Unread: true, Messages: 3, From: ['Ada', 'Grace', 'Edsger'] }), conversation(2)]),
@@ -108,12 +108,12 @@ test('stops waiting for the browser when asked', async ({ page, open, errors }) 
 })
 
 test('asks before removing an account, and asks an account to sign in again', async ({ page, open }) => {
-  let state: State = { client: CLIENT, accounts: [account({ stage: 'headers', problem: 'Google no longer accepts this sign-in.', needsSignIn: true })] }
+  let state: State = { client: CLIENT, microsoft: '', accounts: [account({ stage: 'headers', problem: 'Google no longer accepts this sign-in.', needsSignIn: true })] }
   const backend = await open({
     'accounts.State': () => state,
     'accounts.List': () => listing([]),
     'accounts.Remove': () => {
-      state = { client: CLIENT, accounts: [] }
+      state = { client: CLIENT, microsoft: '', accounts: [] }
     },
   })
   const nav = page.getByRole('navigation', { name: 'Accounts' })

@@ -10,7 +10,7 @@ import (
 	"strings"
 
 	"github.com/risadams/inkling/internal/compose"
-	"github.com/risadams/inkling/internal/gmail"
+	inkmail "github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -119,17 +119,17 @@ func (s *Service) Unsubscribe(ctx context.Context, name, threadID, messageID str
 
 // cameTo is the address of the account's that a message came to: one it was sent To or Cc,
 // or else the account's default.
-func cameTo(ids []gmail.Identity, h store.Header) (gmail.Identity, bool) {
+func cameTo(ids []inkmail.Identity, h store.Header) (inkmail.Identity, bool) {
 	for _, a := range append(slices.Clone(h.To), h.Cc...) {
-		if i := slices.IndexFunc(ids, func(id gmail.Identity) bool { return strings.EqualFold(id.Email, a.Email) }); i >= 0 {
+		if i := slices.IndexFunc(ids, func(id inkmail.Identity) bool { return strings.EqualFold(id.Email, a.Email) }); i >= 0 {
 			return ids[i], true
 		}
 	}
-	if i := slices.IndexFunc(ids, func(id gmail.Identity) bool { return id.Default }); i >= 0 {
+	if i := slices.IndexFunc(ids, func(id inkmail.Identity) bool { return id.Default }); i >= 0 {
 		return ids[i], true
 	}
 	if len(ids) > 0 {
 		return ids[0], true
 	}
-	return gmail.Identity{}, false
+	return inkmail.Identity{}, false
 }

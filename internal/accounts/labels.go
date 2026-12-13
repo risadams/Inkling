@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -21,7 +21,7 @@ func (s *Service) CreateLabel(ctx context.Context, name, label string) error {
 	if err != nil {
 		return err
 	}
-	return s.changeLabels(ctx, name, func(ctx context.Context, p *gmail.Provider, _ []store.Label) error {
+	return s.changeLabels(ctx, name, func(ctx context.Context, p mail.Account, _ []store.Label) error {
 		_, err := p.CreateLabel(ctx, label)
 		return err
 	})
@@ -34,7 +34,7 @@ func (s *Service) RenameLabel(ctx context.Context, name, labelID, label string) 
 	if err != nil {
 		return err
 	}
-	return s.changeLabels(ctx, name, func(ctx context.Context, p *gmail.Provider, labels []store.Label) error {
+	return s.changeLabels(ctx, name, func(ctx context.Context, p mail.Account, labels []store.Label) error {
 		old, err := ownLabel(labels, labelID)
 		if err != nil {
 			return err
@@ -62,7 +62,7 @@ func (s *Service) RenameLabel(ctx context.Context, name, labelID, label string) 
 // DeleteLabel deletes one of the user's labels. Its conversations keep everything else, and
 // the labels under it stay, as they do in Gmail.
 func (s *Service) DeleteLabel(ctx context.Context, name, labelID string) error {
-	return s.changeLabels(ctx, name, func(ctx context.Context, p *gmail.Provider, labels []store.Label) error {
+	return s.changeLabels(ctx, name, func(ctx context.Context, p mail.Account, labels []store.Label) error {
 		if _, err := ownLabel(labels, labelID); err != nil {
 			return err
 		}
@@ -72,7 +72,7 @@ func (s *Service) DeleteLabel(ctx context.Context, name, labelID string) error {
 
 // changeLabels makes a change to the account's labels in Gmail, then keeps the list Gmail
 // has after it, whether or not the change went through.
-func (s *Service) changeLabels(ctx context.Context, name string, change func(context.Context, *gmail.Provider, []store.Label) error) error {
+func (s *Service) changeLabels(ctx context.Context, name string, change func(context.Context, mail.Account, []store.Label) error) error {
 	_, provider, err := s.connectedTo(name)
 	if err != nil {
 		return err

@@ -9,7 +9,7 @@ import (
 
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/compose"
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -82,7 +82,7 @@ func (s *Service) ProposeTime(ctx context.Context, name, calendarID, eventID, st
 
 // sender is the address a proposal goes from: the one the account was invited at, if it
 // sends as it; or else the one it sends from by default.
-func sender(ids []gmail.Identity, guests []calendar.Guest) gmail.Identity {
+func sender(ids []mail.Identity, guests []calendar.Guest) mail.Identity {
 	for _, g := range guests {
 		if !g.Self {
 			continue
@@ -101,7 +101,7 @@ func sender(ids []gmail.Identity, guests []calendar.Guest) gmail.Identity {
 	if len(ids) > 0 {
 		return ids[0]
 	}
-	return gmail.Identity{}
+	return mail.Identity{}
 }
 
 // spoken is a time as words: "Monday 1 February 2027, 14:00–15:00 (Europe/London)", or across

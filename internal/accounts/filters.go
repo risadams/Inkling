@@ -19,8 +19,15 @@ func (s *Service) UseFilters(ctx context.Context, name string, on bool) (Status,
 	return s.turn(ctx, name, "filters", on)
 }
 
+// filtering is what a mail service with Gmail's filters offers. Only Gmail does (ADR 0015).
+type filtering interface {
+	Filters(ctx context.Context) ([]gmail.Filter, error)
+	CreateFilter(ctx context.Context, f gmail.Filter) (gmail.Filter, error)
+	DeleteFilter(ctx context.Context, id string) error
+}
+
 // filtersOf is an account's Gmail, if its filters are turned on and Google granted them.
-func (s *Service) filtersOf(name string) (*gmail.Provider, error) {
+func (s *Service) filtersOf(name string) (filtering, error) {
 	s.mu.Lock()
 	a, ok := s.book.byName(name)
 	s.mu.Unlock()
@@ -40,7 +47,11 @@ func (s *Service) filtersOf(name string) (*gmail.Provider, error) {
 	if !slices.Contains(granted, signin.GmailFilters) {
 		return nil, ErrFiltersOff
 	}
-	return p, nil
+	f, ok := p.(filtering)
+	if !ok {
+		return nil, ErrFiltersOff
+	}
+	return f, nil
 }
 
 // Filters lists the account's Gmail filters, asking Gmail each time.

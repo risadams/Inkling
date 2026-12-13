@@ -10,6 +10,7 @@ import (
 
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -98,7 +99,7 @@ func (s *Service) DontSend(ctx context.Context, name, draftID string) error {
 // more than lateBy late is marked missed instead, to ask about. One whose draft is gone, sent
 // or deleted elsewhere, is forgotten. One Gmail refuses is tried again next time round, until
 // it is late. It says how many changed.
-func (s *Service) sendDue(ctx context.Context, db *store.Store, p *gmail.Provider) int {
+func (s *Service) sendDue(ctx context.Context, db *store.Store, p mail.Account) int {
 	list, err := db.ScheduledMessages(ctx)
 	if err != nil {
 		return 0

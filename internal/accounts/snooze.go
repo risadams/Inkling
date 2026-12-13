@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -48,7 +48,7 @@ func (s *Service) Snooze(ctx context.Context, name, threadID, until string) erro
 	s.mu.Unlock()
 	add, remove := []string{label}, []string{"INBOX"}
 	err = s.relabel(ctx, y, db, threadID, "", add, remove, "the conversation is back in the Inbox, as Gmail couldn't snooze it",
-		func(ctx context.Context, p *gmail.Provider) error {
+		func(ctx context.Context, p mail.Account) error {
 			err := p.ModifyThread(ctx, threadID, add, remove)
 			if err != nil {
 				_ = db.Unsnooze(context.WithoutCancel(ctx), threadID)
@@ -80,7 +80,7 @@ func (s *Service) Unsnooze(ctx context.Context, name, threadID string) error {
 	s.mu.Unlock()
 	add := []string{"INBOX"}
 	if err := s.relabel(ctx, y, db, threadID, "", add, remove, "the conversation is snoozed again, as Gmail couldn't bring it back",
-		func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, add, remove) }); err != nil {
+		func(ctx context.Context, p mail.Account) error { return p.ModifyThread(ctx, threadID, add, remove) }); err != nil {
 		return err
 	}
 	return db.Unsnooze(ctx, threadID)
@@ -109,7 +109,7 @@ func (s *Service) snoozedLabel(ctx context.Context, name string, db *store.Store
 	if id := labelNamed(labels, snoozedName); id != "" {
 		return id, nil
 	}
-	made := s.changeLabels(ctx, name, func(ctx context.Context, p *gmail.Provider, _ []store.Label) error {
+	made := s.changeLabels(ctx, name, func(ctx context.Context, p mail.Account, _ []store.Label) error {
 		_, err := p.CreateLabel(ctx, snoozedName)
 		return err
 	})
@@ -136,7 +136,7 @@ func labelNamed(labels []store.Label, name string) string {
 // out of Snoozed, with their newest message unread, so they stand out (15 units each). One
 // moved out of Snoozed elsewhere meanwhile, or gone, is forgotten as it is. One Gmail
 // refuses waits for the next time round. It says how many came back.
-func (s *Service) wake(ctx context.Context, db *store.Store, p *gmail.Provider) int {
+func (s *Service) wake(ctx context.Context, db *store.Store, p mail.Account) int {
 	due, err := db.DueSnoozes(ctx, s.o.Now())
 	if err != nil || len(due) == 0 {
 		return 0

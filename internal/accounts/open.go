@@ -11,7 +11,7 @@ import (
 
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/clean"
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/senders"
 	"github.com/risadams/inkling/internal/store"
@@ -214,12 +214,12 @@ func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, thr
 	}
 	if messageID != "" {
 		return s.relabel(ctx, y, db, threadID, messageID, nil, []string{"UNREAD"}, "the message is unread again, as Gmail couldn't be told it was read",
-			func(ctx context.Context, p *gmail.Provider) error {
+			func(ctx context.Context, p mail.Account) error {
 				return p.ModifyMessage(ctx, messageID, nil, []string{"UNREAD"})
 			})
 	}
 	return s.relabel(ctx, y, db, threadID, "", nil, []string{"UNREAD"}, "the conversation is unread again, as Gmail couldn't be told it was read",
-		func(ctx context.Context, p *gmail.Provider) error {
+		func(ctx context.Context, p mail.Account) error {
 			return p.ModifyThread(ctx, threadID, nil, []string{"UNREAD"})
 		})
 }
@@ -229,9 +229,9 @@ func (s *Service) markRead(ctx context.Context, y *syncing, db *store.Store, thr
 // store is put back as it was and the account says so, after what.
 //
 // messageID narrows it to one message of the conversation; "" is all of them.
-func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, threadID, messageID string, add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
+func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, threadID, messageID string, add, remove []string, what string, tell func(context.Context, mail.Account) error) error {
 	y.mu.Lock()
-	provider := y.gmail
+	provider := y.mailbox
 	y.mu.Unlock()
 	if provider == nil {
 		return errors.New("the account isn't connected yet")
@@ -309,21 +309,21 @@ func (s *Service) act(ctx context.Context, name, threadID, messageID, action str
 	if db == nil {
 		return fmt.Errorf("the account %q isn't open yet", name)
 	}
-	modify := func(add, remove []string) func(context.Context, *gmail.Provider) error {
+	modify := func(add, remove []string) func(context.Context, mail.Account) error {
 		if messageID != "" {
-			return func(ctx context.Context, p *gmail.Provider) error {
+			return func(ctx context.Context, p mail.Account) error {
 				return p.ModifyMessage(ctx, messageID, add, remove)
 			}
 		}
-		return func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, add, remove) }
+		return func(ctx context.Context, p mail.Account) error { return p.ModifyThread(ctx, threadID, add, remove) }
 	}
-	trash, untrash := func(ctx context.Context, p *gmail.Provider) error { return p.TrashThread(ctx, threadID) },
-		func(ctx context.Context, p *gmail.Provider) error { return p.UntrashThread(ctx, threadID) }
+	trash, untrash := func(ctx context.Context, p mail.Account) error { return p.TrashThread(ctx, threadID) },
+		func(ctx context.Context, p mail.Account) error { return p.UntrashThread(ctx, threadID) }
 	if messageID != "" {
-		trash = func(ctx context.Context, p *gmail.Provider) error { return p.TrashMessage(ctx, messageID) }
-		untrash = func(ctx context.Context, p *gmail.Provider) error { return p.UntrashMessage(ctx, messageID) }
+		trash = func(ctx context.Context, p mail.Account) error { return p.TrashMessage(ctx, messageID) }
+		untrash = func(ctx context.Context, p mail.Account) error { return p.UntrashMessage(ctx, messageID) }
 	}
-	relabel := func(add, remove []string, what string, tell func(context.Context, *gmail.Provider) error) error {
+	relabel := func(add, remove []string, what string, tell func(context.Context, mail.Account) error) error {
 		if messageID != "" {
 			what = strings.Replace(what, "the conversation", "the message", 1)
 		}
@@ -350,7 +350,7 @@ func (s *Service) act(ctx context.Context, name, threadID, messageID, action str
 			trash)
 	case "untrash":
 		return relabel(inbox, []string{"TRASH"}, "the conversation is in the bin again, as Gmail couldn't take it out",
-			func(ctx context.Context, p *gmail.Provider) error {
+			func(ctx context.Context, p mail.Account) error {
 				if err := untrash(ctx, p); err != nil {
 					return err
 				}
@@ -363,7 +363,7 @@ func (s *Service) act(ctx context.Context, name, threadID, messageID, action str
 // fetchConversation asks Gmail for a whole conversation and keeps it, then reads it back.
 func (s *Service) fetchConversation(ctx context.Context, y *syncing, db *store.Store, threadID string) ([]store.Header, []*store.Body, error) {
 	y.mu.Lock()
-	provider := y.gmail
+	provider := y.mailbox
 	y.mu.Unlock()
 	if provider == nil {
 		return nil, nil, fmt.Errorf("the account isn't connected yet")
@@ -402,7 +402,7 @@ func (s *Service) inlineImages(ctx context.Context, y *syncing, db *store.Store,
 		return b, nil
 	}
 	y.mu.Lock()
-	provider := y.gmail
+	provider := y.mailbox
 	y.mu.Unlock()
 	user := quota.WithPriority(ctx, quota.Foreground)
 	if !b.PartsKnown && provider != nil {
@@ -489,8 +489,8 @@ func (s *Service) Label(ctx context.Context, name, threadID, labelID string, on 
 	change := []string{labelID}
 	if on {
 		return s.relabel(ctx, y, db, threadID, "", change, nil, "the label is off again, as Gmail couldn't put it on",
-			func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, change, nil) })
+			func(ctx context.Context, p mail.Account) error { return p.ModifyThread(ctx, threadID, change, nil) })
 	}
 	return s.relabel(ctx, y, db, threadID, "", nil, change, "the label is back, as Gmail couldn't take it off",
-		func(ctx context.Context, p *gmail.Provider) error { return p.ModifyThread(ctx, threadID, nil, change) })
+		func(ctx context.Context, p mail.Account) error { return p.ModifyThread(ctx, threadID, nil, change) })
 }

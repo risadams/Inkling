@@ -10,14 +10,14 @@ import (
 
 	"github.com/risadams/inkling/internal/clean"
 	"github.com/risadams/inkling/internal/compose"
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
 
 // Identities lists the addresses an account sends as, the default first, as Gmail has them
 // (1 unit, then kept for the launch).
-func (s *Service) Identities(ctx context.Context, name string) ([]gmail.Identity, error) {
+func (s *Service) Identities(ctx context.Context, name string) ([]mail.Identity, error) {
 	y, provider, err := s.connectedTo(name)
 	if err != nil {
 		return nil, err
@@ -33,8 +33,8 @@ func (s *Service) Identities(ctx context.Context, name string) ([]gmail.Identity
 		return nil, err
 	}
 	// Only addresses Gmail lets the account send as.
-	list = slices.DeleteFunc(list, func(i gmail.Identity) bool { return !i.Primary && !i.Verified })
-	slices.SortStableFunc(list, func(a, b gmail.Identity) int {
+	list = slices.DeleteFunc(list, func(i mail.Identity) bool { return !i.Primary && !i.Verified })
+	slices.SortStableFunc(list, func(a, b mail.Identity) int {
 		switch {
 		case a.Default == b.Default:
 			return 0
@@ -126,7 +126,7 @@ func (s *Service) Forward(ctx context.Context, name, threadID, messageID string)
 }
 
 // holdFilesOf fetches a message's files from Gmail (65 units each) and holds them to attach.
-func (s *Service) holdFilesOf(ctx context.Context, provider *gmail.Provider, h store.Header) ([]compose.Attached, error) {
+func (s *Service) holdFilesOf(ctx context.Context, provider mail.Account, h store.Header) ([]compose.Attached, error) {
 	var files []compose.Attached
 	for n := range h.Attachments {
 		a, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), h.ID, n)
@@ -140,7 +140,7 @@ func (s *Service) holdFilesOf(ctx context.Context, provider *gmail.Provider, h s
 
 // from is who a reply comes from: the first of the account's addresses among those given, or
 // its default.
-func from(ids []gmail.Identity, to []store.Address) store.Address {
+func from(ids []mail.Identity, to []store.Address) store.Address {
 	for _, a := range to {
 		for _, id := range ids {
 			if strings.EqualFold(id.Email, a.Email) {
@@ -161,7 +161,7 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(ids, func(i gmail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
+	if !slices.ContainsFunc(ids, func(i mail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
 		return fmt.Errorf("the account doesn't send as %q", d.From.Email)
 	}
 	files, err := s.attached(d.Files)
@@ -199,7 +199,7 @@ func (s *Service) SaveDraft(ctx context.Context, name string, d compose.Draft) (
 	if err != nil {
 		return "", err
 	}
-	if !slices.ContainsFunc(ids, func(i gmail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
+	if !slices.ContainsFunc(ids, func(i mail.Identity) bool { return strings.EqualFold(i.Email, d.From.Email) }) {
 		return "", fmt.Errorf("the account doesn't send as %q", d.From.Email)
 	}
 	files, err := s.attached(d.Files)
@@ -279,7 +279,7 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 }
 
 // connectedTo is an account's sync and Gmail, once it is connected.
-func (s *Service) connectedTo(name string) (*syncing, *gmail.Provider, error) {
+func (s *Service) connectedTo(name string) (*syncing, mail.Account, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
@@ -287,7 +287,7 @@ func (s *Service) connectedTo(name string) (*syncing, *gmail.Provider, error) {
 		return nil, nil, fmt.Errorf("there is no account %q", name)
 	}
 	y.mu.Lock()
-	provider := y.gmail
+	provider := y.mailbox
 	y.mu.Unlock()
 	if provider == nil {
 		return nil, nil, errors.New("the account isn't connected yet")

@@ -197,6 +197,9 @@ type Status struct {
 	Changed string `json:"changed,omitempty"`
 	// People says whether whom to write to is also suggested from Google (ADR 0012).
 	People bool `json:"people"`
+	// ChangesContacts says Google lets Inkling change the account's contacts, not only read
+	// them (ADR 0018).
+	ChangesContacts bool `json:"changesContacts"`
 	// Tasks says whether the account's Google Tasks are shown.
 	Tasks bool `json:"tasks"`
 	// Labels says whether events show their calendars' custom colour labels.
@@ -682,6 +685,7 @@ func (y *syncing) fill(s *Status) {
 	s.Stage = y.stage
 	s.Headers, s.HeadersKept, s.Bodies, s.BodiesKept = y.at.Headers, y.at.HeadersKept, y.at.Bodies, y.at.BodiesKept
 	s.Problem, s.NeedsSignIn = y.problem, y.needsSignIn
+	s.ChangesContacts = s.People && slices.Contains(y.granted, signin.Contacts)
 	if y.inboxSeen {
 		s.InboxMs = y.inboxAfter.Milliseconds()
 	}

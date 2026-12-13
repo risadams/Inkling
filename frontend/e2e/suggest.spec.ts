@@ -54,7 +54,7 @@ test('turns suggestions from Google on in the browser, and off again', async ({ 
   await openSettings(page)
   const box = page.getByRole('checkbox', { name: 'Contacts and the directory' })
   await expect(box).not.toBeChecked()
-  await expect(page.getByText(/read this account's contacts/)).toBeVisible()
+  await expect(page.getByText(/read and change this account's contacts/)).toBeVisible()
 
   await box.check()
   await expect(page.getByRole('status').filter({ hasText: 'Waiting for your browser' })).toBeVisible()

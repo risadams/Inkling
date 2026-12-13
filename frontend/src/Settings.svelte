@@ -81,7 +81,7 @@
     {
       extra: 'people',
       label: 'Contacts and the directory',
-      hint: "Asks Google, in your browser, to let Inkling read this account's contacts and, for a work or school account, its directory. They are searched as you type an address, and nothing found is kept.",
+      hint: "Asks Google, in your browser, to let Inkling read and change this account's contacts and read, for a work or school account, its directory. They are shown in People and searched as you type an address, and nothing is kept. A contact is changed only when you change it.",
     },
     {
       extra: 'tasks',

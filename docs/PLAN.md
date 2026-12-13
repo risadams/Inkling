@@ -256,7 +256,7 @@ Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in fo
 
 **3. A new Google permission.** Each one waits on the owner's yes.
 
-8. **Address completion from Google Contacts and the Workspace directory.** It is an opt-in, asked for only when it is turned on. The permissions are `contacts.readonly` and `directory.readonly` ([ADR 0012](adr/0012-suggestions-from-google-contacts.md)).
+8. **Address completion from Google Contacts and the Workspace directory.** It is an opt-in, asked for only when it is turned on. The permissions are `contacts.readonly` and `directory.readonly` ([ADR 0012](adr/0012-suggestions-from-google-contacts.md)); since [ADR 0018](adr/0018-changing-google-contacts.md), `contacts` in place of `contacts.readonly`.
 9. **Tasks.** The permission is `tasks` ([ADR 0013](adr/0013-google-tasks.md)).
 10. **Filters.** The permission is `gmail.settings.basic`, which Google classes as restricted. It bears on the verification decision in step 8 ([ADR 0014](adr/0014-gmail-filters.md)).
 11. **Google's custom colour labels for events**, as an opt-in. This is a third, read-only permission, `calendar.calendars.readonly`. Every event also shows its palette colour, which needs no new permission.

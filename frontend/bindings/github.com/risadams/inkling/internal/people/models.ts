@@ -26,6 +26,18 @@ export interface Contact {
 }
 
 /**
+ * Details is what a contact is made or changed to: everything People lets the user write.
+ */
+export interface Details {
+    "name": string;
+    "emails": string[] | null;
+    "phones": string[] | null;
+    "company": string;
+    "title": string;
+    "notes": string;
+}
+
+/**
  * Group is one of the user's own contact groups, a label in Google Contacts.
  */
 export interface Group {

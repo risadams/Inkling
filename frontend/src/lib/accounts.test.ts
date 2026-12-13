@@ -12,6 +12,7 @@ const status = (over: Partial<Status>): Status => ({
   bodiesKept: 0,
   needsSignIn: false,
   people: false,
+  changesContacts: false,
   tasks: false,
   labels: false,
   filters: false,

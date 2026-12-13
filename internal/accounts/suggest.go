@@ -55,7 +55,7 @@ func (s *Service) FromGoogle(ctx context.Context, name, typed string, limit int)
 		}
 	}
 	var problem error
-	if slices.Contains(granted, signin.Contacts) {
+	if readsContacts(granted) {
 		list, err := who.Contacts(ctx, typed, limit)
 		problem = err
 		add(list)

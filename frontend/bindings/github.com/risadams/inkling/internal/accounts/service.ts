@@ -24,6 +24,9 @@ import * as gmail$0 from "../gmail/models.js";
 import * as mail$0 from "../mail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as people$0 from "../people/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -48,6 +51,20 @@ export function Act(name: string, threadID: string, action: string): $Cancellabl
  */
 export function ActOnMessage(name: string, threadID: string, messageID: string, action: string): $CancellablePromise<void> {
     return $Call.ByID(2367506283, name, threadID, messageID, action);
+}
+
+/**
+ * AddContact adds a person to the account's Google Contacts (ADR 0018).
+ */
+export function AddContact(name: string, d: people$0.Details): $CancellablePromise<people$0.Contact> {
+    return $Call.ByID(764605366, name, d);
+}
+
+/**
+ * AddContactGroup makes a group, a label, of the account's own.
+ */
+export function AddContactGroup(name: string, group: string): $CancellablePromise<people$0.Group> {
+    return $Call.ByID(2310639145, name, group);
 }
 
 /**
@@ -92,6 +109,14 @@ export function Agenda(name: string, $from: string, to: string): $CancellablePro
  */
 export function Busy(name: string, $from: string, to: string, who: string[] | null): $CancellablePromise<calendar$0.Availability[] | null> {
     return $Call.ByID(2983655758, name, $from, to, who);
+}
+
+/**
+ * ChangeContact changes a contact as it was read: etag is the version read. One changed
+ * elsewhere since is changed no further, and people.ErrChanged says so.
+ */
+export function ChangeContact(name: string, resourceName: string, etag: string, d: people$0.Details): $CancellablePromise<people$0.Contact> {
+    return $Call.ByID(1725771473, name, resourceName, etag, d);
 }
 
 /**
@@ -153,6 +178,13 @@ export function CreateFilter(name: string, f: gmail$0.Filter): $CancellablePromi
  */
 export function CreateLabel(name: string, label: string): $CancellablePromise<void> {
     return $Call.ByID(399971371, name, label);
+}
+
+/**
+ * DeleteContact deletes a contact from the account's Google Contacts. The page asks first.
+ */
+export function DeleteContact(name: string, resourceName: string): $CancellablePromise<void> {
+    return $Call.ByID(1238118252, name, resourceName);
 }
 
 /**
@@ -285,6 +317,14 @@ export function Forward(name: string, threadID: string, messageID: string): $Can
  */
 export function FromGoogle(name: string, typed: string, limit: number): $CancellablePromise<store$0.Person[] | null> {
     return $Call.ByID(1226126240, name, typed, limit);
+}
+
+/**
+ * GroupContact puts a contact in one of the account's groups, or takes them out: Starred
+ * (people.Starred) among them.
+ */
+export function GroupContact(name: string, resourceName: string, group: string, $in: boolean): $CancellablePromise<void> {
+    return $Call.ByID(226012802, name, resourceName, group, $in);
 }
 
 /**
@@ -517,6 +557,15 @@ export function SaveAttachment(name: string, threadID: string, messageID: string
  */
 export function SaveClient(id: string, secret: string): $CancellablePromise<void> {
     return $Call.ByID(3801256813, id, secret);
+}
+
+/**
+ * SaveContact saves a contact as a vCard file, for another address book to add, where the
+ * user chooses, which they are asked first. It gives where it was saved, or "" when the user
+ * decided not to. Nothing is asked of Google.
+ */
+export function SaveContact(c: people$0.Contact): $CancellablePromise<string> {
+    return $Call.ByID(1383484606, c);
 }
 
 /**

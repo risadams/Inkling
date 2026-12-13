@@ -340,6 +340,12 @@ export interface Status {
     "people": boolean;
 
     /**
+     * ChangesContacts says Google lets Inkling change the account's contacts, not only read
+     * them (ADR 0018).
+     */
+    "changesContacts": boolean;
+
+    /**
      * Tasks says whether the account's Google Tasks are shown.
      */
     "tasks": boolean;

@@ -3,5 +3,6 @@
 
 export type {
     Contact,
+    Details,
     Group
 } from "./models.js";

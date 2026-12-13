@@ -16,6 +16,9 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | Copyright (c) 2025 Coder |
 | [github.com/danieljoos/wincred](https://github.com/danieljoos/wincred) | MIT | Copyright (c) 2014 Daniel Joos |
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 | Copyright 2022-2026 The Ebitengine Authors |
+| [github.com/emersion/go-imap/v2](https://github.com/emersion/go-imap) | MIT | Copyright (c) 2013 The Go-IMAP Authors |
+| [github.com/emersion/go-message](https://github.com/emersion/go-message) | MIT | Copyright (c) 2016 emersion |
+| [github.com/emersion/go-sasl](https://github.com/emersion/go-sasl) | MIT | Copyright (c) 2016 emersion |
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT | Copyright © 2013-2017 Yasuhiro Matsumoto |
 | [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause | Copyright (c) 2013, Georg Reinke, Google |
 | [github.com/keybase/go-keychain](https://github.com/keybase/go-keychain) | MIT | Copyright (c) 2015 Keybase |

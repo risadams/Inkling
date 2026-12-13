@@ -18,6 +18,10 @@ const (
 	Submission = 465 // SMTP, for sending
 )
 
+// Conn is a connection Mail opened, as the packages that speak a mail protocol over it take
+// one. Naming it here spares them importing net, which only the door may.
+type Conn = net.Conn
+
 // Servers sets the mail servers that Mail may reach: the IMAP and SMTP hosts of the accounts
 // the user has added, and no others. It replaces what was set before, so an account that is
 // removed takes its servers with it. A name is matched exactly, without regard to case.

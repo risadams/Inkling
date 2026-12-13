@@ -50,6 +50,8 @@ var parsersInTrees = []string{
 // Packages that are harmless but for a name or two that open a connection.
 var backDoors = map[string][]string{
 	"net/textproto": {"Dial"}, // the rest is how the headers of mail are read and written
+	// The rest speaks IMAP over a connection it is given, as internal/imap gives it the door's.
+	"github.com/emersion/go-imap/v2/imapclient": {"DialInsecure", "DialTLS", "DialStartTLS"},
 }
 
 // What of net/http may be used outside internal/door: the names that describe a request or
@@ -228,6 +230,10 @@ func TestTheNetworkRuleFindsWhatItShould(t *testing.T) {
 		func open() { textproto.Dial("tcp", "smtp.example:25") }`: 1,
 		`import headers "net/textproto"
 		func open() { headers.Dial("tcp", "smtp.example:25") }`: 1,
+		`import "github.com/emersion/go-imap/v2/imapclient"
+		func open() { imapclient.DialTLS("imap.example:993", nil) }`: 1,
+		`import "github.com/emersion/go-imap/v2/imapclient"
+		func speak(c door.Conn) { imapclient.New(c, nil) }`: 0,
 		`import . "net/textproto"
 		func open() { Dial("tcp", "smtp.example:25") }`: 1,
 		`import "net/http/httptest"`:             1,

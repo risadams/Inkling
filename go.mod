@@ -6,6 +6,7 @@ ignore ./frontend/node_modules
 
 require (
 	github.com/danieljoos/wincred v1.2.3
+	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/tdewolff/parse/v2 v2.25.0
@@ -20,6 +21,8 @@ require (
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/coder/websocket v1.8.14 // indirect
 	github.com/ebitengine/purego v0.11.1 // indirect
+	github.com/emersion/go-message v0.18.2 // indirect
+	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect

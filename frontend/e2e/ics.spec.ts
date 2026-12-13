@@ -20,7 +20,7 @@ const mailbox = {
 
 test('saves an event as a calendar file', async ({ page, open, errors, outside }) => {
   const backend = await open({ ...mailbox, 'accounts.SaveEvent': () => 'C:/Users/someone/Lunch.ics' })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   await calendar.getByRole('button', { name: 'Week', exact: true }).click()
   await calendar.getByRole('button', { name: 'Lunch' }).click()
@@ -56,7 +56,7 @@ test('adds the events of a file to the calendar chosen, once asked, without thei
       return { ...lunch, id: d.summary }
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('navigation', { name: 'Calendar accounts' }).getByRole('button', { name: 'Add events from a file' }).click()
   const panel = page.getByRole('region', { name: 'Add events from a file' })
   await expect(panel.getByRole('heading', { name: 'trip.ics' })).toBeVisible()

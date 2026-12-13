@@ -19,7 +19,7 @@ test('moves an event, changes when it ends, and drags out a new one, in the hour
     'accounts.Agenda': () => ({ read: now.toISOString(), problem: '', calendars, events: [lunch, theirs] }),
     'accounts.UpdateEvent': (_: string, __: string, ___: string, d: object) => ({ ...lunch, ...d }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   await calendar.getByRole('button', { name: 'Day', exact: true }).click()
   const block = calendar.getByRole('button', { name: /^Lunch/ })

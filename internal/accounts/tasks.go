@@ -114,6 +114,33 @@ func (s *Service) TaskDone(ctx context.Context, name, list, id string, done bool
 	return p.SetDone(ctx, list, id, done)
 }
 
+// ChangeTask changes a task's title, notes and the day it is due.
+func (s *Service) ChangeTask(ctx context.Context, name, list, id string, c tasks.Change) (tasks.Task, error) {
+	p, err := s.tasksOf(name)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	return p.Update(ctx, list, id, c)
+}
+
+// MoveTask moves a task, with its steps, to the top of another of the account's lists.
+func (s *Service) MoveTask(ctx context.Context, name, list, id, to string) (tasks.Task, error) {
+	p, err := s.tasksOf(name)
+	if err != nil {
+		return tasks.Task{}, err
+	}
+	return p.Move(ctx, list, id, to)
+}
+
+// AddTaskList makes a list of tasks for the account.
+func (s *Service) AddTaskList(ctx context.Context, name, title string) (tasks.List, error) {
+	p, err := s.tasksOf(name)
+	if err != nil {
+		return tasks.List{}, err
+	}
+	return p.AddList(ctx, title)
+}
+
 // DeleteTask deletes a task.
 func (s *Service) DeleteTask(ctx context.Context, name, list, id string) error {
 	p, err := s.tasksOf(name)

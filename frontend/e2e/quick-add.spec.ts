@@ -28,7 +28,7 @@ test('adds an event typed in words, to the main calendar, and shows it', async (
       return made
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const line = page.getByRole('textbox', { name: 'Add an event in words' })
   await line.fill('  Lunch with Sam Friday 1pm ')
   await line.press('Enter')

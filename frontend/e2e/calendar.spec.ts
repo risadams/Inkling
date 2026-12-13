@@ -29,7 +29,7 @@ async function openCalendar(page: import('@playwright/test').Page, open: (answer
       ],
     }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   return { backend, calendar: page.getByRole('region', { name: /\d{4}/ }) }
 }
 
@@ -109,7 +109,7 @@ test("overlays every account's calendars, each event answered in its own account
       }
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   const side = page.getByRole('navigation', { name: 'Calendar accounts' })
   // Both accounts read for the same days; both accounts' events in one week.
@@ -160,7 +160,7 @@ test('makes an event repeat, with reminders of its own', async ({ page, open, er
       return e
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   await form.getByLabel('Title').fill('Stretch')
@@ -226,7 +226,7 @@ test('a new event made late in the evening ends at midnight, not the morning bef
       return e
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   await form.getByLabel('Title').fill('Night sky')
@@ -250,7 +250,7 @@ test('an event with a colour of its own shows it, and the rest their calendar’
       events: [{ ...event('a', 'Breakfast', at(0, 8), at(0, 9)), colourId: '11', colour: '#dc2127' }, event('b', 'Lunch', at(0, 12), at(0, 13))],
     }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   await calendar.getByRole('button', { name: 'Day', exact: true }).click()
   const ink = (name: string) => calendar.getByRole('button', { name }).evaluate((b) => getComputedStyle(b).getPropertyValue('--ink-of').trim())

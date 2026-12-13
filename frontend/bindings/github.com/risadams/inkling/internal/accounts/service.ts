@@ -70,6 +70,13 @@ export function AddTask(name: string, list: string, d: tasks$0.Draft): $Cancella
 }
 
 /**
+ * AddTaskList makes a list of tasks for the account.
+ */
+export function AddTaskList(name: string, title: string): $CancellablePromise<tasks$0.List> {
+    return $Call.ByID(1645040659, name, title);
+}
+
+/**
  * Agenda reads what the account's calendars hold between from and to, RFC 3339 times at most
  * 100 days apart: the calendars, and the events of those the user shows in Google Calendar.
  * A window the account keeps is read from the store; one it doesn't is asked of Google.
@@ -85,6 +92,13 @@ export function Agenda(name: string, $from: string, to: string): $CancellablePro
  */
 export function Busy(name: string, $from: string, to: string, who: string[] | null): $CancellablePromise<calendar$0.Availability[] | null> {
     return $Call.ByID(2983655758, name, $from, to, who);
+}
+
+/**
+ * ChangeTask changes a task's title, notes and the day it is due.
+ */
+export function ChangeTask(name: string, list: string, id: string, c: tasks$0.Change): $CancellablePromise<tasks$0.Task> {
+    return $Call.ByID(724554590, name, list, id, c);
 }
 
 /**
@@ -302,6 +316,13 @@ export function List(name: string, folder: string, after: string, limit: number)
  */
 export function ListMessages(name: string, folder: string, after: string, limit: number): $CancellablePromise<$models.Listing> {
     return $Call.ByID(2123979107, name, folder, after, limit);
+}
+
+/**
+ * MoveTask moves a task, with its steps, to the top of another of the account's lists.
+ */
+export function MoveTask(name: string, list: string, id: string, to: string): $CancellablePromise<tasks$0.Task> {
+    return $Call.ByID(2607146807, name, list, id, to);
 }
 
 /**

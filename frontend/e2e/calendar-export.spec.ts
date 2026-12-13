@@ -18,7 +18,7 @@ test('saves a calendar whole as an .ics file', async ({ page, open, errors, outs
       return id === 'family' ? 'C:\\Calendars\\Family.ics' : ''
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const legend = page.getByRole('list', { name: 'Calendars' })
 
   // Even a calendar the account can only read.

@@ -47,6 +47,13 @@
     person: [['circle', { cx: '12', cy: '8.5', r: '3.5' }], ['path', { d: 'M5 19.5a7 7 0 0 1 14 0' }]],
     building: [['path', { d: 'M5 20.5v-15a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M15 10.5h3a1 1 0 0 1 1 1v9M3 20.5h18M8.5 8.5h3M8.5 12.5h3M8.5 16.5h3' }]],
     book: [['path', { d: 'M5 4.5h11a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM5 16.5a3 3 0 0 1 3-3h11M9 8.5h6' }]],
+    // Tasks and People, from the second canvas.
+    tasks: [['path', { d: 'M4 6.5l2 2 3.5-3.5M4 15.5l2 2 3.5-3.5M13 7h7M13 16h7' }]],
+    people: [['circle', { cx: '9', cy: '8.5', r: '3.5' }], ['path', { d: 'M2.5 19.5a6.5 6.5 0 0 1 13 0M16 5.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.3' }]],
+    sun: [['circle', { cx: '12', cy: '12', r: '4' }], ['path', { d: 'M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4' }]],
+    late: [['circle', { cx: '12', cy: '12', r: '8.5' }], ['path', { d: 'M12 7.5V12l3 2' }]],
+    list: [['path', { d: 'M8.5 7H20M8.5 12H20M8.5 17H20M4 7h.01M4 12h.01M4 17h.01' }]],
+    done: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
   } satisfies Record<string, Shape[]>
   export type IconName = keyof typeof PATHS
 </script>

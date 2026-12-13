@@ -97,3 +97,53 @@ func TestATaskNeedsATitleAndADay(t *testing.T) {
 		t.Errorf("a list that isn't there: %v", err)
 	}
 }
+
+func TestChangingATask(t *testing.T) {
+	g := lists()
+	p := tasks.New(g)
+	changed, err := p.Update(t.Context(), "L1", "t1", tasks.Change{Title: " Pay the gas bill today ", Notes: "Account 12", Due: "2026-12-13"})
+	if err != nil || changed.Title != "Pay the gas bill today" || changed.Notes != "Account 12" || changed.Due != "2026-12-13" {
+		t.Fatalf("changed %+v, %v", changed, err)
+	}
+	// No day is no day: Google is told to forget it.
+	if changed, err = p.Update(t.Context(), "L1", "t1", tasks.Change{Title: "Pay the gas bill"}); err != nil || changed.Due != "" || changed.Notes != "" {
+		t.Errorf("with no day %+v, %v", changed, err)
+	}
+	if _, err := p.Update(t.Context(), "L1", "t1", tasks.Change{Title: " "}); err == nil {
+		t.Error("took away its title")
+	}
+	if _, err := p.Update(t.Context(), "L1", "t1", tasks.Change{Title: "x", Due: "soon"}); err == nil {
+		t.Error("made it due on no date")
+	}
+}
+
+func TestStepsListsAndMoving(t *testing.T) {
+	g := lists()
+	p := tasks.New(g)
+	step, err := p.Add(t.Context(), "L1", tasks.Draft{Title: "Find the meter reading", Parent: "t1"})
+	if err != nil || step.Parent != "t1" {
+		t.Fatalf("step %+v, %v", step, err)
+	}
+	made, err := p.AddList(t.Context(), "  Garden ")
+	if err != nil || made.Title != "Garden" || made.ID == "" {
+		t.Fatalf("list %+v, %v", made, err)
+	}
+	if _, err := p.AddList(t.Context(), ""); err == nil {
+		t.Error("made a list with no name")
+	}
+	moved, err := p.Move(t.Context(), "L1", "t1", made.ID)
+	if err != nil || moved.ID != "t1" {
+		t.Fatalf("moved %+v, %v", moved, err)
+	}
+	// Its steps go with it.
+	var there []string
+	for _, x := range g.List(made.ID).Tasks {
+		there = append(there, x.ID)
+	}
+	if !slices.Contains(there, "t1") || !slices.Contains(there, "t4") || !slices.Contains(there, step.ID) {
+		t.Errorf("in the new list: %v", there)
+	}
+	if _, err := p.Move(t.Context(), "L1", "t1", made.ID); !tasks.NotFound(err) {
+		t.Errorf("moving it again from where it was: %v", err)
+	}
+}

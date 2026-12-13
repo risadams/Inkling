@@ -21,7 +21,7 @@ test('shows when the guests are busy on the day, and who is busy at the time cho
             : { email, known: false, busy: [] },
       ),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   await form.getByLabel('Day', { exact: true }).fill(ymd)

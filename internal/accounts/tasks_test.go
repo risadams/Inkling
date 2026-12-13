@@ -52,7 +52,25 @@ func TestTasksAreAskedForOnlyWhenTurnedOn(t *testing.T) {
 		if done, err := s.TaskDone(t.Context(), st.Name, "L1", made.ID, true); err != nil || !done.Done {
 			t.Errorf("ticked off: %+v, %v", done, err)
 		}
-		if err := s.DeleteTask(t.Context(), st.Name, "L1", made.ID); err != nil {
+		changed, err := s.ChangeTask(t.Context(), st.Name, "L1", made.ID, tasks.Change{Title: "Call the plumber again", Notes: "The boiler"})
+		if err != nil || changed.Title != "Call the plumber again" || changed.Due != "" {
+			t.Errorf("changed: %+v, %v", changed, err)
+		}
+		step, err := s.AddTask(t.Context(), st.Name, "L1", tasks.Draft{Title: "Find the number", Parent: made.ID})
+		if err != nil || step.Parent != made.ID {
+			t.Errorf("step: %+v, %v", step, err)
+		}
+		garden, err := s.AddTaskList(t.Context(), st.Name, "Garden")
+		if err != nil || garden.Title != "Garden" {
+			t.Fatalf("new list: %+v, %v", garden, err)
+		}
+		if _, err := s.MoveTask(t.Context(), st.Name, "L1", made.ID, garden.ID); err != nil {
+			t.Fatal(err)
+		}
+		if l := r.google.tasks.List(garden.ID); len(l.Tasks) != 2 {
+			t.Errorf("the new list holds %+v", l.Tasks)
+		}
+		if err := s.DeleteTask(t.Context(), st.Name, garden.ID, made.ID); err != nil {
 			t.Error(err)
 		}
 

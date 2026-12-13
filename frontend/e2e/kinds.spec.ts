@@ -104,3 +104,31 @@ test('says where the account works, for a whole day or a time', async ({ page, o
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('offers no Google-only kinds, calls or quick add for calendars over CalDAV', async ({ page, open, errors, outside }) => {
+  const dav = [{ id: '/user/calendars/home/', name: 'Home', colour: '#1e90ff', primary: true, access: 'owner', shown: true, timeZone: '', reminders: [] }]
+  const backend = await open({
+    'accounts.State': () => ({ client: '', accounts: [account({ name: 'a9876543210', email: 'someone@mail.example', kind: 'imap', caldav: 'caldav.mail.example', stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({ read: now.toISOString(), problem: '', calendars: dav, events: [] }),
+    'accounts.CreateEvent': (_: string, calendarId: string, d: { summary: string; start: string; end: string }) => ({
+      id: 'made.ics', calendarId, summary: d.summary, start: d.start, end: d.end, allDay: false, location: '', notes: '', status: 'confirmed', repeats: false, series: '', meeting: '',
+      organiser: { name: '', email: 'someone@mail.example', self: true }, guests: [], response: '', reminders: [], ownReminders: false, uid: '', kind: '', autoDecline: false, declineMessage: '',
+    }),
+  })
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
+  await expect(page.getByRole('textbox', { name: 'Add an event in words' })).toBeDisabled()
+  await page.getByRole('button', { name: 'New event' }).click()
+  const form = page.getByRole('form', { name: 'New event' })
+  await expect(form.getByRole('radiogroup', { name: 'Kind' })).toHaveCount(0)
+  await expect(form.getByLabel('Add a Google Meet call', { exact: true })).toHaveCount(0)
+  await form.getByLabel('Title').fill('Tea')
+  await form.getByLabel('Guests', { exact: true }).fill('ann@example.com')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toHaveCount(0)
+  expect(backend.calls.some(([m]) => m === 'accounts.Busy')).toBe(false)
+  const made = backend.calls.filter(([m]) => m === 'accounts.CreateEvent')
+  expect(made[0][3]).toMatchObject({ summary: 'Tea', meeting: false, kind: '', guests: ['ann@example.com'] })
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

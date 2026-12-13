@@ -1,10 +1,11 @@
-// Package caldav reads calendars over CalDAV (RFC 4791), from iCloud, Fastmail, Nextcloud and
-// any other server that speaks it (ADR 0016).
+// Package caldav reads and changes calendars over CalDAV (RFC 4791), from iCloud, Fastmail,
+// Nextcloud and any other server that speaks it (ADR 0016).
 //
 // It finds an account's calendars from where their server starts (Find), reads them, and reads
-// the events they hold between two times, expanding repeating events itself. It asks over the
-// client it is given, which internal/door makes, signing in with the account's address and an
-// app password on every request.
+// the events they hold between two times, expanding repeating events itself. It makes, changes,
+// deletes and answers events by writing their objects back whole, only if they are as read
+// (If-Match). It asks over the client it is given, which internal/door makes, signing in with
+// the account's address and an app password on every request.
 package caldav
 
 import (
@@ -84,16 +85,31 @@ type signedIn struct {
 func (s signedIn) Do(req *http.Request) (*http.Response, error) {
 	req.SetBasicAuth(s.user, s.password)
 	resp, err := s.client.Do(req)
-	if err == nil && resp.StatusCode == http.StatusUnauthorized {
-		_ = resp.Body.Close()
-		return nil, ErrSignIn
+	if err != nil {
+		return nil, err
 	}
-	return resp, err
+	writing := req.Method == http.MethodPut || req.Method == http.MethodDelete
+	var why error
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized:
+		why = ErrSignIn
+	case resp.StatusCode == http.StatusPreconditionFailed && writing:
+		why = ErrChanged
+	case resp.StatusCode == http.StatusForbidden && writing:
+		why = ErrRefused
+	case resp.StatusCode == http.StatusNotFound && (writing || req.Method == http.MethodGet):
+		why = ErrGone
+	}
+	if why != nil {
+		_ = resp.Body.Close()
+		return nil, why
+	}
+	return resp, nil
 }
 
 // Calendars reads the account's calendars that hold events, the first being its main one.
-// Each has its own name and colour, if the server keeps them. They are read-only to Inkling
-// for now.
+// Each has its own name and colour, if the server keeps them, and may be written to unless
+// the server says the account may only read it.
 func (p *Provider) Calendars(ctx context.Context) ([]calendar.Calendar, error) {
 	found, err := p.c.FindCalendars(ctx, p.home.Path)
 	if err != nil {
@@ -112,7 +128,7 @@ func (p *Provider) Calendars(ctx context.Context) ([]calendar.Calendar, error) {
 			ID:        c.Path,
 			Name:      name,
 			Colour:    colour(c.Color),
-			Access:    "reader",
+			Access:    access(c.ReadOnly),
 			Shown:     true,
 			Reminders: []int{},
 		})
@@ -178,4 +194,12 @@ func (p *Provider) Read(ctx context.Context, from, to time.Time, loc *time.Locat
 	}
 	calendar.Sort(events, cals, loc)
 	return cals, events, nil
+}
+
+// access is how far the account may go with a calendar, in the words Google uses.
+func access(readOnly bool) string {
+	if readOnly {
+		return "reader"
+	}
+	return "owner"
 }

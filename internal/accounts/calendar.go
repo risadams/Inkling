@@ -289,7 +289,7 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 	if y == nil {
 		return fmt.Errorf("there is no account %q", name)
 	}
-	p, err := y.google()
+	p, err := y.writer()
 	if err != nil {
 		return err
 	}
@@ -347,7 +347,7 @@ func (s *Service) Busy(ctx context.Context, name, from, to string, who []string)
 	if y == nil {
 		return nil, fmt.Errorf("there is no account %q", name)
 	}
-	p, err := y.google()
+	p, err := y.writer()
 	if err != nil {
 		return nil, err
 	}
@@ -360,7 +360,7 @@ const longestBusy = 14 * 24 * time.Hour
 // QuickAdd makes an event in a calendar from a line of plain language, as Google reads it
 // ("Lunch with Sam on Friday at 1pm"), and keeps it, as CreateEvent does a new one.
 func (s *Service) QuickAdd(ctx context.Context, name, calendarID, text string) (calendar.Event, error) {
-	return s.createIn(ctx, name, calendarID, func(p *calendar.Provider) (calendar.Event, error) {
+	return s.createIn(ctx, name, calendarID, func(p calendarWriter) (calendar.Event, error) {
 		return p.QuickAdd(ctx, calendarID, text)
 	})
 }
@@ -371,21 +371,21 @@ func (s *Service) CreateEvent(ctx context.Context, name, calendarID string, d ca
 	if err := d.Check(); err != nil {
 		return calendar.Event{}, err
 	}
-	return s.createIn(ctx, name, calendarID, func(p *calendar.Provider) (calendar.Event, error) {
+	return s.createIn(ctx, name, calendarID, func(p calendarWriter) (calendar.Event, error) {
 		return p.Create(ctx, calendarID, d)
 	})
 }
 
 // createIn makes an event in a calendar of the account's that the user may write to, by
 // build, and keeps it.
-func (s *Service) createIn(ctx context.Context, name, calendarID string, build func(*calendar.Provider) (calendar.Event, error)) (calendar.Event, error) {
+func (s *Service) createIn(ctx context.Context, name, calendarID string, build func(calendarWriter) (calendar.Event, error)) (calendar.Event, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
 	if y == nil {
 		return calendar.Event{}, fmt.Errorf("there is no account %q", name)
 	}
-	p, err := y.google()
+	p, err := y.writer()
 	if err != nil {
 		return calendar.Event{}, err
 	}
@@ -420,14 +420,14 @@ func (s *Service) createIn(ctx context.Context, name, calendarID string, build f
 }
 
 // ownEvent finds an event the account organised, as kept, and what to change it through.
-func (s *Service) ownEvent(ctx context.Context, name, calendarID, eventID string) (*syncing, *calendar.Provider, *store.Store, calendar.Event, error) {
+func (s *Service) ownEvent(ctx context.Context, name, calendarID, eventID string) (*syncing, calendarWriter, *store.Store, calendar.Event, error) {
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
 	if y == nil {
 		return nil, nil, nil, calendar.Event{}, fmt.Errorf("there is no account %q", name)
 	}
-	p, err := y.google()
+	p, err := y.writer()
 	if err != nil {
 		return nil, nil, nil, calendar.Event{}, err
 	}
@@ -505,16 +505,16 @@ func kick(y *syncing) {
 	}
 }
 
-// google is the account's Google calendars, to change them through: an error for an account
-// whose calendars come over CalDAV, which Inkling only reads, or one not connected yet.
-func (y *syncing) google() (*calendar.Provider, error) {
+// writer is what the account's calendars are changed through: Google's, or a server's over
+// CalDAV; an error for an account not connected yet.
+func (y *syncing) writer() (calendarWriter, error) {
 	y.mu.Lock()
 	defer y.mu.Unlock()
 	switch {
 	case y.calendar != nil:
 		return y.calendar, nil
-	case y.readCalendars != nil:
-		return nil, ErrCalendarsReadOnly
+	case y.dav != nil:
+		return davWriter{y.dav}, nil
 	}
 	return nil, errors.New("the account isn't connected yet")
 }

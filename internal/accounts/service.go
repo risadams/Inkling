@@ -626,21 +626,23 @@ type syncing struct {
 	// readCalendars reads what the account's calendars hold between two times, from Google or
 	// over CalDAV; nil when it has none, or isn't connected yet.
 	readCalendars func(ctx context.Context, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error)
-	people        *people.Provider  // whom to write to, from Google, when the user turned it on
-	tasks         *tasks.Provider   // the account's Google Tasks, when the user turned them on
-	palette       map[string]string // Google's fixed colours for events, once read
-	name          string            // the account's name in Inkling
-	granted       []string          // the permissions the account's grant holds
-	identities    []mail.Identity   // the addresses it sends as, once asked for
-	began, over   time.Time         // when the sync began and finished, this launch
-	stage         string
-	at            mailsync.Progress
-	problem       string
-	needsSignIn   bool
-	inboxAfter    time.Duration
-	inboxSeen     bool
-	lastCheck     time.Time // when the account's changes were last asked for
-	lastChange    time.Time // when some were last applied
+	// dav is the account's calendars over CalDAV, to change them through; nil for none.
+	dav         *caldav.Provider
+	people      *people.Provider  // whom to write to, from Google, when the user turned it on
+	tasks       *tasks.Provider   // the account's Google Tasks, when the user turned them on
+	palette     map[string]string // Google's fixed colours for events, once read
+	name        string            // the account's name in Inkling
+	granted     []string          // the permissions the account's grant holds
+	identities  []mail.Identity   // the addresses it sends as, once asked for
+	began, over time.Time         // when the sync began and finished, this launch
+	stage       string
+	at          mailsync.Progress
+	problem     string
+	needsSignIn bool
+	inboxAfter  time.Duration
+	inboxSeen   bool
+	lastCheck   time.Time // when the account's changes were last asked for
+	lastChange  time.Time // when some were last applied
 }
 
 var stages = map[mailsync.Stage]string{

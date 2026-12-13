@@ -1,7 +1,9 @@
 // Package caldavtest is a CalDAV server for tests: go-webdav's own, over calendars kept in
 // memory, answering inside the program, so no test opens a connection (ADR 0008).
 //
-// The account's principal is /user/ and its calendars are under /user/calendars/.
+// The account's principal is /user/ and its calendars are under /user/calendars/. It takes
+// writes as a server does: only if what is written over is as the writer read it (If-Match),
+// and not to a calendar the account may only read.
 package caldavtest
 
 import (
@@ -39,6 +41,7 @@ type Server struct {
 	extra     map[string]http.HandlerFunc      // by path, ahead of the server's own
 	requests  []string
 	handler   http.Handler
+	written   int // how many times an object was written: each ETag is new
 }
 
 // New makes a server at host, signing in user with password.
@@ -65,7 +68,51 @@ func (s *Server) Put(calendarName, objectName, ics string) {
 	p := Home + calendarName + "/" + objectName
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.objects[p] = caldav.CalendarObject{Path: p, ModTime: time.Now(), ETag: fmt.Sprintf("%q", fmt.Sprint(len(s.objects)+1)), Data: data}
+	s.keep(p, data)
+}
+
+// keep keeps an object, under a new ETag. s.mu is held.
+func (s *Server) keep(p string, data *ical.Calendar) caldav.CalendarObject {
+	s.written++
+	o := caldav.CalendarObject{Path: p, ModTime: time.Now(), ETag: fmt.Sprint(s.written), Data: data}
+	s.objects[p] = o
+	return o
+}
+
+// Object is an object the server keeps, by its calendar's name and its own, as written:
+// nil if there is none.
+func (s *Server) Object(calendarName, objectName string) *ical.Calendar {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o, ok := s.objects[Home+calendarName+"/"+objectName]; ok {
+		return o.Data
+	}
+	return nil
+}
+
+// Objects are the names of the objects a calendar keeps.
+func (s *Server) Objects(calendarName string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for at := range s.objects {
+		if path.Dir(at)+"/" == Home+calendarName+"/" {
+			out = append(out, path.Base(at))
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ReadOnly makes a calendar one the account may only read.
+func (s *Server) ReadOnly(calendarName string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.calendars {
+		if s.calendars[i].Path == Home+calendarName+"/" {
+			s.calendars[i].ReadOnly = true
+		}
+	}
 }
 
 // Handle answers requests for one path itself, ahead of the server.
@@ -99,6 +146,8 @@ func (s *Server) Do(req *http.Request) (*http.Response, error) {
 		w.WriteHeader(http.StatusUnauthorized)
 	case extra != nil:
 		extra(w, req)
+	case req.Method == http.MethodDelete && !s.matches(req):
+		w.WriteHeader(http.StatusPreconditionFailed)
 	default:
 		s.handler.ServeHTTP(w, req)
 	}
@@ -113,6 +162,22 @@ func (s *Server) Do(req *http.Request) (*http.Response, error) {
 		ContentLength: int64(w.body.Len()),
 		Request:       req,
 	}, nil
+}
+
+// matches says whether a request's If-Match is the ETag of what it names, if it has one.
+func (s *Server) matches(req *http.Request) bool {
+	want := webdav.ConditionalMatch(req.Header.Get("If-Match"))
+	if !want.IsSet() {
+		return true
+	}
+	s.mu.Lock()
+	o, ok := s.objects[req.URL.Path]
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	match, err := want.MatchETag(o.ETag)
+	return err == nil && match
 }
 
 // recorder keeps what a handler answers.
@@ -192,10 +257,46 @@ func (b backend) QueryCalendarObjects(ctx context.Context, p string, query *cald
 	return caldav.Filter(query, all)
 }
 
-func (backend) PutCalendarObject(context.Context, string, *ical.Calendar, *caldav.PutCalendarObjectOptions) (*caldav.CalendarObject, error) {
-	return nil, webdav.NewHTTPError(http.StatusForbidden, nil)
+// PutCalendarObject keeps an object written, in a calendar the account may write to, if it is
+// still as the writer read it (If-Match) or new as it says (If-None-Match).
+func (b backend) PutCalendarObject(_ context.Context, p string, data *ical.Calendar, opts *caldav.PutCalendarObjectOptions) (*caldav.CalendarObject, error) {
+	b.s.mu.Lock()
+	defer b.s.mu.Unlock()
+	if !b.writable(p) {
+		return nil, webdav.NewHTTPError(http.StatusForbidden, nil)
+	}
+	was, exists := b.s.objects[p]
+	if opts.IfNoneMatch.IsWildcard() && exists {
+		return nil, webdav.NewHTTPError(http.StatusPreconditionFailed, nil)
+	}
+	if opts.IfMatch.IsSet() {
+		if match, err := opts.IfMatch.MatchETag(was.ETag); !exists || err != nil || !match {
+			return nil, webdav.NewHTTPError(http.StatusPreconditionFailed, nil)
+		}
+	}
+	o := b.s.keep(p, data)
+	return &o, nil
 }
 
-func (backend) DeleteCalendarObject(context.Context, string) error {
-	return webdav.NewHTTPError(http.StatusForbidden, nil)
+func (b backend) DeleteCalendarObject(_ context.Context, p string) error {
+	b.s.mu.Lock()
+	defer b.s.mu.Unlock()
+	if !b.writable(p) {
+		return webdav.NewHTTPError(http.StatusForbidden, nil)
+	}
+	if _, ok := b.s.objects[p]; !ok {
+		return webdav.NewHTTPError(http.StatusNotFound, nil)
+	}
+	delete(b.s.objects, p)
+	return nil
+}
+
+// writable says whether the account may write in the calendar an object is in. s.mu is held.
+func (b backend) writable(p string) bool {
+	for _, c := range b.s.calendars {
+		if c.Path == path.Dir(p)+"/" {
+			return !c.ReadOnly
+		}
+	}
+	return false
 }

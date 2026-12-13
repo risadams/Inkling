@@ -132,7 +132,7 @@ test("adds an IMAP account's calendars, and stops reading them", async ({ page, 
   await start.fill('https://dav.mail.example/')
   await start.press('Enter')
   expect(backend.calls).toContainEqual(['accounts.AddCalendars', 'a9876543210', 'https://dav.mail.example/'])
-  await expect(other).toContainText('Read from p07-caldav.mail.example every few minutes')
+  await expect(other).toContainText('Kept from p07-caldav.mail.example, read again every few minutes')
 
   await other.getByRole('button', { name: 'Stop reading' }).click()
   expect(backend.calls).toContainEqual(['accounts.ForgetCalendars', 'a9876543210'])

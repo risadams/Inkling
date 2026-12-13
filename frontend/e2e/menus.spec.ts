@@ -127,7 +127,7 @@ test('labels, accounts, text and chosen text have menus; nothing else does', asy
   await folders.getByRole('button', { name: /Inbox/ }).click({ button: 'right' })
   await expect(page.getByRole('menu')).toHaveCount(0)
   await folders.getByRole('button', { name: /Clients/ }).click({ button: 'right' })
-  await expect(menu(page).getByRole('menuitem')).toHaveText(['Open', 'Rename or delete…', 'New label…'])
+  await expect(menu(page).getByRole('menuitem')).toHaveText(['Rename…', 'Delete label…', 'New label…'])
   await page.keyboard.press('Escape')
 
   // An account in the rail.
@@ -157,7 +157,13 @@ test('labels, accounts, text and chosen text have menus; nothing else does', asy
   await expect(search).toHaveValue('catalogue')
   await search.fill('')
 
-  // Chosen text: copied, or searched for.
+  // Chosen text: copied, or searched for; kept though the engine drops it as the right button
+  // is pressed, as WebKit on Linux does.
+  await page.evaluate(() =>
+    document.addEventListener('mousedown', (e) => {
+      if (e.button === 2) getSelection()?.removeAllRanges()
+    }, true),
+  )
   await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Spring catalogue/ }).click()
   const heading = page.getByRole('article').getByRole('heading', { name: 'Spring catalogue' })
   await heading.selectText()

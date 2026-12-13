@@ -3,7 +3,8 @@
   // Today, Next 7 days, Late, Everything open and Done made of all of them, and each list.
   // A task opens beside the list with its due day, list, notes, steps and the message it was
   // made of. Read from Google as you look and after each change; nothing is kept (ADR 0013).
-  import { untrack } from 'svelte'
+  import { tick as settled, untrack } from 'svelte'
+  import { contextMenu, type Entry as MenuEntry } from './lib/menu.svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Status, TaskList } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Task } from '../bindings/github.com/risadams/inkling/internal/tasks/models'
@@ -225,6 +226,47 @@
     await change(e.account, () => Accounts.DeleteTask(e.account, e.list.id, e.task.id))
     open = null
   }
+  // A task's right-click menu, from the canvas's Right-click menus board: the task pane's
+  // fields, a click closer.
+  function taskMenu(e: Entry, step: boolean): { label: string; entries: MenuEntry[] } {
+    const today = new Date()
+    const day = (n: number) => isoDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n))
+    const thread = threadOf(e.task)
+    const others = step ? [] : (lists[e.account] ?? []).filter((l) => l.id !== e.list.id)
+    return {
+      label: e.task.title || '(No title)',
+      entries: [
+        { head: e.task.title || '(No title)' },
+        { label: e.task.done ? 'Mark not done' : 'Mark done', icon: 'done', disabled: busy > 0, run: () => tick(e, !e.task.done) },
+        null,
+        e.task.done ? null : { label: 'Due today', icon: 'sun', run: () => edit(e, { due: day(0) }) },
+        e.task.done ? null : { label: 'Due tomorrow', icon: 'calendar', run: () => edit(e, { due: day(1) }) },
+        {
+          label: 'Choose a date…',
+          icon: 'calendar',
+          run: async () => {
+            show(e)
+            await settled()
+            document.getElementById('task-due')?.focus()
+          },
+        },
+        others.length > 0 ? { label: 'Move to', icon: 'list', items: others.map((l) => ({ label: l.title, run: () => move(e, l.id) })) } : null,
+        null,
+        thread ? { label: 'Open the message', icon: 'mail', run: () => openMessage(e.account, thread) } : null,
+        null,
+        {
+          label: 'Delete…',
+          icon: 'trash',
+          danger: true,
+          run: () => {
+            show(e)
+            asking = true
+          },
+        },
+      ],
+    }
+  }
+
   async function addStep(e: Entry, ev: SubmitEvent) {
     ev.preventDefault()
     const title = newStep.trim()
@@ -412,7 +454,7 @@
 {#snippet row(e: Entry, step: boolean)}
   {@const due = dueText(e.task.due, now)}
   {@const isOpen = opened?.task.id === e.task.id && opened.account === e.account}
-  <li class="task-row" class:step aria-current={isOpen ? 'true' : undefined}>
+  <li class="task-row" class:step aria-current={isOpen ? 'true' : undefined} {@attach contextMenu(() => taskMenu(e, step))}>
     <input type="checkbox" aria-label="Done: {e.task.title}" checked={e.task.done} disabled={busy > 0} onchange={(ev) => void tick(e, ev.currentTarget.checked)} />
     <button class="open" onclick={() => show(e)}>
       <span class="ellipsis" class:finished={e.task.done} class:strong={isOpen}>{e.task.title || '(No title)'}</span>

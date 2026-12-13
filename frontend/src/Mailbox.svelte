@@ -527,9 +527,9 @@
     return {
       label: f.name,
       entries: [
-        { label: 'Open', icon: 'open', run: () => showFolder(f.id) },
+        { label: 'Rename…', icon: 'pen', run: () => openSettings('labels') },
+        { label: 'Delete label…', icon: 'trash', danger: true, run: () => openSettings('labels') },
         null,
-        { label: 'Rename or delete…', icon: 'pen', run: () => openSettings('labels') },
         { label: 'New label…', icon: 'plus', run: () => openSettings('labels') },
       ],
     }
@@ -1093,7 +1093,11 @@
             } : undefined} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
-            }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} {ask} asked={() => (ask = null)} />
+            }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} {ask} asked={() => (ask = null)} write={writeTo} showPerson={(email) => {
+              view = 'people'
+              settingsOpen = false
+              peopleQuery = email
+            }} mailWith={(email) => mailWith(here, email)} />
           {/key}
         {/if}
     {/if}

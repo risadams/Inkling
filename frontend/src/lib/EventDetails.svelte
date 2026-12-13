@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   // What there is to know of an event: where, its call, who organised it, the guests, its notes.
   import type { Event } from '../../bindings/github.com/risadams/inkling/internal/calendar/models'
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
@@ -13,6 +14,8 @@
     edit = () => {},
     deleted = () => {},
     everyFirst = false,
+    ask = null,
+    asked = () => {},
   }: {
     event: Event
     account: string
@@ -24,7 +27,20 @@
     // Whether an answer to a repeating event is for every time until the user says otherwise:
     // so for an invitation to the whole series.
     everyFirst?: boolean
+    // ask is something asked from the event's right-click menu, done once it is shown.
+    ask?: 'propose' | 'delete' | 'save' | null
+    asked?: () => void
   } = $props()
+  $effect(() => {
+    const what = ask
+    if (!what) return
+    untrack(() => {
+      asked()
+      if (what === 'propose') startProposing()
+      else if (what === 'delete') confirming = true
+      else void saveFile()
+    })
+  })
 
   // A new time proposed to the organiser of an invitation, by email, as Google's API has no
   // call for it; the event stays as it is until they change it. It starts from the time now.

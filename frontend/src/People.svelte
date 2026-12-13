@@ -3,7 +3,7 @@
   // this computer, and each Google account's Contacts, read as you look and kept nowhere
   // (ADR 0012, ADR 0018). A person opens beside the list with their addresses, the mail with
   // them, and the files they sent.
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Book, MailWith, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Contact } from '../bindings/github.com/risadams/inkling/internal/people/models'
@@ -13,6 +13,8 @@
   import { labelOf } from './lib/accountLook'
   import { aToZ, found, gather, lately, letterOf, type Someone } from './lib/people'
   import { prefs } from './lib/prefs.svelte'
+  import { copyText } from './lib/clip'
+  import { contextMenu, type Entry } from './lib/menu.svelte'
 
   let {
     accounts,
@@ -294,10 +296,54 @@
     })
   })
 
+  // A person's right-click menu, from the canvas's Right-click menus board: the person pane's
+  // toolbar, a click closer, greyed out where Google lets Inkling only read. What needs the
+  // pane (editing, deleting) opens it first.
+  async function openThen(who: Someone, then: () => void) {
+    openKey = who.key
+    await tick()
+    then()
+  }
+  function personMenu(who: Someone): { label: string; entries: Entry[] } {
+    const email = who.emails[0] ?? ''
+    const contact = contactOf(who)
+    const canChange = contact ? changes(contact.account) : false
+    const reach: Entry[] = [
+      email ? { label: `Write to ${firstName(who)}`, icon: 'pen', run: () => write(who.name === email ? '' : who.name, email) } : null,
+      email ? { label: 'Copy address', icon: 'copy', run: () => copy(email) } : null,
+      email && who.met[0] ? { label: `All mail with ${firstName(who)}`, icon: 'search', run: () => mailWith(who.met[0].account, email) } : null,
+      null,
+    ]
+    const save: Entry = { label: 'Save as a .vcf file', icon: 'download', run: () => openThen(who, () => void saveCard(who)) }
+    if (!contact) {
+      return {
+        label: who.name,
+        entries: [{ head: email || who.name }, ...reach, changeable.length ? { label: 'Add to Google Contacts…', icon: 'plus', run: () => openThen(who, () => startNew(who)) } : null, save],
+      }
+    }
+    const groups = (books[contact.account]?.groups ?? []).map((g): Entry => {
+      const on = (contact.contact.groups ?? []).includes(g.resourceName)
+      return { label: g.name, checked: on, disabled: !canChange, run: () => group(who, g.resourceName, !on) }
+    })
+    return {
+      label: who.name,
+      entries: [
+        { head: who.name },
+        ...reach,
+        { label: 'Starred', checked: contact.contact.starred, disabled: !canChange || working, run: () => group(who, STARRED, !contact.contact.starred) },
+        groups.length ? { label: 'Labels', icon: 'tag', items: groups } : null,
+        { label: 'Edit…', icon: 'pen', disabled: !canChange, run: () => openThen(who, () => startEdit(who)) },
+        save,
+        null,
+        { label: 'Delete…', icon: 'trash', danger: true, disabled: !canChange, run: () => openThen(who, () => (asking = true)) },
+      ],
+    }
+  }
+
   let copied = $state('')
   async function copy(text: string) {
     try {
-      await navigator.clipboard.writeText(text)
+      await copyText(text)
       copied = text
     } catch {
       copied = ''
@@ -363,7 +409,7 @@
       {#if order === 'name' && (i === 0 || letterOf(shown[i - 1].name) !== letterOf(who.name))}
         <li class="letter meta" aria-hidden="true">{letterOf(who.name)}</li>
       {/if}
-      <li>
+      <li {@attach contextMenu(() => personMenu(who))}>
         <button class="person" aria-current={who.key === openKey ? 'true' : undefined} onclick={() => (openKey = who.key)}>
           <span class="avatar" style:--of={inkOfPerson(who)} aria-hidden="true">{initial(who)}</span>
           <span class="who">

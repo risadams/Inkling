@@ -4,7 +4,7 @@
   // and chosen text get theirs here; everywhere else right-click does nothing.
   import Icon from './Icon.svelte'
   import { chosenIn, copyText, insert, readHTML, readText } from './clip'
-  import { chosenUnder, closeMenu, editable, menuKey, menus, passesThrough, showMenu, type Entry, type Item } from './menu.svelte'
+  import { chosenUnder, closeMenu, editable, menuKey, menuShownFor, menus, passesThrough, rightPress, showMenu, type Entry, type Item } from './menu.svelte'
 
   const isItem = (e: Entry): e is Item => e !== null && 'label' in e
   const isHead = (e: Entry): e is { head: string } => e !== null && 'head' in e
@@ -12,7 +12,7 @@
   // Right-click anywhere: an element's own menu has been shown already, and stopped the
   // web view's. Otherwise text gets its menu, and nothing else gets anything.
   function oncontextmenu(e: MouseEvent) {
-    if (e.defaultPrevented || passesThrough(e)) return
+    if (menuShownFor(e) || passesThrough(e)) return
     e.preventDefault()
     const field = editable(e.target)
     if (field) return void textMenu(e, field)
@@ -30,7 +30,7 @@
 
   // Shift+F10 or the Menu key in a text field.
   function onkeydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || !menuKey(e)) return
+    if (menuShownFor(e) || !menuKey(e)) return
     const field = editable(e.target)
     e.preventDefault()
     if (field) textMenu(e, field)
@@ -199,6 +199,7 @@
 <svelte:window
   {oncontextmenu}
   onpointerdowncapture={onpointerdown}
+  onmousedowncapture={rightPress}
   onblur={away}
   onresize={away}
   {onkeydown}
@@ -210,7 +211,8 @@
     }
   }}
 />
-<svelte:document onscrollcapture={(e) => menus.shown && box && !box.contains(e.target as Node) && away()} />
+<!-- Scrolled by the user, the page moves from under it; the page's own scrolling leaves it be. -->
+<svelte:document onwheelcapture={(e) => menus.shown && box && !box.contains(e.target as Node) && away()} />
 
 {#snippet list(entries: Entry[], label: string, inner: boolean)}
   <div class="menu" class:inner role="menu" aria-label={label} tabindex="-1" onkeydown={(e) => onlistkeydown(e, inner)} {@attach inner ? fit : undefined}>

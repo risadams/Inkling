@@ -47,9 +47,16 @@ export function tidy(entries: Entry[]): Entry[] {
  * Shows a menu where the pointer is, or, opened from the keyboard (Shift+F10, the Menu key),
  * below the thing that has focus.
  */
+// The events a menu was shown for. The window's own menu can't go by defaultPrevented: the
+// Wails runtime cancels right-clicks itself, ahead of it, outside a development build.
+const opened = new WeakSet<Event>()
+/** Whether an element's menu was shown for this event already. */
+export const menuShownFor = (e: Event) => opened.has(e)
+
 export function showMenu(e: MouseEvent | KeyboardEvent, label: string, entries: Entry[], at?: Element) {
   const shown = tidy(entries)
   if (shown.length === 0) return
+  opened.add(e)
   const from = document.activeElement instanceof HTMLElement ? document.activeElement : null
   // A menu opened from the keyboard has no pointer: it opens under what it is for.
   const pointer = e instanceof MouseEvent && e.button === 2 && (e.clientX !== 0 || e.clientY !== 0)
@@ -98,17 +105,34 @@ export function editable(target: EventTarget | null): HTMLElement | null {
   return field instanceof HTMLElement ? field : null
 }
 
-/** The text chosen on the page, if the pointer is on it. */
-export function chosenUnder(e: MouseEvent): string {
+/** The text chosen on the page and where it is shown, or null for none. */
+function chosen(): { text: string; rects: DOMRect[] } | null {
   const sel = getSelection()
   const text = sel?.toString().trim() ?? ''
-  if (!sel || !text || sel.rangeCount === 0) return ''
-  for (let i = 0; i < sel.rangeCount; i++) {
-    for (const r of sel.getRangeAt(i).getClientRects()) {
-      if (e.clientX >= r.left - 2 && e.clientX <= r.right + 2 && e.clientY >= r.top - 2 && e.clientY <= r.bottom + 2) return text
-    }
-  }
-  return ''
+  if (!sel || !text || sel.rangeCount === 0) return null
+  const rects: DOMRect[] = []
+  for (let i = 0; i < sel.rangeCount; i++) rects.push(...sel.getRangeAt(i).getClientRects())
+  return { text, rects }
+}
+const under = (c: { text: string; rects: DOMRect[] } | null, x: number, y: number) =>
+  c?.rects.some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) ? c.text : ''
+
+// Some engines (WebKit on Linux) move the selection on the right button's press, before the
+// menu is asked for: what was chosen then is kept, and the press is stopped when it is on it.
+let pressed: { x: number; y: number; chosen: { text: string; rects: DOMRect[] } | null } | null = null
+/** Notes a right-button press: called by the window's menu as it is pressed. */
+export function rightPress(e: MouseEvent) {
+  if (e.button !== 2) return
+  const c = chosen()
+  pressed = { x: e.clientX, y: e.clientY, chosen: c }
+  if (!editable(e.target) && under(c, e.clientX, e.clientY)) e.preventDefault()
+}
+
+/** The text chosen on the page, if the pointer is on it. */
+export function chosenUnder(e: MouseEvent): string {
+  const now = under(chosen(), e.clientX, e.clientY)
+  if (now) return now
+  return pressed && Math.abs(pressed.x - e.clientX) < 3 && Math.abs(pressed.y - e.clientY) < 3 ? under(pressed.chosen, e.clientX, e.clientY) : ''
 }
 
 /**
@@ -119,7 +143,7 @@ export function chosenUnder(e: MouseEvent): string {
 export function contextMenu(make: (e: MouseEvent) => { label: string; entries: Entry[] } | null) {
   return (node: HTMLElement) => {
     const on = (e: MouseEvent) => {
-      if (e.defaultPrevented || passesThrough(e)) return
+      if (opened.has(e) || passesThrough(e)) return
       if (editable(e.target) || chosenUnder(e)) return
       const m = make(e)
       if (!m) return
@@ -129,7 +153,7 @@ export function contextMenu(make: (e: MouseEvent) => { label: string; entries: E
     // Not every engine turns Shift+F10 into a right-click: the key opens it here, and stopped,
     // it opens nothing else.
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !menuKey(e) || editable(e.target)) return
+      if (opened.has(e) || !menuKey(e) || editable(e.target)) return
       const m = make(new MouseEvent('contextmenu'))
       if (!m) return
       e.preventDefault()

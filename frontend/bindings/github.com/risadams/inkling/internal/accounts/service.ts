@@ -529,6 +529,13 @@ export function Original(name: string, messageID: string): $CancellablePromise<m
 }
 
 /**
+ * PGPFor says what OpenPGP can do for a message from the account to recipients, by address.
+ */
+export function PGPFor(name: string, recipients: string[] | null): $CancellablePromise<$models.Sealing> {
+    return $Call.ByID(689950837, name, recipients);
+}
+
+/**
  * PGPKeys lists an account's own keys and the keys it holds for other people.
  */
 export function PGPKeys(name: string): $CancellablePromise<$models.PGPKeys> {

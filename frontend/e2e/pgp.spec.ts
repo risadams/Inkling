@@ -111,3 +111,59 @@ test('makes a key in Settings, offers to save it, and verifies and imports other
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('encrypts a message to people who asked for it, says who has no key, and unlocks the key to sign', async ({ page, open, errors, outside }) => {
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
+  let locked = true
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.Send': () => ({}),
+    'accounts.PGPFor': (_name: unknown, to: unknown) => {
+      const list = to as string[]
+      const missing = list.filter((a) => a !== 'ben@example.test')
+      return { key: FP, locked, missing, mutual: list.length > 0 && missing.length === 0 }
+    },
+    'accounts.UnlockPGPKey': (_name: unknown, _fp: unknown, passphrase: unknown) => {
+      if (passphrase !== 'not a real passphrase') throw new Error('that passphrase is wrong')
+      locked = false
+    },
+  })
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  const encrypt = compose.getByRole('button', { name: 'Encrypt' })
+  const send = compose.getByRole('button', { name: 'Send', exact: true })
+
+  // Ben asked for encrypted mail: it is encrypted, and signed, which needs the key unlocked.
+  await compose.getByLabel('To').fill('ben@example.test')
+  await expect(encrypt).toHaveAttribute('aria-pressed', 'true')
+  await expect(compose.getByRole('button', { name: 'Sign' })).toHaveAttribute('aria-pressed', 'true')
+  const sealing = compose.getByRole('group', { name: 'Encryption' })
+  await expect(sealing).toContainText("The subject isn't encrypted.")
+  await expect(send).toBeDisabled()
+  await sealing.getByLabel("Your key's passphrase").fill('wrong')
+  await sealing.getByRole('button', { name: 'Unlock' }).click()
+  await expect(sealing.getByRole('alert')).toContainText('that passphrase is wrong')
+  await sealing.getByLabel("Your key's passphrase").fill('not a real passphrase')
+  await sealing.getByLabel("Your key's passphrase").press('Enter')
+  await expect(sealing.getByLabel("Your key's passphrase")).toHaveCount(0)
+
+  // Carol has no key: it can't go encrypted to her.
+  await compose.getByLabel('To').fill('ben@example.test, carol@example.test')
+  await expect(sealing.getByRole('alert')).toContainText('No key for carol@example.test')
+  await expect(send).toBeDisabled()
+  await compose.getByLabel('To').fill('ben@example.test')
+  await expect(sealing.getByRole('alert')).toHaveCount(0)
+
+  await compose.getByRole('textbox', { name: 'Message' }).click()
+  await page.keyboard.type('The vault code.')
+  await send.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
+  const sent = backend.calls.find(([m]) => m === 'accounts.Send')![2] as { encrypt: boolean; sign: boolean }
+  expect(sent.encrypt).toBe(true)
+  expect(sent.sign).toBe(true)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

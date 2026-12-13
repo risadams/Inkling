@@ -42,7 +42,7 @@ test('pops a message out into a window of its own: saved first once written in, 
 
 const draft = (over: Partial<Draft> = {}): Draft => ({
   from: { name: 'User', email: 'user@example.com' }, to: [{ name: '', email: 'friend@example.com' }], cc: [], bcc: [],
-  subject: 'Plans', text: '', html: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [], ...over,
+  subject: 'Plans', text: '', html: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [], encrypt: false, sign: false, ...over,
 })
 
 test('writes in its own window, holds the message with Undo, sends it and closes', async ({ page, open, errors, outside }) => {

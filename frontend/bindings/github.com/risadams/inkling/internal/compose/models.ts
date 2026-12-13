@@ -56,4 +56,11 @@ export interface Draft {
      * what is attached, as internal/accounts holds it
      */
     "files": Attached[] | null;
+
+    /**
+     * Encrypt and Sign say to send it with OpenPGP (ADR 0017): encrypted to every recipient's
+     * key and the sender's own, and signed by the sender's key.
+     */
+    "encrypt": boolean;
+    "sign": boolean;
 }

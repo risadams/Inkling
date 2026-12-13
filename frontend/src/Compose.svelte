@@ -8,6 +8,7 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
+  import type { Sealing } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Identity } from '../bindings/github.com/risadams/inkling/internal/mail/models'
   import { untrack } from 'svelte'
   import { fileSize, reason } from './lib/accounts'
@@ -116,6 +117,53 @@
   const wrong = $derived([...fields.to.wrong, ...fields.cc.wrong, ...fields.bcc.wrong])
   const nobody = $derived(fields.to.addresses.length + fields.cc.addresses.length + fields.bcc.addresses.length === 0)
 
+  // OpenPGP (ADR 0017), once the account has a key: encrypted to every recipient's key, and
+  // signed. A reply to encrypted mail starts encrypted; so does one to people who all asked
+  // for encrypted mail, until the user says otherwise.
+  let encrypt = $state(start.encrypt ?? false)
+  let sign = $state(start.sign ?? start.encrypt ?? false)
+  let chose = start.encrypt ?? false
+  let sealing = $state<Sealing | null>(null)
+  let unlocks = $state(0)
+  const recipients = $derived(JSON.stringify([...fields.to.addresses, ...fields.cc.addresses, ...fields.bcc.addresses].map((a) => a.email.toLowerCase())))
+  $effect(() => {
+    const list = JSON.parse(recipients) as string[]
+    const name = account
+    void unlocks
+    const timer = setTimeout(() => {
+      Accounts.PGPFor(name, list).then(
+        (got) => {
+          sealing = got
+          if (!chose && got.key && got.mutual && !encrypt) encrypt = sign = true
+        },
+        () => (sealing = null),
+      )
+    }, 300)
+    return () => clearTimeout(timer)
+  })
+  function setEncrypt(on: boolean) {
+    chose = true
+    encrypt = on
+    if (on) sign = true
+  }
+  const missing = $derived(encrypt ? (sealing?.missing ?? []) : [])
+  const needsUnlock = $derived(!!sealing?.key && sealing.locked && sign)
+  let passphrase = $state('')
+  let unlockFailed = $state('')
+  async function unlock() {
+    if (!sealing?.key || !passphrase) return
+    unlockFailed = ''
+    try {
+      await Accounts.UnlockPGPKey(account, sealing.key, passphrase)
+      passphrase = ''
+      sealing = { ...sealing, locked: false }
+      unlocks++
+    } catch (error) {
+      unlockFailed = reason(error)
+    }
+  }
+  const sealBlocks = $derived(missing.length > 0 || needsUnlock)
+
   // The draft as it stands, with the addresses that read as addresses.
   function current(): Draft {
     const sender = identities.find((i) => i.email === from)
@@ -130,9 +178,11 @@
       text: rich ? htmlToText(html) : text,
       html: rich ? html : '',
       files,
+      encrypt,
+      sign,
     }
   }
-  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, rich ? html : text, rich, files.map((f) => f.id)]))
+  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, rich ? html : text, rich, files.map((f) => f.id), encrypt, sign]))
   // What is written when nothing has been: a draft starts saving once it differs.
   let untouched = $state(untrack(() => written))
   let lastSaved = untrack(() => untouched)
@@ -384,6 +434,40 @@
     {#if wrong.length > 0}
       <p class="problem" role="alert">Not an address: {wrong.join(', ')}</p>
     {/if}
+    {#if sealing?.key && (encrypt || sign)}
+      <div class="sealing" role="group" aria-label="Encryption">
+        {#if encrypt}
+          <p class="small">Encrypted to everyone it goes to, and to you{sign ? ', and signed' : ''}. The subject isn't encrypted.</p>
+        {:else}
+          <p class="small">Signed with your key, so they can tell it is from you. Not encrypted.</p>
+        {/if}
+        {#if missing.length > 0}
+          <p class="problem" role="alert">
+            No key for {missing.join(', ')}: they couldn't read it. Import their key in Settings, Encryption, or send it without encrypting.
+          </p>
+        {/if}
+        {#if needsUnlock}
+          <span class="unlock">
+            <input
+              type="password"
+              aria-label="Your key's passphrase"
+              placeholder="Your key's passphrase, to sign"
+              autocomplete="off"
+              bind:value={passphrase}
+              onkeydown={(e) => {
+                // Enter unlocks the key: it would send the message otherwise.
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void unlock()
+                }
+              }}
+            />
+            <button type="button" class="quiet" disabled={!passphrase} onclick={() => void unlock()}>Unlock</button>
+          </span>
+          {#if unlockFailed}<p class="problem" role="alert">{unlockFailed}</p>{/if}
+        {/if}
+      </div>
+    {/if}
     {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
     {#if saveFailed}<p class="problem" role="alert">Not saved: {saveFailed}</p>{/if}
     {#if templatesOpen}
@@ -431,14 +515,25 @@
       </div>
     {/if}
     <div class="buttons">
-      <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch}
+      <button type="submit" class="primary" disabled={sending || nobody || wrong.length > 0 || !from || tooMuch || sealBlocks}
         >{sending ? 'Sending…' : 'Send'}</button
       >
-      <button type="button" class="quiet" aria-expanded={choosingLater} disabled={sending || nobody || wrong.length > 0 || !from || tooMuch} onclick={() => (choosingLater = !choosingLater)}
+      <button
+        type="button"
+        class="quiet"
+        aria-expanded={choosingLater}
+        disabled={sending || nobody || wrong.length > 0 || !from || tooMuch || sealBlocks}
+        onclick={() => (choosingLater = !choosingLater)}
         >Send later</button
       >
       <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
       <button type="button" class="plain" aria-expanded={templatesOpen} onclick={openTemplates}>Templates</button>
+      {#if sealing?.key}
+        <button type="button" class="plain seal" aria-pressed={encrypt} title="Encrypt it to its recipients' keys" onclick={() => setEncrypt(!encrypt)}
+          ><Icon name="lock" size={14} />Encrypt</button
+        >
+        <button type="button" class="plain seal" aria-pressed={sign} title="Sign it with your key" onclick={() => (sign = !sign)}>Sign</button>
+      {/if}
       <button type="button" class="plain text-switch" aria-pressed={!rich} title={rich ? 'Write plain text, from this address from now on' : 'Write rich text'} onclick={() => writeRich(!rich)}
         >Plain text</button
       >
@@ -447,6 +542,18 @@
 </article>
 
 <style>
+  .sealing {
+    padding: 8px 12px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
+  }
+  .sealing p {
+    margin: 0 0 6px;
+  }
+  .sealing .unlock {
+    display: flex;
+    gap: 6px;
+  }
   .later {
     display: flex;
     flex-wrap: wrap;
@@ -534,7 +641,11 @@
   }
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
+  }
+  .buttons button {
+    white-space: nowrap;
   }
   .templates {
     display: flex;
@@ -571,6 +682,10 @@
   }
   .text-switch {
     margin-left: auto;
+  }
+  .seal[aria-pressed='true'] {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .text-switch[aria-pressed='true'] {
     text-decoration: underline;

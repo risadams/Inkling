@@ -148,7 +148,7 @@ func TestReadFindsEveryKeyInText(t *testing.T) {
 func TestEncryptedMailOpensForItsRecipientWithItsSignature(t *testing.T) {
 	ana, ben := newPerson(t, "Ana", "ana@example.test"), newPerson(t, "Ben", "ben@example.test")
 	msg, err := Encrypt([]byte("Content-Type: text/plain\r\n\r\nMeet at noon.\r\n"),
-		[]*Key{ben.public(t), ana.locked}, ana.open, now)
+		[]*Key{ben.public(t), ana.locked}, nil, ana.open, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestEncryptedMailOpensForItsRecipientWithItsSignature(t *testing.T) {
 	}
 
 	// Not signed.
-	plain, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, now)
+	plain, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestEncryptedMailOpensForItsRecipientWithItsSignature(t *testing.T) {
 
 func TestEncryptedMailForALockedKeyOrSomeoneElse(t *testing.T) {
 	ana, ben := newPerson(t, "Ana", "ana@example.test"), newPerson(t, "Ben", "ben@example.test")
-	msg, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, now)
+	msg, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,10 +215,10 @@ func TestEncryptedMailForALockedKeyOrSomeoneElse(t *testing.T) {
 
 func TestEncryptingRefusesKeysThatCantBeUsed(t *testing.T) {
 	ana, ben := newPerson(t, "Ana", "ana@example.test"), newPerson(t, "Ben", "ben@example.test")
-	if _, err := Encrypt([]byte("hi"), nil, nil, now); !errors.Is(err, ErrNoRecipients) {
+	if _, err := Encrypt([]byte("hi"), nil, nil, nil, now); !errors.Is(err, ErrNoRecipients) {
 		t.Errorf("no one: %v", err)
 	}
-	if _, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, ana.locked, now); !errors.Is(err, ErrCantSign) {
+	if _, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, ana.locked, now); !errors.Is(err, ErrCantSign) {
 		t.Errorf("signing with a locked key: %v", err)
 	}
 	if _, _, err := Sign([]byte("hi"), ben.public(t), now); !errors.Is(err, ErrCantSign) {
@@ -229,7 +229,7 @@ func TestEncryptingRefusesKeysThatCantBeUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cant *CantEncryptError
-	if _, err := Encrypt([]byte("hi"), []*Key{old.open}, nil, now.Add(time.Hour)); !errors.As(err, &cant) || cant.Key != old.locked.Fingerprint() {
+	if _, err := Encrypt([]byte("hi"), []*Key{old.open}, nil, nil, now.Add(time.Hour)); !errors.As(err, &cant) || cant.Key != old.locked.Fingerprint() {
 		t.Errorf("a revoked key: %v", err)
 	}
 }
@@ -252,7 +252,7 @@ func binary(t *testing.T, armored []byte) []byte {
 func TestChangedCiphertextGivesNothing(t *testing.T) {
 	ben := newPerson(t, "Ben", "ben@example.test")
 	text := bytes.Repeat([]byte("The secret is in the second paragraph. "), 40)
-	msg, err := Encrypt(text, []*Key{ben.public(t)}, nil, now)
+	msg, err := Encrypt(text, []*Key{ben.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestInlinePGPInAPlainTextBody(t *testing.T) {
 		t.Errorf("a changed block: %+v", sig)
 	}
 
-	msg, err := Encrypt([]byte("inside"), []*Key{ana.public(t)}, nil, now)
+	msg, err := Encrypt([]byte("inside"), []*Key{ana.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +412,7 @@ func (nopCloser) Close() error { return nil }
 // What Inkling writes is in the MDC format GnuPG reads (SEIPD version 1), not AEAD.
 func TestWhatIsWrittenUsesTheMDCFormat(t *testing.T) {
 	ben := newPerson(t, "Ben", "ben@example.test")
-	msg, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, now)
+	msg, err := Encrypt([]byte("hi"), []*Key{ben.public(t)}, nil, nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,5 +478,38 @@ func put(t *testing.T, w io.WriteCloser, data []byte) {
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Bcc: a hidden recipient can open the message, and the message doesn't name their key.
+func TestHiddenRecipientsArentNamed(t *testing.T) {
+	ana, ben := newPerson(t, "Ana", "ana@example.test"), newPerson(t, "Ben", "ben@example.test")
+	msg, err := Encrypt([]byte("hi"), []*Key{ana.public(t)}, []*Key{ben.public(t)}, ana.open, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Signed, the signature is good for both.
+	for _, k := range []*Key{ana.open, ben.open} {
+		got, err := Decrypt(msg, Keyring{Mine: []*Key{k}, Theirs: []*Key{ana.public(t)}}, now)
+		if err != nil || string(got.Data) != "hi" || got.Signature.Verdict != Good {
+			t.Fatalf("opening it: %q, %+v, %v", got.Data, got.Signature, err)
+		}
+	}
+	benSub, _ := ben.open.e.EncryptionKey(now, nil)
+	r := packet.NewReader(bytes.NewReader(binary(t, msg)))
+	var ids []uint64
+	for {
+		p, err := r.Next()
+		if err != nil {
+			break
+		}
+		k, ok := p.(*packet.EncryptedKey)
+		if !ok {
+			break
+		}
+		ids = append(ids, k.KeyId)
+	}
+	if len(ids) != 2 || slices.Contains(ids, benSub.PublicKey.KeyId) || !slices.Contains(ids, 0) {
+		t.Errorf("the key IDs the message names: %X; Ben's is %X", ids, benSub.PublicKey.KeyId)
 	}
 }

@@ -41,7 +41,8 @@ func (s *Service) SendLater(ctx context.Context, name string, d compose.Draft, a
 	if err != nil || db == nil {
 		return errors.Join(err, errors.New("the account isn't open yet"))
 	}
-	draftID, err := s.SaveDraft(ctx, name, d)
+	// It is kept as it is to go: Gmail sends the draft as it is.
+	draftID, err := s.saveDraft(ctx, name, d, true)
 	if err != nil {
 		return err
 	}

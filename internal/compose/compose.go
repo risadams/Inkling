@@ -40,6 +40,38 @@ type Draft struct {
 	// Calendar is an iCalendar file sent beside the text, as calendar programs send theirs: a
 	// proposal of a new time. Go sets it; the page never does.
 	Calendar string `json:"-"`
+	// Encrypt and Sign say to send it with OpenPGP (ADR 0017): encrypted to every recipient's
+	// key and the sender's own, and signed by the sender's key.
+	Encrypt bool `json:"encrypt"`
+	Sign    bool `json:"sign"`
+}
+
+// Split parts a message Write wrote into its own header, which goes as it is, and the entity
+// it carries: the Content- fields of its header and its body, which OpenPGP signs or encrypts
+// whole (RFC 3156). Both keep CRLF line ends.
+func Split(raw []byte) (outer, entity []byte) {
+	end := bytes.Index(raw, []byte("\r\n\r\n"))
+	if end < 0 {
+		return raw, nil
+	}
+	var mine, carried bytes.Buffer
+	into := &mine
+	for _, line := range strings.SplitAfter(string(raw[:end+2]), "\r\n") {
+		if line == "" {
+			continue
+		}
+		// A line that starts with a space goes on the field before it.
+		if line[0] != ' ' && line[0] != '\t' {
+			into = &mine
+			if name, _, ok := strings.Cut(line, ":"); ok && strings.HasPrefix(strings.ToLower(name), "content-") {
+				into = &carried
+			}
+		}
+		into.WriteString(line)
+	}
+	carried.WriteString("\r\n")
+	carried.Write(raw[end+4:])
+	return mine.Bytes(), carried.Bytes()
 }
 
 // ErrNoRecipient is what Write returns for a draft addressed to nobody.

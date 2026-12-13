@@ -1,12 +1,13 @@
 package accounts
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
-	"math/big"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,9 @@ import (
 	"time"
 
 	"github.com/risadams/inkling/internal/accounttest"
+	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/smime"
+	"github.com/risadams/inkling/internal/store"
 	"github.com/smallstep/pkcs7"
 	"software.sslmate.com/src/go-pkcs12"
 )
@@ -40,6 +43,28 @@ func issuedBy(t *testing.T, ca *x509.Certificate, caKey *rsa.PrivateKey, address
 	}
 	c, _ := x509.ParseCertificate(der)
 	return c, key
+}
+
+// authority makes the tests' own certificate authority, to be trusted as a system's would be,
+// and the time its certificates are valid: from before the bubble's clock, which pkcs7 signs
+// with, to after the service's.
+func authority(t *testing.T) (*x509.Certificate, *rsa.PrivateKey, time.Time, time.Time) {
+	t.Helper()
+	caKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, until := time.Now().Add(-24*time.Hour), accounttest.Now.Add(365*24*time.Hour)
+	template := &x509.Certificate{
+		SerialNumber: serialNumber(t), Subject: pkix.Name{CommonName: "The tests' authority"},
+		NotBefore: from, NotAfter: until, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &caKey.PublicKey, caKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := x509.ParseCertificate(der)
+	return ca, caKey, from, until
 }
 
 func signedMIME(t *testing.T, from, entity string, cert *x509.Certificate, key *rsa.PrivateKey, change func(string) string) string {
@@ -74,20 +99,7 @@ func TestOpeningSMIMEMail(t *testing.T) {
 		picked := filepath.Join(dir, "mine.p12")
 		r.pickCert = func() (string, error) { return picked, nil }
 
-		// The tests' own authority, trusted here as a system's would be.
-		caKey, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
-			t.Fatal(err)
-		}
-		// Valid from before the bubble's clock, which pkcs7 signs with, to after the service's.
-		from, until := time.Now().Add(-24*time.Hour), accounttest.Now.Add(365*24*time.Hour)
-		caTemplate := &x509.Certificate{
-			SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "The tests' authority"},
-			NotBefore: from, NotAfter: until,
-			IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign,
-		}
-		caDER, _ := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
-		ca, _ := x509.ParseCertificate(caDER)
+		ca, caKey, from, until := authority(t)
 		r.roots = x509.NewCertPool()
 		r.roots.AddCert(ca)
 
@@ -105,14 +117,7 @@ func TestOpeningSMIMEMail(t *testing.T) {
 		db, _ := s.storeOf(a.Name)
 		at := s.o.Now()
 
-		mine, myKey := issuedBy(t, ca, caKey, a.Email, from, until)
-		p12, _ := pkcs12.Modern.Encode(myKey, mine, []*x509.Certificate{ca}, "not a real password")
-		if err := os.WriteFile(picked, p12, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := s.ImportSMIMECert(ctx, a.Name, "not a real password"); err != nil {
-			t.Fatal(err)
-		}
+		mine := importIssued(t, s, a.Name, picked, ca, caKey, a.Email, from, until)
 		ben, benKey := issuedBy(t, ca, caKey, "ben@example.test", from, until)
 
 		open := func(id string) Message {
@@ -195,6 +200,169 @@ func TestOpeningSMIMEMail(t *testing.T) {
 		keepRaw(t, db, "bens", enveloped(ben), at)
 		if p := open("bens").Protection; p.Problem != "notForMe" {
 			t.Errorf("for Ben: %+v", p)
+		}
+	})
+}
+
+// unlockedCertOf opens the account's own certificate, as the reader would, and gives it.
+func (s *Service) unlockedCertOf(t *testing.T, name string, cert *x509.Certificate) smime.Identity {
+	t.Helper()
+	if err := s.UnlockSMIMECert(t.Context(), name, smime.Fingerprint(cert), "not a real password"); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := s.unlockedCert(name, smime.Fingerprint(cert))
+	return id
+}
+
+// importIssued makes the account a certificate for address from the authority, imports it, and
+// gives it.
+func importIssued(t *testing.T, s *Service, name, picked string, ca *x509.Certificate, caKey *rsa.PrivateKey, address string, from, until time.Time) *x509.Certificate {
+	t.Helper()
+	cert, key := issuedBy(t, ca, caKey, address, from, until)
+	p12, err := pkcs12.Modern.Encode(key, cert, []*x509.Certificate{ca}, "not a real password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(picked, p12, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ImportSMIMECert(t.Context(), name, "not a real password"); err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+// identityOf is someone else's certificate and key, as smime reads them, to open what they get.
+func identityOf(t *testing.T, cert *x509.Certificate, key *rsa.PrivateKey) smime.Identity {
+	t.Helper()
+	p12, err := pkcs12.Modern.Encode(key, cert, nil, "not a real password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := smime.ReadP12(p12, "not a real password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestSendingSMIMEMail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		picked := filepath.Join(t.TempDir(), "mine.p12")
+		r.pickCert = func() (string, error) { return picked, nil }
+		ca, caKey, from, until := authority(t)
+		r.roots = x509.NewCertPool()
+		r.roots.AddCert(ca)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		ctx := t.Context()
+		ids, _ := s.Identities(ctx, a.Name)
+		me := store.Address{Name: ids[0].Name, Email: ids[0].Email}
+		db, _ := s.storeOf(a.Name)
+		now := s.o.Now()
+		last := func() []byte {
+			sent := r.google.gmail.Sent()
+			return sent[len(sent)-1].Raw
+		}
+
+		secret := compose.Draft{From: me, To: []store.Address{{Email: "ben@example.test"}}, Subject: "Plans", Text: "The vault code is 7311.", Encrypt: true, Sign: true, SMIME: true}
+		if err := s.Send(ctx, a.Name, secret); err == nil || !strings.Contains(err.Error(), "no S/MIME certificate") {
+			t.Errorf("with no certificate: %v", err)
+		}
+		mine := importIssued(t, s, a.Name, picked, ca, caKey, me.Email, from, until)
+		ben, benKey := issuedBy(t, ca, caKey, "ben@example.test", from, until)
+
+		// Ben's certificate isn't held yet.
+		var missing *MissingKeysError
+		if err := s.Send(ctx, a.Name, secret); !errors.As(err, &missing) || len(missing.Addresses) != 1 {
+			t.Errorf("to Ben, with no certificate for him: %v", err)
+		}
+		if got, _ := s.PGPFor(ctx, a.Name, []string{"ben@example.test", me.Email}); got.Cert != smime.Fingerprint(mine) || got.CertLocked || len(got.CertMissing) != 1 {
+			t.Errorf("what the page is told: %+v", got)
+		}
+		if err := db.KeepTheirCert(ctx, store.TheirCert{Address: "ben@example.test", Fingerprint: smime.Fingerprint(ben), Cert: ben.Raw, Seen: now}); err != nil {
+			t.Fatal(err)
+		}
+
+		// Encrypted and signed: Ben opens it, and so does the sender, from Sent; the signature
+		// inside is good.
+		if err := s.Send(ctx, a.Name, secret); err != nil {
+			t.Fatal(err)
+		}
+		raw := last()
+		if bytes.Contains(raw, []byte("7311")) || !bytes.Contains(raw, []byte("Subject: Plans")) {
+			t.Fatal("what was sent shows the text, or hides the subject")
+		}
+		found, ok, err := smime.Find(raw)
+		if !ok || err != nil || found.Encrypted == nil {
+			t.Fatalf("what was sent: %v, %v", ok, err)
+		}
+		for _, who := range []smime.Identity{identityOf(t, ben, benKey), s.unlockedCertOf(t, a.Name, mine)} {
+			opened, err := smime.Decrypt(found.Encrypted, []smime.Identity{who})
+			if err != nil {
+				t.Fatalf("%s opening it: %v", smime.Addresses(who.Cert), err)
+			}
+			inner, ok, _ := smime.Find(opened)
+			if !ok || inner.Signed == nil || !bytes.Contains(inner.Signed, []byte("7311")) {
+				t.Fatalf("inside: %q", opened)
+			}
+			if v := smime.Verify(inner.Signed, inner.Signature, r.roots, now); v.Verdict != smime.Good || !v.Signer.Equal(mine) {
+				t.Errorf("its signature: %+v", v)
+			}
+		}
+
+		// Bcc would be shown, so it's refused.
+		bcc := secret
+		bcc.Bcc = []store.Address{{Email: "ben@example.test"}}
+		bcc.To = []store.Address{{Email: me.Email}}
+		if err := s.Send(ctx, a.Name, bcc); err == nil || !strings.Contains(err.Error(), "Bcc") {
+			t.Errorf("with Bcc: %v", err)
+		}
+
+		// Signed alone, it reads as it was written, by anyone.
+		signed := secret
+		signed.Encrypt = false
+		if err := s.Send(ctx, a.Name, signed); err != nil {
+			t.Fatal(err)
+		}
+		found, _, _ = smime.Find(last())
+		if found.Signed == nil || !bytes.Contains(found.Signed, []byte("7311")) {
+			t.Fatalf("signed alone: %q", last())
+		}
+		if v := smime.Verify(found.Signed, found.Signature, r.roots, now); v.Verdict != smime.Good {
+			t.Errorf("signed alone: %+v", v)
+		}
+
+		// Locked, it can't be signed; a draft to encrypt is saved encrypted to the sender alone.
+		s.LockPGPKeys()
+		if err := s.Send(ctx, a.Name, signed); !errors.Is(err, ErrSMIMELocked) {
+			t.Errorf("signing while locked: %v", err)
+		}
+		if got, _ := s.PGPFor(ctx, a.Name, nil); !got.CertLocked {
+			t.Error("the certificate isn't said to be locked")
+		}
+		if _, err := s.SaveDraft(ctx, a.Name, secret); err != nil {
+			t.Fatal(err)
+		}
+		var saved []byte
+		for _, d := range r.google.gmail.Drafts() {
+			saved = d.Raw
+		}
+		found, _, _ = smime.Find(saved)
+		if bytes.Contains(saved, []byte("7311")) || found.Encrypted == nil {
+			t.Fatal("the draft was saved as plain text")
+		}
+		if _, err := smime.Decrypt(found.Encrypted, []smime.Identity{identityOf(t, ben, benKey)}); !errors.Is(err, smime.ErrNotForMe) {
+			t.Errorf("Ben opening the draft: %v", err)
 		}
 	})
 }

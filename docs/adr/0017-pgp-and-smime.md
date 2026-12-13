@@ -87,7 +87,11 @@ OpenPGP comes first because it needs no certificate authority and no Workspace e
 
 - **Library:** `smallstep/pkcs7` for CMS, and `go-pkcs12` to import a certificate and its private key from a `.p12` file.
 - **Reading:** signatures are checked against the system's roots. Mail encrypted with AES-CBC or AES-GCM is decrypted where the library allows it. AES-GCM may need Inkling's own AuthEnvelopedData code, written against RFC 5084 and tested against messages from other clients.
+  - Until that code exists, mail in AuthEnvelopedData says plainly that it can't be read yet.
 - **Writing:** signed, and encrypted with AES-GCM if that code exists, or AES-CBC until it does. Certificates come from mail that arrives signed, or from import.
+  - A certificate is kept from signed mail only when the signature is good and the certificate is for the sender's address.
+  - An encrypted message names every recipient's certificate, so encrypted S/MIME mail with Bcc recipients isn't sent. The user is told to send each Bcc recipient a copy of their own, or not to encrypt.
+  - An account with both a key and a certificate writes OpenPGP unless the user picks S/MIME.
 - **The OS certificate stores** (Windows, macOS Keychain) aren't used at first. The only Go library found for them signs but doesn't decrypt, and hasn't been released since 2021.
 
 ## Consequences

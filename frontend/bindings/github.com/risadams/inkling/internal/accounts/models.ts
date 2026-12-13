@@ -389,7 +389,7 @@ export interface SMIMECerts {
 }
 
 /**
- * Sealing is what the page needs to know to offer OpenPGP on a message being written.
+ * Sealing is what the page needs to know to offer OpenPGP or S/MIME on a message being written.
  */
 export interface Sealing {
     /**
@@ -411,6 +411,15 @@ export interface Sealing {
      * Mutual says every recipient asked for encrypted mail (Autocrypt), and each has a key.
      */
     "mutual": boolean;
+
+    /**
+     * Cert is the fingerprint of the S/MIME certificate the account signs with; "" when it has
+     * none. CertLocked says its password is needed to sign, and CertMissing are the recipients
+     * with no certificate mail can be encrypted to.
+     */
+    "cert": string;
+    "certLocked": boolean;
+    "certMissing": string[] | null;
 }
 
 /**

@@ -3,6 +3,7 @@ package accounts
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/pgp"
+	"github.com/risadams/inkling/internal/smime"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -19,7 +21,7 @@ import (
 // message from an account with a key of its own carries an Autocrypt header with it. A draft
 // that is to be encrypted is saved encrypted to the sender's own key alone, never as plain text.
 
-// Sealing is what the page needs to know to offer OpenPGP on a message being written.
+// Sealing is what the page needs to know to offer OpenPGP or S/MIME on a message being written.
 type Sealing struct {
 	// Key is the fingerprint of the key the account signs with; "" when it has none.
 	Key string `json:"key"`
@@ -29,7 +31,23 @@ type Sealing struct {
 	Missing []string `json:"missing"`
 	// Mutual says every recipient asked for encrypted mail (Autocrypt), and each has a key.
 	Mutual bool `json:"mutual"`
+	// Cert is the fingerprint of the S/MIME certificate the account signs with; "" when it has
+	// none. CertLocked says its password is needed to sign, and CertMissing are the recipients
+	// with no certificate mail can be encrypted to.
+	Cert        string   `json:"cert"`
+	CertLocked  bool     `json:"certLocked"`
+	CertMissing []string `json:"certMissing"`
 }
+
+// ErrSMIMELocked is the error for a message to be signed while the account's certificate is
+// locked; ErrSMIMECertLocked for one to be read.
+var (
+	ErrSMIMELocked     = errors.New("your certificate is locked: give its password to sign")
+	ErrSMIMECertLocked = errors.New("your certificate is locked: give its password to read the message")
+)
+
+// errSMIMEBcc is the error for S/MIME encrypted mail with Bcc recipients, whom it would show.
+var errSMIMEBcc = errors.New("S/MIME names every recipient's certificate in an encrypted message, so Bcc would show: send them a copy of their own, or don't encrypt")
 
 // ErrPGPLocked is the error for a message to be signed while the account's key is locked.
 var ErrPGPLocked = errors.New("your key is locked: give its passphrase to sign or encrypt")
@@ -88,7 +106,18 @@ func (s *Service) PGPFor(ctx context.Context, name string, recipients []string) 
 	if err != nil {
 		return Sealing{}, err
 	}
-	out := Sealing{Missing: []string{}}
+	out := Sealing{Missing: []string{}, CertMissing: []string{}}
+	if cert, fp := s.chosenCert(ctx, db); cert != nil {
+		out.Cert = fp
+		_, unlocked := s.unlockedCert(name, fp)
+		out.CertLocked = !unlocked
+		for _, address := range recipients {
+			address = strings.ToLower(strings.TrimSpace(address))
+			if address != "" && !slices.Contains(out.CertMissing, address) && s.certFor(ctx, db, address, cert) == nil {
+				out.CertMissing = append(out.CertMissing, address)
+			}
+		}
+	}
 	own := s.chosenKey(ctx, db)
 	if own != nil {
 		out.Key = own.Fingerprint()
@@ -137,6 +166,9 @@ func (s *Service) seal(ctx context.Context, name string, d compose.Draft, raw []
 	signing := d.Sign && !saving
 	if !d.Encrypt && !signing {
 		return append(outer, entity...), nil
+	}
+	if d.SMIME {
+		return s.sealSMIME(ctx, db, name, d, outer, entity, saving)
 	}
 	if own == nil {
 		return nil, errors.New("the account has no key of its own to sign or encrypt with: make one in Settings, Encryption")
@@ -204,27 +236,121 @@ func (s *Service) seal(ctx context.Context, name string, d compose.Draft, raw []
 	return b.Bytes(), nil
 }
 
-// readable gives what a kept message says, decrypted if it was encrypted, to quote or to go on
-// writing, and whether it was encrypted. A message for a locked key gives ErrPGPLocked.
-func (s *Service) readable(ctx context.Context, name string, db *store.Store, h store.Header, b *store.Body) (*store.Body, bool, error) {
+// readable gives a kept body to reply to, forward or edit as a draft: decrypted when it was
+// encrypted, as only the reader's own session can. encrypted says it was, and smime that it was
+// with S/MIME, so what is written back is encrypted the same way.
+func (s *Service) readable(ctx context.Context, name string, db *store.Store, h store.Header, b *store.Body) (body *store.Body, encrypted, isSMIME bool, err error) {
 	if b == nil || (!b.PGP && !b.SMIME && !strings.Contains(b.Text, "-----BEGIN PGP ")) {
-		return b, false, nil
+		return b, false, false, nil
 	}
 	s.mu.Lock()
 	y := s.syncs[name]
 	s.mu.Unlock()
 	if y == nil {
-		return b, false, fmt.Errorf("there is no account %q", name)
+		return b, false, false, fmt.Errorf("there is no account %q", name)
 	}
 	r := s.reveal(ctx, y, db, name, h, b)
-	if r.protection == nil {
-		return b, false, nil
+	p := r.protection
+	if p == nil {
+		return b, false, false, nil
 	}
-	if r.protection.Problem == "locked" {
-		return nil, true, ErrPGPLocked
+	isSMIME = p.Kind == "smime"
+	if p.Problem == "locked" {
+		if isSMIME {
+			return nil, true, true, ErrSMIMECertLocked
+		}
+		return nil, true, false, ErrPGPLocked
 	}
-	if r.body == nil {
-		return nil, r.protection.Encrypted, nil
+	return r.body, p.Encrypted, isSMIME, nil
+}
+
+// chosenCert is the S/MIME certificate an account signs with, if it has one it can still use,
+// and its fingerprint.
+func (s *Service) chosenCert(ctx context.Context, db *store.Store) (*x509.Certificate, string) {
+	own, err := db.OwnCerts(ctx)
+	if err != nil {
+		return nil, ""
 	}
-	return r.body, r.protection.Encrypted, nil
+	for _, c := range own {
+		if !c.Chosen {
+			continue
+		}
+		cert, err := x509.ParseCertificate(c.Cert)
+		if err != nil || !forMail(cert, s.o.Now()) {
+			return nil, ""
+		}
+		return cert, c.Fingerprint
+	}
+	return nil, ""
+}
+
+// certFor finds a certificate held for an address that mail can be encrypted to, the most
+// recently seen first. The account's own addresses take its own.
+func (s *Service) certFor(ctx context.Context, db *store.Store, address string, own *x509.Certificate) *x509.Certificate {
+	if own != nil && smime.For(own, address) {
+		return own
+	}
+	held, err := db.TheirCerts(ctx, address)
+	if err != nil {
+		return nil
+	}
+	for _, c := range held {
+		if cert, err := x509.ParseCertificate(c.Cert); err == nil && forMail(cert, s.o.Now()) {
+			return cert
+		}
+	}
+	return nil
+}
+
+// sealSMIME signs and encrypts a message with S/MIME: signed first, and encrypted around the
+// signature, to every recipient's certificate and the sender's own; or signed alone. A draft
+// is encrypted to the sender's own alone, and not signed.
+func (s *Service) sealSMIME(ctx context.Context, db *store.Store, name string, d compose.Draft, outer, entity []byte, saving bool) ([]byte, error) {
+	own, fp := s.chosenCert(ctx, db)
+	if own == nil {
+		return nil, errors.New("the account has no S/MIME certificate of its own to sign or encrypt with: import one in Settings, Encryption")
+	}
+	body := smime.Canonical(entity)
+	if d.Sign && !saving {
+		id, ok := s.unlockedCert(name, fp)
+		if !ok {
+			return nil, ErrSMIMELocked
+		}
+		sig, micalg, err := smime.Sign(body, id)
+		if err != nil {
+			return nil, err
+		}
+		signed, err := smime.BuildSigned(body, sig, micalg)
+		if err != nil {
+			return nil, err
+		}
+		body = signed.Bytes()
+	}
+	if d.Encrypt {
+		to := []*x509.Certificate{own}
+		if !saving {
+			if len(d.Bcc) > 0 {
+				return nil, errSMIMEBcc
+			}
+			var missing []string
+			for _, a := range slices.Concat(d.To, d.Cc) {
+				c := s.certFor(ctx, db, a.Email, own)
+				switch {
+				case c == nil:
+					missing = append(missing, strings.ToLower(a.Email))
+				case c != own:
+					to = append(to, c)
+				}
+			}
+			if len(missing) > 0 {
+				return nil, &MissingKeysError{Addresses: missing}
+			}
+		}
+		data, err := smime.Encrypt(body, to)
+		if err != nil {
+			return nil, err
+		}
+		body = smime.BuildEncrypted(data).Bytes()
+	}
+	return append(outer, body...), nil
 }

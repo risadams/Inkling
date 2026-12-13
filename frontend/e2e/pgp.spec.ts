@@ -299,3 +299,69 @@ test("asks for an S/MIME certificate's password, then shows the message and who 
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('writes S/MIME with a certificate: says who has none, that Bcc would show, and unlocks it to sign', async ({ page, open, errors, outside }) => {
+  await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
+  const CERT = 'C'.repeat(64)
+  let certLocked = true
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
+    'accounts.SaveDraft': () => 'r-1',
+    'accounts.Send': () => ({}),
+    'accounts.PGPFor': (_name: unknown, to: unknown) => {
+      const list = to as string[]
+      // A key and a certificate: OpenPGP unless S/MIME is picked. Only Ben has a key; only
+      // Carol a certificate.
+      return {
+        key: FP, locked: false, missing: list.filter((a) => a !== 'ben@example.test'), mutual: false,
+        cert: CERT, certLocked, certMissing: list.filter((a) => a !== 'carol@example.test'),
+      }
+    },
+    'accounts.UnlockSMIMECert': (_name: unknown, _fp: unknown, password: unknown) => {
+      if (password !== 'not a real password') throw new Error("smime: that password doesn't open the file")
+      certLocked = false
+    },
+  })
+  await page.getByRole('button', { name: 'Compose' }).click()
+  const compose = page.getByRole('article', { name: 'New message' })
+  const send = compose.getByRole('button', { name: 'Send', exact: true })
+  const sealing = compose.getByRole('group', { name: 'Encryption' })
+  await compose.getByLabel('To').fill('carol@example.test')
+  await compose.getByRole('button', { name: 'Encrypt' }).click()
+  await expect(sealing.getByRole('alert')).toContainText('No key for carol@example.test')
+
+  // S/MIME: Carol has a certificate; the account's needs its password to sign.
+  const smime = compose.getByRole('button', { name: 'S/MIME' })
+  await smime.click()
+  await expect(smime).toHaveAttribute('aria-pressed', 'true')
+  await expect(sealing).toContainText('Encrypted to everyone it goes to, and to you, and signed, with S/MIME.')
+  await expect(sealing.getByRole('alert')).toHaveCount(0)
+  await expect(send).toBeDisabled()
+  await sealing.getByLabel("Your certificate's password").fill('not a real password')
+  await sealing.getByLabel("Your certificate's password").press('Enter')
+  await expect(sealing.getByLabel("Your certificate's password")).toHaveCount(0)
+
+  await compose.getByLabel('To').fill('carol@example.test, ben@example.test')
+  await expect(sealing.getByRole('alert')).toContainText('No certificate for ben@example.test')
+  await compose.getByLabel('To').fill('carol@example.test')
+  await expect(sealing.getByRole('alert')).toHaveCount(0)
+  await compose.getByRole('button', { name: 'Cc and Bcc' }).click()
+  const bcc = compose.getByLabel('Bcc')
+  await bcc.fill('carol@example.test')
+  await expect(sealing.getByRole('alert')).toContainText('Bcc too')
+  await expect(send).toBeDisabled()
+  await bcc.fill('')
+  await expect(sealing.getByRole('alert')).toHaveCount(0)
+
+  await compose.getByRole('textbox', { name: 'Message' }).click()
+  await page.keyboard.type('The vault code.')
+  await send.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Sent.' })).toHaveText('Sent.')
+  const sent = backend.calls.find(([m]) => m === 'accounts.Send')![2] as { encrypt: boolean; sign: boolean; smime: boolean }
+  expect(sent).toMatchObject({ encrypt: true, sign: true, smime: true })
+  expect(backend.calls).toContainEqual(['accounts.UnlockSMIMECert', 'a0123456789', CERT, 'not a real password'])
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

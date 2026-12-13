@@ -70,7 +70,7 @@ func (s *Service) Reply(ctx context.Context, name, threadID, messageID string, a
 		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
 	original := headers[i]
-	body, encrypted, err := s.readable(ctx, name, db, original, bodies[i])
+	body, encrypted, isSMIME, err := s.readable(ctx, name, db, original, bodies[i])
 	if err != nil {
 		return compose.Draft{}, err
 	}
@@ -82,7 +82,7 @@ func (s *Service) Reply(ctx context.Context, name, threadID, messageID string, a
 	d := compose.Reply(original, text, mine, all)
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
 	// A reply to encrypted mail is encrypted too, unless the user says otherwise.
-	d.Encrypt = encrypted
+	d.Encrypt, d.SMIME = encrypted, isSMIME
 	return d, nil
 }
 
@@ -123,12 +123,12 @@ func (s *Service) Forward(ctx context.Context, name, threadID, messageID string)
 		return compose.Draft{}, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
 	original := headers[i]
-	body, encrypted, err := s.readable(ctx, name, db, original, bodies[i])
+	body, encrypted, isSMIME, err := s.readable(ctx, name, db, original, bodies[i])
 	if err != nil {
 		return compose.Draft{}, err
 	}
 	d := compose.Forward(original, quotable(body))
-	d.Encrypt = encrypted
+	d.Encrypt, d.SMIME = encrypted, isSMIME
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
 	if d.Files, err = s.holdFilesOf(ctx, name, original); err != nil {
 		return compose.Draft{}, err
@@ -295,11 +295,11 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 	if len(headers) > 1 {
 		d.ThreadID = threadID
 	}
-	body, encrypted, err := s.readable(ctx, name, db, h, bodies[i])
+	body, encrypted, isSMIME, err := s.readable(ctx, name, db, h, bodies[i])
 	if err != nil {
 		return compose.Draft{}, err
 	}
-	d.Encrypt = encrypted
+	d.Encrypt, d.SMIME = encrypted, isSMIME
 	if body != nil {
 		d.Text = body.Text
 		// Written as rich text, it opens as rich text, made plain as it would be sent.

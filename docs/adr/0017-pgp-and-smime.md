@@ -1,6 +1,6 @@
 # 0017 — OpenPGP first, then S/MIME, with decrypted mail kept apart
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

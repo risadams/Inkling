@@ -1,6 +1,6 @@
 # 0015 — Other mail providers over IMAP and SMTP
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

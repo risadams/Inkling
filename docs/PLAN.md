@@ -263,9 +263,9 @@ Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in fo
 
 **4. Large enough for an ADR first.** Each needs a written design and the owner's yes before code.
 
-12. **Other mail providers over IMAP**, including how sign-in works for each. Proposed in [ADR 0015](adr/0015-mail-over-imap.md).
-13. **Other calendar providers over CalDAV.** Proposed in [ADR 0016](adr/0016-calendars-over-caldav.md).
-14. **PGP and S/MIME**, including where keys live and how mail that can't be read is shown. Proposed in [ADR 0017](adr/0017-pgp-and-smime.md).
+12. **Other mail providers over IMAP**, including how sign-in works for each. Decided in [ADR 0015](adr/0015-mail-over-imap.md).
+13. **Other calendar providers over CalDAV.** Decided in [ADR 0016](adr/0016-calendars-over-caldav.md).
+14. **PGP and S/MIME**, including where keys live and how mail that can't be read is shown. Decided in [ADR 0017](adr/0017-pgp-and-smime.md).
 
 ### The five proofs
 

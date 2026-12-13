@@ -180,6 +180,13 @@ export function ChoosePGPKey(name: string, fingerprint: string): $CancellablePro
 }
 
 /**
+ * ChooseSMIMECert makes one of the account's certificates the one it signs with.
+ */
+export function ChooseSMIMECert(name: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(662671797, name, fingerprint);
+}
+
+/**
  * CleanPaste makes what is pasted into the composer as HTML fit to write in: it passes the
  * cleaner that received mail passes, and is made the plain HTML that Inkling sends.
  */
@@ -369,6 +376,13 @@ export function ForgetPGPKey(name: string, address: string, fingerprint: string)
 }
 
 /**
+ * ForgetSMIMECert forgets a certificate held for someone's address.
+ */
+export function ForgetSMIMECert(name: string, address: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(3677552161, name, address, fingerprint);
+}
+
+/**
  * Forward starts passing a message on: its text quoted under who wrote it, when and to whom,
  * and its files attached (fetched from Gmail, 65 units each). It comes from the address the
  * message was sent to, when that is one of the account's.
@@ -413,6 +427,15 @@ export function ImportPGPKeys(name: string, text: string): $CancellablePromise<$
 }
 
 /**
+ * ImportSMIMECert asks the user for a .p12 file, opens it with password, and keeps it as one of
+ * the account's own certificates, opened for the session. It gives the certificate, or one with
+ * no fingerprint when the user chose no file.
+ */
+export function ImportSMIMECert(name: string, password: string): $CancellablePromise<$models.OwnSMIMECert> {
+    return $Call.ByID(2624051353, name, password);
+}
+
+/**
  * Inbox returns the newest conversations in an account's inbox, at most limit of them.
  */
 export function Inbox(name: string, limit: number): $CancellablePromise<store$0.Conversation[] | null> {
@@ -452,7 +475,8 @@ export function ListMessages(name: string, folder: string, after: string, limit:
 }
 
 /**
- * LockPGPKeys forgets every key unlocked in this session, in every account.
+ * LockPGPKeys forgets every key unlocked in this session, in every account: OpenPGP keys and
+ * S/MIME certificates alike.
  */
 export function LockPGPKeys(): $CancellablePromise<void> {
     return $Call.ByID(1390761203);
@@ -640,6 +664,14 @@ export function RemovePGPKey(name: string, fingerprint: string): $CancellablePro
 }
 
 /**
+ * RemoveSMIMECert forgets one of the account's certificates. Mail encrypted to it can't be read
+ * after, unless it is imported again: the page asks first.
+ */
+export function RemoveSMIMECert(name: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(3880389662, name, fingerprint);
+}
+
+/**
  * RenameLabel gives one of the user's labels a new name, and the labels under it theirs: as
  * Gmail's own interface does, "Work" renamed "Jobs" takes "Work/Plans" to "Jobs/Plans".
  */
@@ -663,6 +695,13 @@ export function Reply(name: string, threadID: string, messageID: string, all: bo
  */
 export function Respond(name: string, calendarID: string, eventID: string, response: string, every: boolean): $CancellablePromise<void> {
     return $Call.ByID(1242736, name, calendarID, eventID, response, every);
+}
+
+/**
+ * SMIMECerts lists an account's own certificates and those it holds for other people.
+ */
+export function SMIMECerts(name: string): $CancellablePromise<$models.SMIMECerts> {
+    return $Call.ByID(89632099, name);
 }
 
 /**
@@ -725,6 +764,14 @@ export function SaveMicrosoft(id: string): $CancellablePromise<void> {
  */
 export function SavePGPKey(name: string, fingerprint: string, secret: boolean): $CancellablePromise<string> {
     return $Call.ByID(916332764, name, fingerprint, secret);
+}
+
+/**
+ * SaveSMIMECert saves a certificate, the account's own or someone else's, to a file the user
+ * chooses, as PEM: the certificate alone, never its key. It gives where it was saved, or "".
+ */
+export function SaveSMIMECert(name: string, fingerprint: string): $CancellablePromise<string> {
+    return $Call.ByID(3625747469, name, fingerprint);
 }
 
 /**
@@ -908,6 +955,14 @@ export function TaskLists(name: string): $CancellablePromise<$models.TaskList[] 
  */
 export function UnlockPGPKey(name: string, fingerprint: string, passphrase: string): $CancellablePromise<void> {
     return $Call.ByID(1069526061, name, fingerprint, passphrase);
+}
+
+/**
+ * UnlockSMIMECert opens one of the account's certificates with its .p12 password, for the
+ * session.
+ */
+export function UnlockSMIMECert(name: string, fingerprint: string, password: string): $CancellablePromise<void> {
+    return $Call.ByID(4750826, name, fingerprint, password);
 }
 
 /**

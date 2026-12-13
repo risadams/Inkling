@@ -95,6 +95,10 @@ func main() {
 			return app.Dialog.OpenFile().SetTitle("Load settings from a file").CanChooseFiles(true).
 				AddFilter("Settings files (*.json)", "*.json").PromptForSingleSelection()
 		},
+		func() (string, error) {
+			return app.Dialog.OpenFile().SetTitle("Import an S/MIME certificate").CanChooseFiles(true).
+				AddFilter("Certificate and key (*.p12, *.pfx)", "*.p12;*.pfx").PromptForSingleSelection()
+		},
 		notices)
 
 	// A message being written, or a conversation being read, can have a window of its own

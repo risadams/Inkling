@@ -29,6 +29,7 @@ import (
 	"github.com/risadams/inkling/internal/pgp"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/smime"
 	"github.com/risadams/inkling/internal/store"
 	"github.com/risadams/inkling/internal/tasks"
 )
@@ -98,6 +99,9 @@ type Options struct {
 	// PickCalendarFile asks the user for an iCalendar file to add events from: "" when they
 	// chose none.
 	PickCalendarFile func() (string, error)
+	// PickCertificate asks the user for a .p12 file to import an S/MIME certificate from: ""
+	// when they chose none.
+	PickCertificate func() (string, error)
 	// OneClick asks a sender's page to unsubscribe in one click (RFC 8058), through the door's
 	// one exception for it (ADR 0011): internal/door's OneClick.
 	OneClick func(ctx context.Context, address string) error
@@ -122,6 +126,9 @@ type Service struct {
 	// unlocked holds the OpenPGP keys unlocked in this session, by account and fingerprint
 	// (ADR 0017): in memory only.
 	unlocked map[string]*pgp.Key
+	// unlockedCerts holds the S/MIME certificates opened in this session with their .p12
+	// password, likewise.
+	unlockedCerts map[string]smime.Identity
 	// calendarShown says the calendar view is open: calendars over CalDAV are read more often.
 	calendarShown atomic.Bool
 }
@@ -149,7 +156,7 @@ func New(o Options) *Service {
 	if o.IMAPEvery == 0 {
 		o.IMAPEvery = 2 * time.Minute
 	}
-	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}, unlocked: map[string]*pgp.Key{}}
+	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}, unlocked: map[string]*pgp.Key{}, unlockedCerts: map[string]smime.Identity{}}
 }
 
 // Start reads the list of accounts and resumes each one's sync. It is a function, not a
@@ -413,6 +420,11 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	for k := range s.unlocked {
 		if strings.HasPrefix(k, name+"\x00") {
 			delete(s.unlocked, k)
+		}
+	}
+	for k := range s.unlockedCerts {
+		if strings.HasPrefix(k, name+"\x00") {
+			delete(s.unlockedCerts, k)
 		}
 	}
 	s.mu.Unlock()

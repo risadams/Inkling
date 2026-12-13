@@ -35,7 +35,7 @@ func dataFolder() (string, error) {
 
 // newAccounts makes the accounts service: sign-in through the user's browser and the door,
 // secrets in the keychain, databases in the data folder.
-func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, openFile func(string) error, saveAs func(string) (string, error), pickFolder func() (string, error), pick func() ([]string, error), pickCalendar func() (string, error), pickSettings func() (string, error), notices *desktop) *accounts.Service {
+func newAccounts(folder string, way *door.Door, frames accounts.Framer, open func(string) error, openFile func(string) error, saveAs func(string) (string, error), pickFolder func() (string, error), pick func() ([]string, error), pickCalendar func() (string, error), pickSettings func() (string, error), pickCertificate func() (string, error), notices *desktop) *accounts.Service {
 	return accounts.New(accounts.Options{
 		Folder:           folder,
 		Keys:             keychain.System(),
@@ -49,6 +49,7 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		PickFiles:        pick,
 		PickCalendarFile: pickCalendar,
 		PickSettingsFile: pickSettings,
+		PickCertificate:  pickCertificate,
 		OneClick:         way.OneClick,
 		// IMAP accounts reach their own servers, and nothing else, through the door.
 		Mail: func(ctx context.Context, host string, port int) (door.Conn, error) {

@@ -356,10 +356,12 @@ func (s *Service) UnlockPGPKey(ctx context.Context, name, fingerprint, passphras
 	return nil
 }
 
-// LockPGPKeys forgets every key unlocked in this session, in every account.
+// LockPGPKeys forgets every key unlocked in this session, in every account: OpenPGP keys and
+// S/MIME certificates alike.
 func (s *Service) LockPGPKeys() {
 	s.mu.Lock()
 	clear(s.unlocked)
+	clear(s.unlockedCerts)
 	s.mu.Unlock()
 }
 

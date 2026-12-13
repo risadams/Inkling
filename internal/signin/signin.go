@@ -47,8 +47,12 @@ const (
 // contacts and its organisation's directory, for suggestions from Google (ADR 0012); its
 // Google Tasks (ADR 0013); its calendars' colour labels; and its Gmail filters.
 const (
-	Contacts  = "https://www.googleapis.com/auth/contacts.readonly"
-	Directory = "https://www.googleapis.com/auth/directory.readonly"
+	// Contacts is reading and changing the account's contacts, for People (ADR 0018).
+	Contacts = "https://www.googleapis.com/auth/contacts"
+	// ContactsReadOnly is reading them alone: what Inkling asked for before ADR 0018. An
+	// account that granted it reads its contacts and changes none until it is asked again.
+	ContactsReadOnly = "https://www.googleapis.com/auth/contacts.readonly"
+	Directory        = "https://www.googleapis.com/auth/directory.readonly"
 	// Tasks is reading and changing the account's Google Tasks, asked for only when the user
 	// turns Tasks on.
 	Tasks = "https://www.googleapis.com/auth/tasks"

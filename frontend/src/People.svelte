@@ -6,6 +6,7 @@
   import { untrack } from 'svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Book, MailWith, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { Contact } from '../bindings/github.com/risadams/inkling/internal/people/models'
   import type { Met } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import { INKS, fileSize, reason, when } from './lib/accounts'
@@ -154,6 +155,145 @@
   const inkOfPerson = (who: Someone) => inkOf(who.contacts[0]?.account ?? who.met[0]?.account ?? '')
   const groupName = (account: string, id: string) => books[account]?.groups?.find((g) => g.resourceName === id)?.name ?? ''
 
+  // Changing Google Contacts (ADR 0018): only where Google lets Inkling change them, and each
+  // change carries the version read, so one made elsewhere meanwhile is refused, not lost.
+  const STARRED = 'contactGroups/starred'
+  const changes = (account: string) => accounts.find((a) => a.name === account)?.changesContacts ?? false
+  const changeable = $derived(withContacts.filter((a) => a.changesContacts))
+  type Editing = { account: string; resourceName: string; etag: string; name: string; emails: string; phones: string; company: string; title: string; notes: string }
+  let editing = $state<Editing | null>(null)
+  let asking = $state(false)
+  let labelling = $state(false)
+  let newLabel = $state('')
+  let working = $state(false)
+  let problem = $state('')
+  let said = $state('')
+  // The contact a person's changes go to: their first, in an account that may change it.
+  const contactOf = (who: Someone) => who.contacts.find((c) => changes(c.account)) ?? who.contacts[0]
+
+  async function reread(account: string) {
+    books[account] = await Accounts.Contacts(account)
+  }
+  async function doing(what: () => Promise<void>, account: string) {
+    working = true
+    problem = ''
+    said = ''
+    try {
+      await what()
+    } catch (error) {
+      problem = reason(error)
+      // Changed elsewhere: shown as it is now, and nothing is changed.
+      if (/changed elsewhere/.test(problem)) editing = null
+      try {
+        await reread(account)
+      } catch {
+        // The first problem is the one to show.
+      }
+    } finally {
+      working = false
+    }
+  }
+  const lines = (text: string) => text.split('\n').map((l) => l.trim()).filter(Boolean)
+  function startNew(from?: Someone) {
+    const account = changeable[0]?.name ?? withContacts[0]?.name ?? ''
+    asking = labelling = false
+    problem = said = ''
+    editing = {
+      account,
+      resourceName: '',
+      etag: '',
+      name: from && from.name !== from.emails[0] ? from.name : '',
+      emails: from?.emails.join('\n') ?? '',
+      phones: from?.phones.join('\n') ?? '',
+      company: from?.company ?? '',
+      title: from?.title ?? '',
+      notes: from?.notes ?? '',
+    }
+  }
+  function startEdit(who: Someone) {
+    const c = contactOf(who)
+    asking = labelling = false
+    problem = said = ''
+    editing = {
+      account: c.account,
+      resourceName: c.contact.resourceName,
+      etag: c.contact.etag,
+      name: c.contact.name,
+      emails: (c.contact.emails ?? []).join('\n'),
+      phones: (c.contact.phones ?? []).join('\n'),
+      company: c.contact.company,
+      title: c.contact.title,
+      notes: c.contact.notes,
+    }
+  }
+  async function save(e: Editing) {
+    const d = { name: e.name.trim(), emails: lines(e.emails), phones: lines(e.phones), company: e.company.trim(), title: e.title.trim(), notes: e.notes.trim() }
+    if (!d.name && d.emails.length === 0) {
+      problem = 'A contact needs a name or an address.'
+      return
+    }
+    await doing(async () => {
+      const saved = e.resourceName ? await Accounts.ChangeContact(e.account, e.resourceName, e.etag, d) : await Accounts.AddContact(e.account, d)
+      await reread(e.account)
+      editing = null
+      openKey = saved.emails?.[0]?.toLowerCase() ?? `${e.account}/${saved.resourceName}`
+      said = e.resourceName ? 'Changed in Google Contacts.' : `Added to Google Contacts · ${labelFor(e.account)}.`
+    }, e.account)
+  }
+  async function group(who: Someone, id: string, on: boolean) {
+    const c = contactOf(who)
+    await doing(async () => {
+      await Accounts.GroupContact(c.account, c.contact.resourceName, id, on)
+      await reread(c.account)
+    }, c.account)
+  }
+  async function addLabel(who: Someone) {
+    const c = contactOf(who)
+    const name = newLabel.trim()
+    if (!name) return
+    await doing(async () => {
+      const made = await Accounts.AddContactGroup(c.account, name)
+      await Accounts.GroupContact(c.account, c.contact.resourceName, made.resourceName, true)
+      newLabel = ''
+      await reread(c.account)
+    }, c.account)
+  }
+  async function remove(who: Someone) {
+    const c = contactOf(who)
+    await doing(async () => {
+      await Accounts.DeleteContact(c.account, c.contact.resourceName)
+      asking = false
+      await reread(c.account)
+      said = `${c.contact.name || who.name} was deleted from Google Contacts · ${labelFor(c.account)}.`
+    }, c.account)
+  }
+  async function saveCard(who: Someone) {
+    const c: Contact = contactOf(who)?.contact ?? { resourceName: '', etag: '', name: who.name, emails: who.emails, phones: who.phones, company: who.company, title: who.title, notes: who.notes, groups: [], starred: false }
+    problem = said = ''
+    try {
+      const path = await Accounts.SaveContact(c)
+      if (path) said = `Saved as ${path}.`
+    } catch (error) {
+      problem = reason(error)
+    }
+  }
+  async function askAgain(account: string) {
+    problem = ''
+    try {
+      await Accounts.SuggestFromGoogle(account, true)
+    } catch (error) {
+      problem = reason(error)
+    }
+  }
+  // A different person, or none, closes what was open for the last.
+  $effect(() => {
+    void openKey
+    untrack(() => {
+      asking = labelling = false
+      if (editing?.resourceName) editing = null
+    })
+  })
+
   let copied = $state('')
   async function copy(text: string) {
     try {
@@ -210,6 +350,9 @@
       <h1>{title}</h1>
       <span class="meta">{summary}</span>
     </div>
+    {#if withContacts.length}
+      <button class="ib new" aria-label="New person" title="New person" onclick={() => startNew()}><Icon name="plus" /></button>
+    {/if}
     <div class="segments" role="group" aria-label="Order">
       <button aria-pressed={order === 'name'} onclick={() => (order = 'name')}>A to Z</button>
       <button aria-pressed={order === 'lately'} onclick={() => (order = 'lately')}>Lately</button>
@@ -236,13 +379,95 @@
   </ul>
 </section>
 
-{#if opened}
+{#if editing}
+  {@const e = editing}
+  <main class="detail" aria-label={e.resourceName ? `Change ${e.name || 'contact'}` : 'New person'}>
+    <form
+      class="body edit"
+      onsubmit={(ev) => {
+        ev.preventDefault()
+        void save(e)
+      }}
+    >
+      <h2>{e.resourceName ? 'Change contact' : 'New person'}</h2>
+      {#if !e.resourceName && withContacts.length > 1}
+        <div class="field">
+          <label class="meta" for="p-account">Add to</label>
+          <select id="p-account" bind:value={e.account}>
+            {#each withContacts as a (a.name)}<option value={a.name}>Google Contacts · {labelFor(a.name)}</option>{/each}
+          </select>
+        </div>
+      {/if}
+      {#if !changes(e.account)}
+        <p class="problem small" role="alert">Google lets Inkling read the contacts of {labelFor(e.account)}, not change them. <button type="button" class="link" onclick={() => void askAgain(e.account)}>Ask Google again</button></p>
+      {/if}
+      <div class="field"><label class="meta" for="p-name">Name</label><input id="p-name" bind:value={e.name} autocomplete="off" /></div>
+      <div class="pair">
+        <div class="field"><label class="meta" for="p-title">Title</label><input id="p-title" bind:value={e.title} autocomplete="off" /></div>
+        <div class="field"><label class="meta" for="p-company">Company</label><input id="p-company" bind:value={e.company} autocomplete="off" /></div>
+      </div>
+      <div class="pair">
+        <div class="field"><label class="meta" for="p-emails">Addresses, one a line</label><textarea id="p-emails" rows="3" bind:value={e.emails}></textarea></div>
+        <div class="field"><label class="meta" for="p-phones">Phones, one a line</label><textarea id="p-phones" rows="3" bind:value={e.phones}></textarea></div>
+      </div>
+      <div class="field"><label class="meta" for="p-notes">Notes</label><textarea id="p-notes" rows="4" bind:value={e.notes}></textarea></div>
+      {#if problem}<p class="problem small" role="alert">{problem}</p>{/if}
+      <span class="buttons">
+        <button class="primary" type="submit" disabled={working || !changes(e.account)}>{e.resourceName ? 'Save' : 'Add to Google Contacts'}</button>
+        <button class="quiet" type="button" onclick={() => (editing = null)}>Cancel</button>
+      </span>
+    </form>
+  </main>
+{:else if opened}
   {@const who = opened}
+  {@const contact = contactOf(who)}
+  {@const canChange = contact ? changes(contact.account) : false}
   <main class="detail" aria-label={who.name}>
     <div class="bar" role="toolbar" aria-label="Person">
+      {#if contact}
+        <button class="quiet" disabled={!canChange || working} onclick={() => startEdit(who)}><Icon name="pen" />Edit</button>
+        <button class="quiet" disabled={!canChange || working} aria-expanded={labelling} onclick={() => (labelling = !labelling)}><Icon name="tag" />Labels</button>
+        <button class="ib star-button" disabled={!canChange || working} aria-label="Starred" aria-pressed={contact.contact.starred} title={contact.contact.starred ? 'Starred' : 'Star'} onclick={() => void group(who, STARRED, !contact.contact.starred)}><Icon name="star" /></button>
+      {:else if changeable.length}
+        <button class="quiet" disabled={working} onclick={() => startNew(who)}><Icon name="plus" />Add to Google Contacts</button>
+      {/if}
+      <span class="sep" aria-hidden="true"></span>
+      <button class="ib" aria-label="Save as a .vcf file" title="Save as a .vcf file" onclick={() => void saveCard(who)}><Icon name="download" /></button>
+      {#if contact}
+        <button class="ib" disabled={!canChange || working} aria-label="Delete" title="Delete" onclick={() => (asking = true)}><Icon name="trash" /></button>
+      {/if}
       <button class="ib close" aria-label="Close" title="Close" onclick={() => (openKey = '')}><Icon name="close" /></button>
     </div>
     <div class="body">
+      {#if contact && !canChange}
+        <p class="note small">Google lets Inkling read the contacts of {labelFor(contact.account)}, not change them. <button class="link" onclick={() => void askAgain(contact.account)}>Ask Google again</button></p>
+      {/if}
+      {#if asking && contact}
+        <div class="asking" role="alertdialog" aria-label="Delete this contact?">
+          <p>Delete {contact.contact.name || who.name} from Google Contacts · {labelFor(contact.account)}? The mail with them stays on this computer.</p>
+          <span class="buttons"><button class="primary" disabled={working} onclick={() => void remove(who)}>Delete</button><button class="quiet" onclick={() => (asking = false)}>Keep</button></span>
+        </div>
+      {/if}
+      {#if labelling && contact}
+        <div class="labels" role="group" aria-label="Labels">
+          {#each books[contact.account]?.groups ?? [] as g (g.resourceName)}
+            {@const on = (contact.contact.groups ?? []).includes(g.resourceName)}
+            <label class="check"><input type="checkbox" checked={on} disabled={working} onchange={() => void group(who, g.resourceName, !on)} />{g.name}</label>
+          {/each}
+          <form
+            class="new-label"
+            onsubmit={(ev) => {
+              ev.preventDefault()
+              void addLabel(who)
+            }}
+          >
+            <input aria-label="New label" placeholder="New label" bind:value={newLabel} autocomplete="off" />
+            <button class="quiet" type="submit" disabled={working || !newLabel.trim()}>Add</button>
+          </form>
+        </div>
+      {/if}
+      {#if problem}<p class="problem small" role="alert">{problem}</p>{/if}
+      {#if said}<p class="said small" role="status">{said}</p>{/if}
       <div class="top">
         <span class="avatar big" style:--of={inkOfPerson(who)} aria-hidden="true">{initial(who)}</span>
         <div class="named">
@@ -331,6 +556,7 @@
   </main>
 {:else}
   <main class="detail empty" aria-label="Person">
+    {#if said}<p class="said small" role="status">{said}</p>{/if}
     {#if withContacts.length === 0 && ready.some((a) => a.kind === 'google')}
       <p>People shows everyone in the mail kept on this computer. To see your Google Contacts too, turn them on for an account in Settings.</p>
       <button class="quiet" onclick={openSettings}>Open Accounts in Settings</button>
@@ -518,6 +744,89 @@
   }
   .close {
     margin-left: auto;
+  }
+  .bar {
+    gap: 4px;
+  }
+  .bar .quiet {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sep {
+    width: 1px;
+    height: 20px;
+    margin: 0 6px;
+    background: var(--paper-edge);
+  }
+  .star-button[aria-pressed='true'] {
+    color: var(--warning);
+  }
+  .new {
+    flex: none;
+  }
+  .edit {
+    gap: 14px;
+    max-width: 640px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .edit input,
+  .edit select,
+  .edit textarea,
+  .new-label input {
+    font: inherit;
+  }
+  .edit textarea {
+    resize: vertical;
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+  .asking {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--danger);
+    border-radius: var(--r-md);
+  }
+  .asking p,
+  .note,
+  .said {
+    margin: 0;
+  }
+  .note,
+  .said {
+    color: var(--ink-soft);
+  }
+  .labels {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    padding: 12px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .new-label {
+    display: flex;
+    gap: 6px;
   }
   .body {
     flex: 1 1 0;

@@ -135,3 +135,8 @@ func TestTheWholeBookIsRead(t *testing.T) {
 		t.Errorf("groups %+v, %v", groups, err)
 	}
 }
+
+// newBook is a book with Google's own Starred group, as every account has.
+func newBook() *peopletest.People {
+	return peopletest.New(ada).WithGroups(peopletest.Group{ResourceName: people.Starred, Name: "Starred", System: true})
+}

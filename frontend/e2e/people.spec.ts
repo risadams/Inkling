@@ -1,7 +1,19 @@
 import { CLIENT, account, conversation, listing } from './helpers'
 import { expect, test } from './support'
 
-const contact = (over: Record<string, unknown>) => ({ resourceName: 'people/c1', etag: 'e1', name: '', emails: [], phones: [], company: '', title: '', notes: '', groups: [], starred: false, ...over })
+interface Contact {
+  resourceName: string
+  etag: string
+  name: string
+  emails: string[]
+  phones: string[]
+  company: string
+  title: string
+  notes: string
+  groups: string[]
+  starred: boolean
+}
+const contact = (over: Partial<Contact>): Contact => ({ resourceName: 'people/c1', etag: 'e1', name: '', emails: [], phones: [], company: '', title: '', notes: '', groups: [], starred: false, ...over })
 const day = 86_400_000
 
 test('People: everyone from the mail and Google Contacts, one person beside them', async ({ page, open, errors }) => {
@@ -79,5 +91,115 @@ test('People searches, and asks for Google Contacts where they are off', async (
   expect(backend.calls.some((c) => c[0] === 'accounts.Contacts')).toBe(false)
   await page.getByRole('navigation', { name: 'People by where they come from' }).getByRole('button', { name: 'Show its Google Contacts' }).click()
   await expect(page.getByRole('main', { name: 'Settings' }).getByRole('heading', { level: 1 })).toHaveText('Accounts')
+  expect(errors).toEqual([])
+})
+
+test('People changes Google Contacts: add, edit, star, label, save as .vcf and delete', async ({ page, open, errors }) => {
+  let book: Contact[] = [contact({ name: 'Maya Okafor', emails: ['maya@example.com'], company: 'Harbour Books' })]
+  let groups = [{ resourceName: 'contactGroups/clients', name: 'Clients', members: 0 }]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', people: true, changesContacts: true })] }),
+    'accounts.List': () => listing([]),
+    'accounts.Everyone': () => [{ name: 'Jonas Weber', email: 'jonas@example.org', messages: 3, last: Date.now(), wrote: true }],
+    'accounts.Contacts': () => ({ contacts: book, groups }),
+    'accounts.With': () => ({ conversations: [], files: [] }),
+    'accounts.AddContact': (_: string, d: Partial<Contact>) => {
+      const made = contact({ ...d, resourceName: 'people/c9', etag: 'e9' })
+      book = [...book, made]
+      return made
+    },
+    'accounts.ChangeContact': (_: string, name: string, etag: string, d: Partial<Contact>) => {
+      book = book.map((c) => (c.resourceName === name && c.etag === etag ? contact({ ...c, ...d, etag: etag + '+' }) : c))
+      return book.find((c) => c.resourceName === name)
+    },
+    'accounts.GroupContact': (_: string, name: string, group: string, on: boolean) => {
+      book = book.map((c) =>
+        c.resourceName !== name ? c : group === 'contactGroups/starred' ? { ...c, starred: on } : { ...c, groups: on ? [...c.groups, group] : c.groups.filter((g) => g !== group) },
+      )
+    },
+    'accounts.AddContactGroup': (_: string, name: string) => {
+      const g = { resourceName: 'contactGroups/new', name, members: 0 }
+      groups = [...groups, g]
+      return g
+    },
+    'accounts.DeleteContact': (_: string, name: string) => {
+      book = book.filter((c) => c.resourceName !== name)
+    },
+    'accounts.SaveContact': () => 'C:/Users/user/Documents/Maya Okafor.vcf',
+  })
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'People' }).click()
+  const list = page.getByRole('region', { name: 'People' })
+
+  // Someone from the mail, added to Google Contacts.
+  await list.getByRole('button', { name: /Jonas Weber/ }).click()
+  await page.getByRole('main', { name: 'Jonas Weber' }).getByRole('button', { name: 'Add to Google Contacts' }).click()
+  const form = page.getByRole('main', { name: 'New person' })
+  await expect(form.getByLabel('Name')).toHaveValue('Jonas Weber')
+  await expect(form.getByLabel('Addresses, one a line')).toHaveValue('jonas@example.org')
+  await form.getByLabel('Company').fill('Lantern Rail')
+  await form.getByRole('button', { name: 'Add to Google Contacts' }).click()
+  const jonas = page.getByRole('main', { name: 'Jonas Weber' })
+  await expect(jonas.getByRole('status')).toHaveText(/Added to Google Contacts/)
+  await expect(jonas.getByText('Lantern Rail')).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.AddContact', 'a0123456789', { name: 'Jonas Weber', emails: ['jonas@example.org'], phones: [], company: 'Lantern Rail', title: '', notes: '' }])
+
+  // Edited, carrying the version read.
+  await list.getByRole('button', { name: /Maya Okafor/ }).click()
+  const maya = page.getByRole('main', { name: 'Maya Okafor' })
+  await maya.getByRole('button', { name: 'Edit' }).click()
+  const change = page.getByRole('main', { name: 'Change Maya Okafor' })
+  await change.getByLabel('Title').fill('Production editor')
+  await change.getByLabel('Notes').fill('Friday means Friday.')
+  await change.getByRole('button', { name: 'Save' }).click()
+  await expect(maya.getByText('Production editor, Harbour Books')).toBeVisible()
+  await expect(maya.getByText('Friday means Friday.')).toBeVisible()
+  expect(backend.calls.find((c) => c[0] === 'accounts.ChangeContact')?.slice(3, 4)).toEqual(['e1'])
+
+  // Starred, and labelled with a label of its own.
+  await maya.getByRole('button', { name: 'Starred' }).click()
+  await expect(maya.getByRole('button', { name: 'Starred' })).toHaveAttribute('aria-pressed', 'true')
+  await maya.getByRole('button', { name: 'Labels' }).click()
+  const labels = maya.getByRole('group', { name: 'Labels' })
+  await labels.getByRole('checkbox', { name: 'Clients' }).check()
+  await expect(labels.getByRole('checkbox', { name: 'Clients' })).toBeChecked()
+  await labels.getByRole('textbox', { name: 'New label' }).fill('Printers')
+  await labels.getByRole('button', { name: 'Add' }).click()
+  await expect(labels.getByRole('checkbox', { name: 'Printers' })).toBeChecked()
+  await expect(page.getByRole('navigation', { name: 'People by where they come from' }).getByRole('button', { name: /Printers/ })).toBeVisible()
+
+  // Saved as a card.
+  await maya.getByRole('button', { name: 'Save as a .vcf file' }).click()
+  await expect(maya.getByRole('status')).toHaveText('Saved as C:/Users/user/Documents/Maya Okafor.vcf.')
+
+  // Deleted, once asked.
+  await maya.getByRole('button', { name: 'Delete' }).click()
+  const ask = maya.getByRole('alertdialog', { name: 'Delete this contact?' })
+  await expect(ask).toContainText('Delete Maya Okafor from Google Contacts')
+  await ask.getByRole('button', { name: 'Keep' }).click()
+  await expect(ask).toBeHidden()
+  await maya.getByRole('button', { name: 'Delete' }).click()
+  await ask.getByRole('button', { name: 'Delete' }).click()
+  await expect(list.getByRole('button', { name: /Maya Okafor/ })).toBeHidden()
+  await expect(page.getByRole('status').filter({ hasText: 'was deleted from Google Contacts' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('People with contacts that may only be read offers to ask Google again', async ({ page, open, errors }) => {
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', people: true })] }),
+    'accounts.List': () => listing([]),
+    'accounts.Everyone': () => [],
+    'accounts.Contacts': () => ({ contacts: [contact({ name: 'Maya Okafor', emails: ['maya@example.com'] })], groups: [] }),
+    'accounts.With': () => ({ conversations: [], files: [] }),
+    'accounts.SuggestFromGoogle': () => account({ stage: 'done', people: true, changesContacts: true }),
+  })
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'People' }).click()
+  await page.getByRole('region', { name: 'People' }).getByRole('button', { name: /Maya Okafor/ }).click()
+  const maya = page.getByRole('main', { name: 'Maya Okafor' })
+  await expect(maya.getByRole('button', { name: 'Edit' })).toBeDisabled()
+  await expect(maya.getByRole('button', { name: 'Delete' })).toBeDisabled()
+  await expect(maya.getByText(/not change them/)).toBeVisible()
+  await maya.getByRole('button', { name: 'Ask Google again' }).click()
+  await expect.poll(() => backend.calls.some((c) => c[0] === 'accounts.SuggestFromGoogle' && c[2] === true)).toBe(true)
   expect(errors).toEqual([])
 })

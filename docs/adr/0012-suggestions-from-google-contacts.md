@@ -1,6 +1,6 @@
 # 0012 — Suggestions from Google Contacts are an opt-in
 
-- Status: Accepted
+- Status: Accepted; its permission widened by [ADR 0018](0018-changing-google-contacts.md)
 - Date: 2026-12-12
 
 ## Context

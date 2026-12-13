@@ -12,10 +12,13 @@ export type {
     Check,
     EventsRead,
     Folder,
+    Imported,
     Invitation,
     Listing,
     MailWith,
     Message,
+    OwnPGPKey,
+    PGPKeys,
     Quota,
     Server,
     SettingsRead,
@@ -23,5 +26,6 @@ export type {
     State,
     Status,
     TaskList,
+    TheirPGPKey,
     Unsubscribing
 } from "./models.js";

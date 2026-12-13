@@ -26,6 +26,7 @@ import (
 	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/mailsync"
 	"github.com/risadams/inkling/internal/people"
+	"github.com/risadams/inkling/internal/pgp"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
@@ -115,6 +116,9 @@ type Service struct {
 	started bool
 	shown   map[string][]string // the frames of the conversation open now in each view (OpenIn)
 	held    map[string]heldFile // files picked to attach, by the ID the page knows them by
+	// unlocked holds the OpenPGP keys unlocked in this session, by account and fingerprint
+	// (ADR 0017): in memory only.
+	unlocked map[string]*pgp.Key
 	// calendarShown says the calendar view is open: calendars over CalDAV are read more often.
 	calendarShown atomic.Bool
 }
@@ -142,7 +146,7 @@ func New(o Options) *Service {
 	if o.IMAPEvery == 0 {
 		o.IMAPEvery = 2 * time.Minute
 	}
-	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}}
+	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}, unlocked: map[string]*pgp.Key{}}
 }
 
 // Start reads the list of accounts and resumes each one's sync. It is a function, not a
@@ -403,6 +407,11 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	a, ok := s.book.byName(name)
 	y := s.syncs[name]
 	delete(s.syncs, name)
+	for k := range s.unlocked {
+		if strings.HasPrefix(k, name+"\x00") {
+			delete(s.unlocked, k)
+		}
+	}
 	s.mu.Unlock()
 	if !ok {
 		return fmt.Errorf("there is no account %q", name)

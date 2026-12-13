@@ -197,6 +197,29 @@ CREATE TABLE IF NOT EXISTS scheduled (
 	missed  INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 `,
+	// 13: OpenPGP keys (ADR 0017). The account's own, each armored under its own passphrase,
+	// with when it was added and whether it is the one that signs and goes out in Autocrypt
+	// headers. Other people's public keys, by the address each is for: how far it is trusted
+	// ("imported", "seen" in their own signed mail, or "verified" by the user), whether they
+	// asked for encrypted mail (Autocrypt's prefer-encrypt=mutual), and when it was last seen
+	// or added, in Unix seconds.
+	`
+CREATE TABLE IF NOT EXISTS pgp_own (
+	fingerprint TEXT PRIMARY KEY,
+	private     TEXT NOT NULL,
+	added_s     INTEGER NOT NULL,
+	chosen      INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE IF NOT EXISTS pgp_keys (
+	address     TEXT NOT NULL,
+	fingerprint TEXT NOT NULL,
+	public      TEXT NOT NULL,
+	trust       TEXT NOT NULL CHECK (trust IN ('imported', 'seen', 'verified')),
+	mutual      INTEGER NOT NULL DEFAULT 0,
+	seen_s      INTEGER NOT NULL,
+	PRIMARY KEY (address, fingerprint)
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

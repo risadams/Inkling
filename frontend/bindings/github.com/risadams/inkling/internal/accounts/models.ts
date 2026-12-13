@@ -133,6 +133,14 @@ export interface Folder {
 }
 
 /**
+ * Imported says how many keys an import kept, of each kind.
+ */
+export interface Imported {
+    "own": number;
+    "theirs": number;
+}
+
+/**
  * Invitation is an event a message invites the account to, so that it may be answered where
  * the invitation is read.
  */
@@ -224,6 +232,42 @@ export interface Message {
      * way to, or the user sent it.
      */
     "unsubscribe": Unsubscribing | null;
+}
+
+/**
+ * OwnPGPKey is one of an account's own keys, as the page shows it.
+ */
+export interface OwnPGPKey {
+    "fingerprint": string;
+    "addresses": string[] | null;
+
+    /**
+     * RFC 3339
+     */
+    "created": string;
+
+    /**
+     * Chosen is the key the account signs with and sends in its Autocrypt headers.
+     */
+    "chosen": boolean;
+
+    /**
+     * Unlocked says its passphrase was given in this session.
+     */
+    "unlocked": boolean;
+
+    /**
+     * Usable says it can still sign and be encrypted to: it isn't revoked or expired.
+     */
+    "usable": boolean;
+}
+
+/**
+ * PGPKeys is the keys an account holds.
+ */
+export interface PGPKeys {
+    "own": OwnPGPKey[] | null;
+    "theirs": TheirPGPKey[] | null;
 }
 
 /**
@@ -381,6 +425,34 @@ export interface TaskList {
     "id": string;
     "title": string;
     "tasks": tasks$0.Task[] | null;
+}
+
+/**
+ * TheirPGPKey is someone else's public key held by an account, for one of their addresses.
+ */
+export interface TheirPGPKey {
+    "address": string;
+    "fingerprint": string;
+
+    /**
+     * Trust is "seen" (in their own signed mail), "imported" or "verified".
+     */
+    "trust": string;
+
+    /**
+     * Mutual says they asked for encrypted mail.
+     */
+    "mutual": boolean;
+
+    /**
+     * RFC 3339
+     */
+    "seen": string;
+
+    /**
+     * Usable says mail can be encrypted to it: it isn't revoked or expired.
+     */
+    "usable": boolean;
 }
 
 /**

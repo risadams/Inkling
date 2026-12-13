@@ -173,6 +173,13 @@ export function CheckAccess(name: string): $CancellablePromise<$models.Check> {
 }
 
 /**
+ * ChoosePGPKey makes one of the account's keys the one it signs with.
+ */
+export function ChoosePGPKey(name: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(2875744804, name, fingerprint);
+}
+
+/**
  * CleanPaste makes what is pasted into the composer as HTML fit to write in: it passes the
  * cleaner that received mail passes, and is made the plain HTML that Inkling sends.
  */
@@ -324,6 +331,15 @@ export function ExportMessage(name: string, threadID: string, messageID: string)
 }
 
 /**
+ * ExportPGPKey gives one of the account's keys, armored: its public half, or, with secret, the
+ * whole key under its passphrase, which the page asks about first (ADR 0017). Other people's
+ * keys export their public half.
+ */
+export function ExportPGPKey(name: string, fingerprint: string, secret: boolean): $CancellablePromise<string> {
+    return $Call.ByID(3814835771, name, fingerprint, secret);
+}
+
+/**
  * Filters lists the account's Gmail filters, asking Gmail each time.
  */
 export function Filters(name: string): $CancellablePromise<gmail$0.Filter[] | null> {
@@ -343,6 +359,13 @@ export function Folders(name: string): $CancellablePromise<$models.Folder[] | nu
  */
 export function ForgetCalendars(name: string): $CancellablePromise<$models.Status> {
     return $Call.ByID(2397529125, name);
+}
+
+/**
+ * ForgetPGPKey forgets a key held for someone's address.
+ */
+export function ForgetPGPKey(name: string, address: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(1899442832, name, address, fingerprint);
 }
 
 /**
@@ -378,6 +401,15 @@ export function GroupContact(name: string, resourceName: string, group: string, 
  */
 export function Identities(name: string): $CancellablePromise<mail$0.Identity[] | null> {
     return $Call.ByID(2648502545, name);
+}
+
+/**
+ * ImportPGPKeys keeps every key in text: private keys as the account's own, as they are, under
+ * their own passphrases, and public keys as other people's, for each address they name. A
+ * public key the account already holds as its own, or that names no address, is passed over.
+ */
+export function ImportPGPKeys(name: string, text: string): $CancellablePromise<$models.Imported> {
+    return $Call.ByID(1934590721, name, text);
 }
 
 /**
@@ -417,6 +449,22 @@ export function List(name: string, folder: string, after: string, limit: number)
  */
 export function ListMessages(name: string, folder: string, after: string, limit: number): $CancellablePromise<$models.Listing> {
     return $Call.ByID(2123979107, name, folder, after, limit);
+}
+
+/**
+ * LockPGPKeys forgets every key unlocked in this session, in every account.
+ */
+export function LockPGPKeys(): $CancellablePromise<void> {
+    return $Call.ByID(1390761203);
+}
+
+/**
+ * MakePGPKey makes a key for the account's address, under passphrase, named who, and keeps it.
+ * The key it makes is unlocked for the session. Losing it loses the mail encrypted to it: the
+ * page says so, and offers to export it at once (ADR 0017).
+ */
+export function MakePGPKey(name: string, who: string, passphrase: string): $CancellablePromise<$models.OwnPGPKey> {
+    return $Call.ByID(1710202259, name, who, passphrase);
 }
 
 /**
@@ -478,6 +526,13 @@ export function OpenServerHelp(address: string): $CancellablePromise<void> {
  */
 export function Original(name: string, messageID: string): $CancellablePromise<mail$0.Line[] | null> {
     return $Call.ByID(1756176328, name, messageID);
+}
+
+/**
+ * PGPKeys lists an account's own keys and the keys it holds for other people.
+ */
+export function PGPKeys(name: string): $CancellablePromise<$models.PGPKeys> {
+    return $Call.ByID(1842693346, name);
 }
 
 /**
@@ -558,6 +613,14 @@ export function Refresh(name: string): $CancellablePromise<void> {
  */
 export function Remove(name: string): $CancellablePromise<void> {
     return $Call.ByID(3814418367, name);
+}
+
+/**
+ * RemovePGPKey forgets one of the account's own keys, and its unlocked copy. Mail encrypted to
+ * it can't be read after: the page asks first.
+ */
+export function RemovePGPKey(name: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(1523073681, name, fingerprint);
 }
 
 /**
@@ -816,6 +879,14 @@ export function TaskLists(name: string): $CancellablePromise<$models.TaskList[] 
 }
 
 /**
+ * UnlockPGPKey unlocks one of the account's keys with its passphrase, for the rest of the
+ * session.
+ */
+export function UnlockPGPKey(name: string, fingerprint: string, passphrase: string): $CancellablePromise<void> {
+    return $Call.ByID(1069526061, name, fingerprint, passphrase);
+}
+
+/**
  * Unsnooze brings a snoozed conversation back to the Inbox now, as it is.
  */
 export function Unsnooze(name: string, threadID: string): $CancellablePromise<void> {
@@ -864,6 +935,13 @@ export function UseFilters(name: string, on: boolean): $CancellablePromise<$mode
  */
 export function UseTasks(name: string, on: boolean): $CancellablePromise<$models.Status> {
     return $Call.ByID(444318740, name, on);
+}
+
+/**
+ * VerifyPGPKey records that the user compared someone's key with them and it matched.
+ */
+export function VerifyPGPKey(name: string, address: string, fingerprint: string): $CancellablePromise<void> {
+    return $Call.ByID(1272454092, name, address, fingerprint);
 }
 
 /**

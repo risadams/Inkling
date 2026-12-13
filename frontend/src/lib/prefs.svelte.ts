@@ -4,6 +4,7 @@
 // beside it.
 
 import { SECOND_ZONE, knownZone } from './calendar'
+import { readLooks, type AccountLook } from './accountLook'
 import { MESSAGE_TEXT, TEXT_SIZES, ZOOM, okFont, okMessageText, okZoom, type TextSize } from './type'
 
 /** How long a message sent is held, to take it back, in seconds; 0 is off. */
@@ -30,6 +31,8 @@ export interface Prefs {
   font: string
   /** The size a message's own text starts from, in pixels. */
   messageText: number
+  /** Each account's name and rail icon, by its own name for itself (lib/accountLook.ts). */
+  accounts: Record<string, AccountLook>
   /** How long a message sent is held first. */
   hold: number
   /** Whether the inbox is split into Gmail's tabs. */
@@ -58,6 +61,7 @@ const KEPT: { [K in keyof Prefs]: { key: string; write: (v: Prefs[K]) => string;
   text: { key: 'inkling.look.text', write: String, read: one(TEXT_SIZES, 'default') },
   font: { key: 'inkling.look.font', write: String, read: (s) => (s && okFont(s) ? s : 'theme') },
   messageText: { key: 'inkling.look.message-text', write: String, read: (s) => (okMessageText(Number(s)) ? Number(s) : MESSAGE_TEXT.start) },
+  accounts: { key: 'inkling.accounts.look', write: (looks) => JSON.stringify(looks), read: readLooks },
   hold: {
     key: 'inkling.send.hold',
     write: String,
@@ -84,6 +88,7 @@ export function readPrefs(store: Pick<Storage, 'getItem'>): Prefs {
     text: read('text'),
     font: read('font'),
     messageText: read('messageText'),
+    accounts: read('accounts'),
     hold: read('hold'),
     tabs: read('tabs'),
     conversations: read('conversations'),

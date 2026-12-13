@@ -177,3 +177,43 @@ test('sizes the app, its letters, its font and the mail read', async ({ page, op
   await expect(settings.getByRole('group', { name: 'Message text' })).toContainText('16 px')
   expect(errors).toEqual([])
 })
+
+test("names an account and changes its icon in the rail", async ({ page, open, errors }) => {
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done', email: 'you@example.org' }), account({ name: 'b1', kind: 'imap', stage: 'done', email: 'me@example.com' })] }),
+    'accounts.List': () => listing([]),
+  })
+  const rail = page.getByRole('button', { name: 'you@example.org', exact: true })
+  // Gmail's own icon to start with, and the address for a name.
+  await expect(rail.locator('svg')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Accounts' }).click()
+  const first = page.getByRole('group', { name: 'you@example.org' })
+  await expect(first.getByRole('group', { name: 'Icon in the rail' }).getByRole('button', { name: "Gmail's own" })).toHaveAttribute('aria-pressed', 'true')
+
+  await first.getByRole('textbox', { name: 'Name' }).fill('Work')
+  await first.getByRole('textbox', { name: 'Name' }).press('Enter')
+  await expect(page.getByText('you@example.org is now called Work.')).toBeVisible()
+  const work = page.getByRole('button', { name: 'Work', exact: true })
+  await first.getByRole('button', { name: 'Its initial' }).click()
+  await first.getByRole('button', { name: 'Home' }).click()
+  await page.getByRole('main', { name: 'Settings' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(first.getByRole('button', { name: 'Its initial' })).toHaveAttribute('aria-pressed', 'true')
+
+  // Other mail has its own to start with.
+  await page.getByRole('group', { name: 'me@example.com' }).getByRole('button', { name: 'me@example.com' }).click()
+  await expect(page.getByRole('group', { name: 'me@example.com' }).getByRole('button', { name: "Other mail's own" })).toHaveAttribute('aria-pressed', 'true')
+
+  // In the rail, by its name, wearing its initial.
+  await closeSettings(page)
+  await expect(work).toHaveText('W')
+  await expect(work).toHaveAttribute('title', 'Work · you@example.org')
+
+  // Kept on this computer.
+  await page.reload()
+  await backend.handOver()
+  await expect(work).toHaveText('W')
+  await work.click()
+  await expect(page.getByRole('heading', { level: 2, name: 'Work' })).toBeVisible()
+  expect(errors).toEqual([])
+})

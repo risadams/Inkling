@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"path"
 	"slices"
 	"strconv"
@@ -33,6 +34,9 @@ var (
 	ErrRefused = errors.New("caldav: the server doesn't let the account change that calendar")
 	// ErrGone says the event is no longer on the server.
 	ErrGone = errors.New("caldav: the event is no longer on the server")
+	// ErrNoScheduling says the server doesn't send invitations itself (RFC 6638), so no one
+	// can be invited through it: Inkling doesn't send them by mail instead (ADR 0016).
+	ErrNoScheduling = errors.New("caldav: the server doesn't send invitations")
 	// ErrGoogleOnly says the draft asks for what only Google's calendars have.
 	ErrGoogleOnly = errors.New("caldav: only a Google calendar makes video calls, time out of office or for focus, and working locations")
 )
@@ -45,6 +49,9 @@ const prodID = "-//Inkling//Inkling//EN"
 func (p *Provider) Create(ctx context.Context, calendarID string, d calendar.Draft) (calendar.Event, error) {
 	if d.Kind != "" || d.Meeting {
 		return calendar.Event{}, ErrGoogleOnly
+	}
+	if err := p.mayInvite(ctx, nil, d.Guests); err != nil {
+		return calendar.Event{}, err
 	}
 	uid, err := newUID()
 	if err != nil {
@@ -101,6 +108,9 @@ func (p *Provider) Update(ctx context.Context, calendarID, name, key string, d c
 		} else if master.Props.Get(ical.PropRecurrenceRule) != nil {
 			// Every time moves as the first does: the times changed alone stay as they are.
 			d.Repeat = ""
+		}
+		if err := p.mayInvite(ctx, target, d.Guests); err != nil {
+			return err
 		}
 		if err := apply(target, d, p.cfg.Address, key == ""); err != nil {
 			return err
@@ -197,6 +207,68 @@ func (p *Provider) Respond(ctx context.Context, calendarID, name, key, response 
 		}
 		return nil
 	})
+}
+
+// mayInvite says whether guests may be invited to an event, as it was: those it already has
+// may stay, but anyone new is invited by the server, so only where it schedules.
+func (p *Provider) mayInvite(ctx context.Context, was *ical.Component, guests []string) error {
+	for _, g := range guests {
+		known := false
+		if was != nil {
+			for _, a := range was.Props.Values(ical.PropAttendee) {
+				if strings.EqualFold(personOf(&a, "").Email, strings.TrimSpace(g)) {
+					known = true
+				}
+			}
+		}
+		if known {
+			continue
+		}
+		schedules, err := p.schedules(ctx)
+		if err != nil {
+			return err
+		}
+		if !schedules {
+			return ErrNoScheduling
+		}
+		return nil
+	}
+	return nil
+}
+
+// schedules says whether the server sends invitations and answers itself, as its DAV header
+// says (calendar-auto-schedule, RFC 6638): asked once.
+func (p *Provider) schedules(ctx context.Context) (bool, error) {
+	p.mu.Lock()
+	known, does := p.scheduleKnown, p.scheduling
+	p.mu.Unlock()
+	if known {
+		return does, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodOptions, p.home.String(), nil)
+	if err != nil {
+		return false, err
+	}
+	resp, err := p.signed.Do(req)
+	if err != nil {
+		return false, err
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return false, fmt.Errorf("caldav: %s answered %s", p.home.Host, resp.Status)
+	}
+	does = false
+	for _, h := range resp.Header.Values("DAV") {
+		for part := range strings.SplitSeq(h, ",") {
+			if strings.EqualFold(strings.TrimSpace(part), "calendar-auto-schedule") {
+				does = true
+			}
+		}
+	}
+	p.mu.Lock()
+	p.scheduleKnown, p.scheduling = true, does
+	p.mu.Unlock()
+	return does, nil
 }
 
 // rewrite reads an event's object, changes it by change, and puts it back if it is still as

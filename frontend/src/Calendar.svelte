@@ -63,6 +63,12 @@
   const changeable = (e: Shown) => e.organiser.self && writableIn(e.account).some((c) => c.id === e.calendarId)
   const writable = $derived(writableIn(account))
 
+  // While the calendar is open, calendars over CalDAV are read every minute (ADR 0016).
+  $effect(() => {
+    void Accounts.CalendarShown(true).catch(() => {})
+    return () => void Accounts.CalendarShown(false).catch(() => {})
+  })
+
   // Bumped to read the week again at once, as after answering an invitation.
   let reread = $state(0)
   $effect(() => {

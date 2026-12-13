@@ -418,3 +418,26 @@ func TestExportWritesTheCalendarWhole(t *testing.T) {
 		t.Errorf("exported:\n%s", file)
 	}
 }
+
+func TestNoOneNewIsInvitedWhereTheServerDoesntSchedule(t *testing.T) {
+	s := workServer()
+	s.NoScheduling()
+	p := writer(t, s)
+	ctx := context.Background()
+	d := calendar.Draft{Summary: "Tea", Start: "2026-12-08T14:00:00Z", End: "2026-12-08T15:00:00Z", TimeZone: "UTC"}
+	if _, err := p.Create(ctx, home, calendar.Draft{Summary: d.Summary, Start: d.Start, End: d.End, TimeZone: d.TimeZone, Guests: []string{"ann@example.com"}}); !errors.Is(err, caldav.ErrNoScheduling) {
+		t.Errorf("inviting someone: %v", err)
+	}
+	if _, err := p.Create(ctx, home, d); err != nil {
+		t.Errorf("an event of one's own: %v", err)
+	}
+	// Those already invited stay; someone new isn't.
+	keep := calendar.Draft{Summary: "Stand-up", Start: "2026-12-08T09:30:00Z", End: "2026-12-08T09:45:00Z", TimeZone: "Europe/London", Guests: []string{"boss@example.com", "USER@example.com"}}
+	if _, err := p.Update(ctx, home, "standup.ics", "20261208T093000Z", keep); err != nil {
+		t.Errorf("keeping the guests: %v", err)
+	}
+	keep.Guests = append(keep.Guests, "ann@example.com")
+	if _, err := p.Update(ctx, home, "standup.ics", "20261209T093000Z", keep); !errors.Is(err, caldav.ErrNoScheduling) {
+		t.Errorf("inviting someone new: %v", err)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/risadams/inkling/internal/caldav"
@@ -53,6 +54,9 @@ type Options struct {
 	// servers have no history of changes for Inkling to ask for yet, so each time the window
 	// kept is read whole (ADR 0016).
 	CalDAVEvery time.Duration
+	// CalDAVShownEvery is how often they are read while the calendar view is open: a minute
+	// when zero. Only what changed is read, so it costs little.
+	CalDAVShownEvery time.Duration
 	// Frames shows message bodies (internal/frame). Required for Open.
 	Frames Framer
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
@@ -111,6 +115,8 @@ type Service struct {
 	started bool
 	shown   map[string][]string // the frames of the conversation open now in each view (OpenIn)
 	held    map[string]heldFile // files picked to attach, by the ID the page knows them by
+	// calendarShown says the calendar view is open: calendars over CalDAV are read more often.
+	calendarShown atomic.Bool
 }
 
 // New makes a Service. Nothing starts until Start.
@@ -123,6 +129,9 @@ func New(o Options) *Service {
 	}
 	if o.CalDAVEvery == 0 {
 		o.CalDAVEvery = 5 * time.Minute
+	}
+	if o.CalDAVShownEvery == 0 {
+		o.CalDAVShownEvery = time.Minute
 	}
 	if o.Retry == 0 {
 		o.Retry = 30 * time.Second
@@ -503,7 +512,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	// The calendars are kept alongside, from the start: they are small, and quick to read.
 	calendarCtx, stopCalendars := context.WithCancel(ctx)
 	var following sync.WaitGroup
-	following.Go(func() { s.followCalendars(calendarCtx, y, db, s.o.CalendarEvery) })
+	following.Go(func() { s.followCalendars(calendarCtx, y, db, func() time.Duration { return s.o.CalendarEvery }) })
 	defer func() {
 		stopCalendars()
 		following.Wait()

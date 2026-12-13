@@ -234,6 +234,32 @@ func (s *Service) restart(ctx context.Context, a account) Status {
 	return status
 }
 
+// CalendarShown tells the accounts the calendar view is open, or closed again. While it is,
+// calendars over CalDAV are read every minute, and on opening at once (ADR 0016).
+func (s *Service) CalendarShown(shown bool) {
+	if s.calendarShown.Swap(shown) == shown || !shown {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, y := range s.syncs {
+		y.mu.Lock()
+		dav := y.dav != nil
+		y.mu.Unlock()
+		if dav {
+			kick(y)
+		}
+	}
+}
+
+// calDAVEvery is how long until calendars over CalDAV are read again.
+func (s *Service) calDAVEvery() time.Duration {
+	if s.calendarShown.Load() {
+		return min(s.o.CalDAVShownEvery, s.o.CalDAVEvery)
+	}
+	return s.o.CalDAVEvery
+}
+
 // hostOf is the host of a server's address, or of a bare host.
 func hostOf(address string) (string, error) {
 	address = strings.TrimSpace(address)
@@ -284,15 +310,24 @@ var (
 
 // davWriter changes calendars over CalDAV as Google's are changed, an event named by its ID:
 // the name of the object it is in, and for one time of a repeating event, that time's key.
-type davWriter struct{ p *caldav.Provider }
+type davWriter struct {
+	p       *caldav.Provider
+	changed func() // has the calendars read again
+}
 
-// said puts what went wrong writing to a calendar server as the user is told it.
-func said[T any](v T, err error) (T, error) { return v, saidErr(err) }
+// said puts what went wrong writing to a calendar server as the user is told it, after having
+// the calendars read again when the event was changed elsewhere, so it shows as it is now.
+func said[T any](w davWriter, v T, err error) (T, error) { return v, w.said(err) }
 
-func saidErr(err error) error {
+func (w davWriter) said(err error) error {
 	switch {
 	case errors.Is(err, caldav.ErrChanged):
-		return errors.New("the event was changed somewhere else since Inkling read it: look at it again, and change it again if you still want to")
+		if w.changed != nil {
+			w.changed()
+		}
+		return errors.New("the event was changed somewhere else since Inkling read it: it is read again, so look at it again, and change it again if you still want to")
+	case errors.Is(err, caldav.ErrNoScheduling):
+		return errors.New("this calendar server doesn't send invitations, so guests can't be invited from Inkling: invite them from your provider's own calendar")
 	case errors.Is(err, caldav.ErrRefused):
 		return errors.New("the calendar server doesn't let this account change that calendar")
 	case errors.Is(err, caldav.ErrGone):
@@ -315,23 +350,25 @@ func splitID(id string) (name, key string) {
 }
 
 func (w davWriter) Create(ctx context.Context, calendarID string, d calendar.Draft) (calendar.Event, error) {
-	return said(w.p.Create(ctx, calendarID, d))
+	e, err := w.p.Create(ctx, calendarID, d)
+	return said(w, e, err)
 }
 
 func (w davWriter) Update(ctx context.Context, calendarID, eventID string, d calendar.Draft) (calendar.Event, error) {
 	name, key := splitID(eventID)
-	return said(w.p.Update(ctx, calendarID, name, key, d))
+	e, err := w.p.Update(ctx, calendarID, name, key, d)
+	return said(w, e, err)
 }
 
 func (w davWriter) Delete(ctx context.Context, calendarID, eventID string) error {
 	name, key := splitID(eventID)
-	return saidErr(w.p.Delete(ctx, calendarID, name, key))
+	return w.said(w.p.Delete(ctx, calendarID, name, key))
 }
 
 // Respond answers for the time an ID names, or for every time when it names the series.
 func (w davWriter) Respond(ctx context.Context, calendarID, eventID, response string) error {
 	name, key := splitID(eventID)
-	return saidErr(w.p.Respond(ctx, calendarID, name, key, response, key == ""))
+	return w.said(w.p.Respond(ctx, calendarID, name, key, response, key == ""))
 }
 
 func (davWriter) QuickAdd(context.Context, string, string) (calendar.Event, error) {
@@ -344,18 +381,19 @@ func (davWriter) Busy(context.Context, time.Time, time.Time, []string) ([]calend
 
 func (w davWriter) Export(ctx context.Context, calendarID string, stamp time.Time) (string, int, error) {
 	file, n, err := w.p.Export(ctx, calendarID, stamp)
-	return file, n, saidErr(err)
+	return file, n, w.said(err)
 }
 
 func (w davWriter) UpdateSeries(ctx context.Context, calendarID, seriesID string, was calendar.Event, d calendar.Draft) (calendar.Event, error) {
-	return said(w.p.UpdateEvery(ctx, calendarID, seriesID, was, d))
+	e, err := w.p.UpdateEvery(ctx, calendarID, seriesID, was, d)
+	return said(w, e, err)
 }
 
 func (w davWriter) Following(ctx context.Context, calendarID, seriesID string, at calendar.Event) (string, bool, error) {
 	rest, first, err := w.p.Following(ctx, calendarID, seriesID, at)
-	return rest, first, saidErr(err)
+	return rest, first, w.said(err)
 }
 
 func (w davWriter) EndBefore(ctx context.Context, calendarID, seriesID string, at calendar.Event) error {
-	return saidErr(w.p.EndBefore(ctx, calendarID, seriesID, at))
+	return w.said(w.p.EndBefore(ctx, calendarID, seriesID, at))
 }

@@ -30,6 +30,8 @@
     return signedIn.length > 0 ? signedIn : [account]
   })
   const emailOf = (name: string) => accounts.find((a) => a.name === name)?.email ?? name
+  // Whether an account's calendars are Google's, not a server's over CalDAV.
+  const isGoogle = (name: string) => (accounts.find((a) => a.name === name)?.kind ?? 'google') === 'google'
 
   // The day the view is on: the week, month or agenda shown is the one it falls in or starts.
   let shownDay = $state(midnight(new Date()))
@@ -240,7 +242,7 @@
   let quickFailed = $state('')
   async function quickAdd(e: SubmitEvent) {
     e.preventDefault()
-    const target = targets.find((t) => t.account === account && t.calendar.primary) ?? targets.find((t) => t.account === account) ?? targets[0]
+    const target = quickTargets.find((t) => t.account === account && t.calendar.primary) ?? quickTargets.find((t) => t.account === account) ?? quickTargets[0]
     if (!quick.trim() || !target) return
     quickFailed = ''
     quickAdding = true
@@ -258,6 +260,8 @@
   }
 
   const targets = $derived(names.flatMap((n) => writableIn(n).map((c) => ({ account: n, calendar: c }))))
+  // Only Google reads a line of words into an event.
+  const quickTargets = $derived(targets.filter((t) => isGoogle(t.account)))
   let into = $state('')
   let adding = $state(false)
   let added = $state(0)
@@ -476,7 +480,7 @@
             creating = true
           },
         },
-        { label: 'New event in words…', icon: 'words', disabled: targets.length === 0, run: () => quickBox?.focus() },
+        { label: 'New event in words…', icon: 'words', disabled: quickTargets.length === 0, run: () => quickBox?.focus() },
         null,
         { label: 'Add events from a file…', icon: 'fromFile', disabled: targets.length === 0, run: readFile },
       ],
@@ -496,7 +500,7 @@
   <div class="side-action">
     <button class="ink" disabled={writable.length === 0} aria-expanded={creating} onclick={() => ((creating = !creating), (editing = null))}><Icon name="plus" size={18} />New event</button>
     <form class="quick" onsubmit={quickAdd}>
-      <input bind:this={quickBox} aria-label="Add an event in words" placeholder="Lunch with Sam Friday 1pm" disabled={!loaded || targets.length === 0 || quickAdding} bind:value={quick} />
+      <input bind:this={quickBox} aria-label="Add an event in words" placeholder="Lunch with Sam Friday 1pm" disabled={!loaded || quickTargets.length === 0 || quickAdding} bind:value={quick} />
     </form>
     <button class="link from-file" disabled={!loaded || targets.length === 0} onclick={() => void readFile()}>Add events from a file</button>
   </div>
@@ -577,7 +581,7 @@
   {/each}
   {#if editing}
     {#key editing}
-      <NewEvent account={editing.account} calendars={writableIn(editing.account)} day={shownDay} event={editing} close={() => (editing = null)} made={(e) => {
+      <NewEvent account={editing.account} google={isGoogle(editing.account)} calendars={writableIn(editing.account)} day={shownDay} event={editing} close={() => (editing = null)} made={(e) => {
           const made = editing?.account ?? account
           editing = null
           shownDay = midnight(span(e).start)
@@ -617,7 +621,7 @@
     </section>
   {:else if creating}
     {#key newAt}
-    <NewEvent {account} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} at={newAt} close={() => ((creating = false), (newAt = null))} made={(e) => {
+    <NewEvent {account} google={isGoogle(account)} calendars={writable} day={days.some((d) => sameDay(d, new Date())) ? new Date() : shownDay} at={newAt} close={() => ((creating = false), (newAt = null))} made={(e) => {
         creating = false
         newAt = null
         shownDay = midnight(span(e).start)

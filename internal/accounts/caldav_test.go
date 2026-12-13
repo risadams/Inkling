@@ -1,7 +1,6 @@
 package accounts
 
 import (
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -134,12 +133,25 @@ func TestAddingAnIMAPAccountsCalendars(t *testing.T) {
 		t.Errorf("the agenda: %+v", got)
 	}
 
-	// It only reads them, for now.
-	if _, err := s.CreateEvent(ctx, a.Name, got.Calendars[0].ID, calendar.Draft{Summary: "Tea", Start: today.Add(15 * time.Hour).Format(time.RFC3339), End: today.Add(16 * time.Hour).Format(time.RFC3339), TimeZone: "UTC"}); !errors.Is(err, ErrCalendarsReadOnly) {
-		t.Errorf("writing an event: %v", err)
+	// They are changed there: a new event is written to the server, and kept at once.
+	if got.Calendars[0].Access != "owner" {
+		t.Errorf("a calendar the account may write to: %+v", got.Calendars[0])
 	}
-	if err := s.Respond(ctx, a.Name, got.Calendars[0].ID, got.Events[0].ID, "accepted", false); !errors.Is(err, ErrCalendarsReadOnly) {
-		t.Errorf("answering: %v", err)
+	made, err := s.CreateEvent(ctx, a.Name, got.Calendars[0].ID, calendar.Draft{Summary: "Tea", Start: today.Add(15 * time.Hour).Format(time.RFC3339), End: today.Add(16 * time.Hour).Format(time.RFC3339), TimeZone: "UTC"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names := m.dav[davBack].Objects("home"); len(names) != 2 || !slices.Contains(names, made.ID) {
+		t.Errorf("the server holds %v, and Inkling made %q", names, made.ID)
+	}
+	if _, err := s.QuickAdd(ctx, a.Name, got.Calendars[0].ID, "Lunch on Friday"); err == nil || !strings.Contains(err.Error(), "only by Google") {
+		t.Errorf("quick add over CalDAV: %v", err)
+	}
+	if err := s.DeleteEvent(ctx, a.Name, made.CalendarID, made.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if names := m.dav[davBack].Objects("home"); len(names) != 1 {
+		t.Errorf("after deleting, the server holds %v", names)
 	}
 
 	// At the next launch the door is told of its calendar servers too, and they are read.

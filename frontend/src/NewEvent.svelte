@@ -15,6 +15,7 @@
     at = null,
     close,
     made,
+    google = true,
   }: {
     account: string
     calendars: Calendar[]
@@ -24,6 +25,9 @@
     at?: { start: Date; end: Date } | null
     close: () => void
     made: (e: Event) => void
+    // google says the calendars are Google's: calls, kinds of time and when guests are busy
+    // are Google's alone, and not offered for a calendar over CalDAV.
+    google?: boolean
   } = $props()
 
   const two = (n: number) => String(n).padStart(2, '0')
@@ -123,7 +127,7 @@
     const who = addresses(guests)
     const day = date
     const [y, m, d] = day.split('-').map(Number)
-    if (who.length === 0 || !y || !m || !d) {
+    if (!google || who.length === 0 || !y || !m || !d) {
       busy = []
       busyFailed = ''
       return
@@ -235,11 +239,13 @@
       <label class="check"><input type="radio" name="scope" value="all" bind:group={scope} /> Every time</label>
     </div>
   {/if}
-  <div class="kinds wide" role="radiogroup" aria-label="Kind">
-    {#each KINDS as k (k.kind)}
-      <label class="check"><input type="radio" name="kind" value={k.kind} bind:group={kind} disabled={!!old || (k.kind !== '' && !primary)} /> {k.name}</label>
-    {/each}
-  </div>
+  {#if google}
+    <div class="kinds wide" role="radiogroup" aria-label="Kind">
+      {#each KINDS as k (k.kind)}
+        <label class="check"><input type="radio" name="kind" value={k.kind} bind:group={kind} disabled={!!old || (k.kind !== '' && !primary)} /> {k.name}</label>
+      {/each}
+    </div>
+  {/if}
   {#if working}
     <div class="kinds wide" role="radiogroup" aria-label="Working from">
       <span>Working from</span>
@@ -338,7 +344,7 @@
       {/each}
     </div>
   {/if}
-  {#if !kind}<label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>{/if}
+  {#if !kind && google}<label class="check wide"><input type="checkbox" bind:checked={meeting} disabled={!!old?.meeting} /> {old?.meeting ? 'Has a Google Meet call' : 'Add a Google Meet call'}</label>{/if}
   <label class="wide">Notes <textarea rows="3" bind:value={notes}></textarea></label>
   {#if failed}<p class="problem wide" role="alert">{failed}</p>{/if}
   <div class="actions wide">

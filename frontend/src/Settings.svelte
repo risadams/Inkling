@@ -553,7 +553,7 @@
                         {#if a.caldav}
                           <span class="wh"
                             ><span class="nm">Calendars</span><span class="hn"
-                              >Read from <span class="mono">{a.caldav}</span> every few minutes, with its app password. Inkling only reads them for now: change them in your provider's own calendar.</span
+                              >Kept from <span class="mono">{a.caldav}</span>, read again every few minutes and changed there, with its app password.</span
                             >
                             {#if davFailed[a.name]}<span class="hn problem" role="alert">{davFailed[a.name]}</span>{/if}</span
                           >

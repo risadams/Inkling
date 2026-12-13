@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -17,13 +18,10 @@ import (
 )
 
 // An IMAP account's calendars, over CalDAV (ADR 0016): found on its provider's server with the
-// app password its mail signs in with, kept as Google's are, and read-only for now.
+// app password its mail signs in with, kept as Google's are, and changed there.
 
 // ErrNoCalDAV is the error for adding calendars when Inkling can't reach CalDAV servers.
 var ErrNoCalDAV = errors.New("accounts: Inkling can't reach calendar servers here")
-
-// ErrCalendarsReadOnly is the error for changing a calendar Inkling only reads.
-var ErrCalendarsReadOnly = errors.New("this account's calendars are only read here for now: change them in your provider's own calendar")
 
 // How long a calendar server may take to answer while the calendars are being added.
 const findingTime = 30 * time.Second
@@ -262,4 +260,102 @@ func calDAVReader(p *caldav.Provider) func(ctx context.Context, from, to time.Ti
 	return func(ctx context.Context, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error) {
 		return p.Read(ctx, from, to, time.Local)
 	}
+}
+
+// calendarWriter is what an account's calendars are changed through: Google's provider, or
+// davWriter for a server's over CalDAV.
+type calendarWriter interface {
+	Create(ctx context.Context, calendarID string, d calendar.Draft) (calendar.Event, error)
+	Update(ctx context.Context, calendarID, eventID string, d calendar.Draft) (calendar.Event, error)
+	Delete(ctx context.Context, calendarID, eventID string) error
+	Respond(ctx context.Context, calendarID, eventID, response string) error
+	QuickAdd(ctx context.Context, calendarID, text string) (calendar.Event, error)
+	Busy(ctx context.Context, from, to time.Time, who []string) ([]calendar.Availability, error)
+	Export(ctx context.Context, calendarID string, stamp time.Time) (string, int, error)
+	UpdateSeries(ctx context.Context, calendarID, seriesID string, was calendar.Event, d calendar.Draft) (calendar.Event, error)
+	Following(ctx context.Context, calendarID, seriesID string, at calendar.Event) (string, bool, error)
+	EndBefore(ctx context.Context, calendarID, seriesID string, at calendar.Event) error
+}
+
+var (
+	_ calendarWriter = (*calendar.Provider)(nil)
+	_ calendarWriter = davWriter{}
+)
+
+// davWriter changes calendars over CalDAV as Google's are changed, an event named by its ID:
+// the name of the object it is in, and for one time of a repeating event, that time's key.
+type davWriter struct{ p *caldav.Provider }
+
+// said puts what went wrong writing to a calendar server as the user is told it.
+func said[T any](v T, err error) (T, error) { return v, saidErr(err) }
+
+func saidErr(err error) error {
+	switch {
+	case errors.Is(err, caldav.ErrChanged):
+		return errors.New("the event was changed somewhere else since Inkling read it: look at it again, and change it again if you still want to")
+	case errors.Is(err, caldav.ErrRefused):
+		return errors.New("the calendar server doesn't let this account change that calendar")
+	case errors.Is(err, caldav.ErrGone):
+		return errors.New("the event is no longer on the calendar server")
+	case errors.Is(err, caldav.ErrGoogleOnly):
+		return errors.New("video calls, time out of office or for focus, and working locations are made only in a Google calendar")
+	}
+	return err
+}
+
+// calDAVTime is a key of one time of a repeating event, after the object's name and "_".
+var calDAVTime = regexp.MustCompile(`_(\d{8}|\d{8}T\d{6}Z)$`)
+
+// splitID is an event ID's object name, and the time of it it names, if it names one.
+func splitID(id string) (name, key string) {
+	if m := calDAVTime.FindStringSubmatchIndex(id); m != nil {
+		return id[:m[0]], id[m[2]:m[3]]
+	}
+	return id, ""
+}
+
+func (w davWriter) Create(ctx context.Context, calendarID string, d calendar.Draft) (calendar.Event, error) {
+	return said(w.p.Create(ctx, calendarID, d))
+}
+
+func (w davWriter) Update(ctx context.Context, calendarID, eventID string, d calendar.Draft) (calendar.Event, error) {
+	name, key := splitID(eventID)
+	return said(w.p.Update(ctx, calendarID, name, key, d))
+}
+
+func (w davWriter) Delete(ctx context.Context, calendarID, eventID string) error {
+	name, key := splitID(eventID)
+	return saidErr(w.p.Delete(ctx, calendarID, name, key))
+}
+
+// Respond answers for the time an ID names, or for every time when it names the series.
+func (w davWriter) Respond(ctx context.Context, calendarID, eventID, response string) error {
+	name, key := splitID(eventID)
+	return saidErr(w.p.Respond(ctx, calendarID, name, key, response, key == ""))
+}
+
+func (davWriter) QuickAdd(context.Context, string, string) (calendar.Event, error) {
+	return calendar.Event{}, errors.New("a line is read into an event only by Google: write the event out instead")
+}
+
+func (davWriter) Busy(context.Context, time.Time, time.Time, []string) ([]calendar.Availability, error) {
+	return nil, errors.New("when people are busy is asked only of Google")
+}
+
+func (w davWriter) Export(ctx context.Context, calendarID string, stamp time.Time) (string, int, error) {
+	file, n, err := w.p.Export(ctx, calendarID, stamp)
+	return file, n, saidErr(err)
+}
+
+func (w davWriter) UpdateSeries(ctx context.Context, calendarID, seriesID string, was calendar.Event, d calendar.Draft) (calendar.Event, error) {
+	return said(w.p.UpdateEvery(ctx, calendarID, seriesID, was, d))
+}
+
+func (w davWriter) Following(ctx context.Context, calendarID, seriesID string, at calendar.Event) (string, bool, error) {
+	rest, first, err := w.p.Following(ctx, calendarID, seriesID, at)
+	return rest, first, saidErr(err)
+}
+
+func (w davWriter) EndBefore(ctx context.Context, calendarID, seriesID string, at calendar.Event) error {
+	return saidErr(w.p.EndBefore(ctx, calendarID, seriesID, at))
 }

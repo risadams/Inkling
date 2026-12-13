@@ -90,7 +90,7 @@ func (s *Service) ExportCalendar(ctx context.Context, name, calendarID string) (
 	if y == nil {
 		return "", fmt.Errorf("there is no account %q", name)
 	}
-	p, err := y.google()
+	p, err := y.writer()
 	if err != nil {
 		return "", err
 	}

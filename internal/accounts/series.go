@@ -46,7 +46,7 @@ func (s *Service) UpdateEvents(ctx context.Context, name, calendarID, eventID st
 // split makes the times of a repeating event from e on a series of their own, as d says,
 // repeating by rest unless d gives a way, and ends the old series before e. The new series
 // is made first, and taken back if the old can't be ended, so that no time is lost.
-func (s *Service) split(ctx context.Context, p *calendar.Provider, calendarID string, e calendar.Event, d calendar.Draft, rest string) (calendar.Event, error) {
+func (s *Service) split(ctx context.Context, p calendarWriter, calendarID string, e calendar.Event, d calendar.Draft, rest string) (calendar.Event, error) {
 	if d.Repeat == "" {
 		if calendar.MovedDays(e, d) != 0 && calendar.SetDays(rest) {
 			return calendar.Event{}, errors.New("it repeats on set days: to move these times to another day, choose how they repeat")

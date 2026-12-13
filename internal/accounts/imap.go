@@ -303,6 +303,9 @@ func (s *Service) syncIMAP(ctx context.Context, a account, token signin.Token, y
 			return err
 		}
 		y.reads(calDAVReader(dav))
+		y.mu.Lock()
+		y.dav = dav
+		y.mu.Unlock()
 		calendarCtx, stopCalendars := context.WithCancel(ctx)
 		var following sync.WaitGroup
 		following.Go(func() { s.followCalendars(calendarCtx, y, db, s.o.CalDAVEvery) })

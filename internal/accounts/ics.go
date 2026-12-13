@@ -90,11 +90,12 @@ func (s *Service) ExportCalendar(ctx context.Context, name, calendarID string) (
 	if y == nil {
 		return "", fmt.Errorf("there is no account %q", name)
 	}
-	y.mu.Lock()
-	p := y.calendar
-	y.mu.Unlock()
+	p, err := y.google()
+	if err != nil {
+		return "", err
+	}
 	db := y.database()
-	if p == nil || db == nil {
+	if db == nil {
 		return "", errors.New("the account isn't connected yet")
 	}
 	kept, err := db.KeptCalendars(ctx)

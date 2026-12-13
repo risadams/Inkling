@@ -40,4 +40,10 @@ export interface Known {
      * Microsoft says the address is Microsoft's, added with Sign in with Microsoft.
      */
     "microsoft": boolean;
+
+    /**
+     * CalDAV is where its calendars are found over CalDAV (ADR 0016): "" when Inkling knows
+     * no place, and its domain's records may say.
+     */
+    "caldav": string;
 }

@@ -40,7 +40,7 @@ func (s *Service) UpdateEvents(ctx context.Context, name, calendarID, eventID st
 		return calendar.Event{}, err
 	}
 	_ = y.wroteCalendar(func() error { return nil })
-	return changed, s.keepCalendars(ctx, y, db, p)
+	return changed, s.keepCalendars(ctx, y, db)
 }
 
 // split makes the times of a repeating event from e on a series of their own, as d says,
@@ -88,5 +88,5 @@ func (s *Service) DeleteFollowing(ctx context.Context, name, calendarID, eventID
 		return err
 	}
 	_ = y.wroteCalendar(func() error { return nil })
-	return s.keepCalendars(ctx, y, db, p)
+	return s.keepCalendars(ctx, y, db)
 }

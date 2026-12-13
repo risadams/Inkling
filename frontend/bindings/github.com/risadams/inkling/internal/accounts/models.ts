@@ -365,6 +365,12 @@ export interface Status {
      * offers isn't offered for an IMAP account.
      */
     "kind": string;
+
+    /**
+     * CalDAV is the host an IMAP account's calendars are read from over CalDAV (ADR 0016), or
+     * "" when they aren't.
+     */
+    "caldav"?: string;
 }
 
 /**

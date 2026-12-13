@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/risadams/inkling/internal/caldav"
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/door"
@@ -48,6 +49,10 @@ type Options struct {
 	Retry time.Duration
 	// CalendarEvery is how often an account's calendars are read again. 10 minutes when zero.
 	CalendarEvery time.Duration
+	// CalDAVEvery is how often calendars over CalDAV are read again: 5 minutes when zero. Their
+	// servers have no history of changes for Inkling to ask for yet, so each time the window
+	// kept is read whole (ADR 0016).
+	CalDAVEvery time.Duration
 	// Frames shows message bodies (internal/frame). Required for Open.
 	Frames Framer
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
@@ -62,6 +67,12 @@ type Options struct {
 	Servers func(hosts ...string)
 	// MailTLS is the TLS to start on a connection Mail opened on 587: internal/door's MailTLS.
 	MailTLS func(host string) *door.TLSConfig
+	// Calendars gives a client for CalDAV servers, and CalendarServers says which it may reach:
+	// internal/door's Calendars and CalendarServers. Both are needed for calendars over CalDAV.
+	// CalDAVServer looks a domain's server up: internal/door's CalDAVServer.
+	Calendars       func() caldav.Client
+	CalendarServers func(hosts ...string)
+	CalDAVServer    func(ctx context.Context, domain string) (string, error)
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)
@@ -110,6 +121,9 @@ func New(o Options) *Service {
 	if o.CalendarEvery == 0 {
 		o.CalendarEvery = 10 * time.Minute
 	}
+	if o.CalDAVEvery == 0 {
+		o.CalDAVEvery = 5 * time.Minute
+	}
 	if o.Retry == 0 {
 		o.Retry = 30 * time.Second
 	}
@@ -142,6 +156,7 @@ func (s *Service) start(ctx context.Context) error {
 	s.ctx, s.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	s.started = true
 	s.tellServers()
+	s.tellCalendarServers()
 	for _, a := range b.Accounts {
 		s.startSync(a, signin.Token{}, time.Time{})
 	}
@@ -209,6 +224,9 @@ type Status struct {
 	// Kind is how the account is reached: "google", or "imap" (ADR 0015). What only Google
 	// offers isn't offered for an IMAP account.
 	Kind string `json:"kind"`
+	// CalDAV is the host an IMAP account's calendars are read from over CalDAV (ADR 0016), or
+	// "" when they aren't.
+	CalDAV string `json:"caldav,omitempty"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -404,6 +422,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	if err == nil {
 		s.book = b
 		s.tellServers()
+		s.tellCalendarServers()
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -478,10 +497,13 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 	provider := gmail.New(client, limiter)
 	calendars := calendar.New(client)
 	y.connected(limiter, provider, calendars, people.New(client), tasks.New(client), client.grant.Scopes)
+	y.reads(func(ctx context.Context, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error) {
+		return readCalendars(ctx, calendars, from, to, s.colours(ctx, y, calendars))
+	})
 	// The calendars are kept alongside, from the start: they are small, and quick to read.
 	calendarCtx, stopCalendars := context.WithCancel(ctx)
 	var following sync.WaitGroup
-	following.Go(func() { s.followCalendars(calendarCtx, y, db, calendars) })
+	following.Go(func() { s.followCalendars(calendarCtx, y, db, s.o.CalendarEvery) })
 	defer func() {
 		stopCalendars()
 		following.Wait()
@@ -596,26 +618,29 @@ type syncing struct {
 	calendarMu     sync.Mutex
 	calendarWrites int
 
-	mu          sync.Mutex
-	db          *store.Store
-	quota       *quota.Limiter
-	mailbox     mail.Account
-	calendar    *calendar.Provider
-	people      *people.Provider  // whom to write to, from Google, when the user turned it on
-	tasks       *tasks.Provider   // the account's Google Tasks, when the user turned them on
-	palette     map[string]string // Google's fixed colours for events, once read
-	name        string            // the account's name in Inkling
-	granted     []string          // the permissions the account's grant holds
-	identities  []mail.Identity   // the addresses it sends as, once asked for
-	began, over time.Time         // when the sync began and finished, this launch
-	stage       string
-	at          mailsync.Progress
-	problem     string
-	needsSignIn bool
-	inboxAfter  time.Duration
-	inboxSeen   bool
-	lastCheck   time.Time // when the account's changes were last asked for
-	lastChange  time.Time // when some were last applied
+	mu       sync.Mutex
+	db       *store.Store
+	quota    *quota.Limiter
+	mailbox  mail.Account
+	calendar *calendar.Provider
+	// readCalendars reads what the account's calendars hold between two times, from Google or
+	// over CalDAV; nil when it has none, or isn't connected yet.
+	readCalendars func(ctx context.Context, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error)
+	people        *people.Provider  // whom to write to, from Google, when the user turned it on
+	tasks         *tasks.Provider   // the account's Google Tasks, when the user turned them on
+	palette       map[string]string // Google's fixed colours for events, once read
+	name          string            // the account's name in Inkling
+	granted       []string          // the permissions the account's grant holds
+	identities    []mail.Identity   // the addresses it sends as, once asked for
+	began, over   time.Time         // when the sync began and finished, this launch
+	stage         string
+	at            mailsync.Progress
+	problem       string
+	needsSignIn   bool
+	inboxAfter    time.Duration
+	inboxSeen     bool
+	lastCheck     time.Time // when the account's changes were last asked for
+	lastChange    time.Time // when some were last applied
 }
 
 var stages = map[mailsync.Stage]string{
@@ -674,6 +699,13 @@ func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock(
 func (y *syncing) connected(l *quota.Limiter, p mail.Account, c *calendar.Provider, who *people.Provider, todo *tasks.Provider, granted []string) {
 	y.mu.Lock()
 	y.quota, y.mailbox, y.calendar, y.people, y.tasks, y.granted, y.began = l, p, c, who, todo, granted, time.Now()
+	y.mu.Unlock()
+}
+
+// reads sets how the account's calendars are read.
+func (y *syncing) reads(read func(ctx context.Context, from, to time.Time) ([]calendar.Calendar, []calendar.Event, error)) {
+	y.mu.Lock()
+	y.readCalendars = read
 	y.mu.Unlock()
 }
 

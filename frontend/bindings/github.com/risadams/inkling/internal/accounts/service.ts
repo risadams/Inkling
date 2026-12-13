@@ -54,6 +54,16 @@ export function ActOnMessage(name: string, threadID: string, messageID: string, 
 }
 
 /**
+ * AddCalendars finds an IMAP account's calendars, from start (a server's address, or just its
+ * host; "" for CalDAVStart's), signing in with the account's address and app password, and
+ * keeps them from then on. Its server may send Inkling on to other hosts under its own domain,
+ * and those are reached from then on too.
+ */
+export function AddCalendars(name: string, start: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2937317777, name, start);
+}
+
+/**
  * AddContact adds a person to the account's Google Contacts (ADR 0018).
  */
 export function AddContact(name: string, d: people$0.Details): $CancellablePromise<people$0.Contact> {
@@ -109,6 +119,15 @@ export function Agenda(name: string, $from: string, to: string): $CancellablePro
  */
 export function Busy(name: string, $from: string, to: string, who: string[] | null): $CancellablePromise<calendar$0.Availability[] | null> {
     return $Call.ByID(2983655758, name, $from, to, who);
+}
+
+/**
+ * CalDAVStart is where Inkling would start looking for an address's calendars: its provider's
+ * server, for a provider Inkling knows, or else its domain, whose records may say. The user
+ * can give another, such as their own server's.
+ */
+export function CalDAVStart(address: string): $CancellablePromise<string> {
+    return $Call.ByID(1086102324, address);
 }
 
 /**
@@ -298,6 +317,13 @@ export function Filters(name: string): $CancellablePromise<gmail$0.Filter[] | nu
  */
 export function Folders(name: string): $CancellablePromise<$models.Folder[] | null> {
     return $Call.ByID(828221420, name);
+}
+
+/**
+ * ForgetCalendars stops keeping an account's calendars, and forgets those kept.
+ */
+export function ForgetCalendars(name: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2397529125, name);
 }
 
 /**

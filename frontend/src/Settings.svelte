@@ -126,6 +126,42 @@
     void call?.cancel()
   }
 
+  // An IMAP account's calendars, read over CalDAV with its app password (ADR 0016): where to
+  // look, as Inkling would start or as the user names their own server, by account.
+  let davStart = $state<Record<string, string>>({})
+  let davAsking = $state('')
+  let davFailed = $state<Record<string, string>>({})
+  $effect(() => {
+    const name = open
+    const a = accounts.find((x) => x.name === name)
+    if (!a || a.kind !== 'imap' || a.caldav || davStart[a.name] !== undefined) return
+    void Accounts.CalDAVStart(a.email).then(
+      (start) => {
+        if (davStart[a.name] === undefined) davStart[a.name] = start
+      },
+      () => {},
+    )
+  })
+  async function calendarsFor(a: Status, add: boolean) {
+    davAsking = a.name
+    davFailed[a.name] = ''
+    try {
+      if (add) {
+        await Accounts.AddCalendars(a.name, (davStart[a.name] ?? '').trim())
+        tell(`Calendars added for ${a.email}.`)
+      } else {
+        await Accounts.ForgetCalendars(a.name)
+        delete davStart[a.name]
+        tell(`Inkling no longer reads the calendars of ${a.email}.`)
+      }
+    } catch (error) {
+      davFailed[a.name] = reason(error)
+    } finally {
+      davAsking = ''
+      changed()
+    }
+  }
+
   // Removing asks first: it signs the account out and deletes its mail here.
   let removing = $state('')
   let removeFailed = $state('')
@@ -512,6 +548,48 @@
                       </div>
                     </div>
                   {:else if a.kind !== 'google'}
+                    {#if a.kind === 'imap'}
+                      <div class="st" id="calendars-{a.name}">
+                        {#if a.caldav}
+                          <span class="wh"
+                            ><span class="nm">Calendars</span><span class="hn"
+                              >Read from <span class="mono">{a.caldav}</span> every few minutes, with its app password. Inkling only reads them for now: change them in your provider's own calendar.</span
+                            >
+                            {#if davFailed[a.name]}<span class="hn problem" role="alert">{davFailed[a.name]}</span>{/if}</span
+                          >
+                          <button class="quiet" onclick={() => void calendarsFor(a, false)} disabled={davAsking !== ''}>Stop reading</button>
+                        {:else}
+                          <span class="wh"
+                            ><label class="nm" for="caldav-{a.name}">Calendars</label><span class="hn"
+                              >Read over CalDAV with its app password. Inkling knows where iCloud, Fastmail and Yahoo keep them; for another server, give its address.</span
+                            >
+                            {#if davAsking === a.name}<span class="hn" role="status">Looking for its calendars…</span>{:else if davFailed[a.name]}<span class="hn problem" role="alert"
+                                >{davFailed[a.name]}</span
+                              >{/if}</span
+                          >
+                          <form
+                            class="caldav"
+                            onsubmit={(e) => {
+                              e.preventDefault()
+                              void calendarsFor(a, true)
+                            }}
+                          >
+                            <input
+                              id="caldav-{a.name}"
+                              class="name"
+                              type="text"
+                              spellcheck="false"
+                              autocomplete="off"
+                              placeholder="https://caldav.example.com"
+                              value={davStart[a.name] ?? ''}
+                              oninput={(e) => (davStart[a.name] = e.currentTarget.value)}
+                              disabled={davAsking !== ''}
+                            />
+                            <button class="quiet" type="submit" disabled={davAsking !== ''}>Add calendars</button>
+                          </form>
+                        {/if}
+                      </div>
+                    {/if}
                     <div class="st">
                       <span class="wh"><span class="nm">People and tasks</span><span class="hn">People come from its mail. Contacts and Tasks need a Google account.</span></span>
                     </div>
@@ -1014,6 +1092,12 @@
   }
   .name {
     width: 260px;
+  }
+  .caldav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
   }
   .icons {
     display: inline-flex;

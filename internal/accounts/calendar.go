@@ -55,7 +55,7 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 		return Agenda{}, fmt.Errorf("there is no account %q", name)
 	}
 	y.mu.Lock()
-	p, problem := y.calendar, y.calendarProblem
+	read, problem := y.readCalendars, y.calendarProblem
 	y.mu.Unlock()
 
 	if db := y.database(); db != nil {
@@ -67,10 +67,16 @@ func (s *Service) Agenda(ctx context.Context, name, from, to string) (Agenda, er
 			return Agenda{Calendars: kept.Calendars, Events: kept.Events, Read: kept.Read.UTC().Format(time.RFC3339), Problem: problem}, nil
 		}
 	}
-	if p == nil {
+	if read == nil {
+		s.mu.Lock()
+		a, _ := s.book.byName(name)
+		s.mu.Unlock()
+		if a.overIMAP() && a.CalDAV == "" {
+			return Agenda{Calendars: []calendar.Calendar{}, Events: []calendar.Event{}}, nil // it has no calendars here
+		}
 		return Agenda{}, errors.New("the account isn't connected yet")
 	}
-	cals, events, err := readCalendars(ctx, p, start, end, s.colours(ctx, y, p))
+	cals, events, err := read(ctx, start, end)
 	if err != nil {
 		return Agenda{}, err
 	}
@@ -182,14 +188,14 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 // followCalendars keeps the account's calendars in the store: read at once, then again every
 // so often, and at once when the user asks. A read that fails is tried again sooner, and what
 // was kept stays until one works.
-func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, p *calendar.Provider) {
+func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, every time.Duration) {
 	for {
-		err := s.keepCalendars(ctx, y, db, p)
+		err := s.keepCalendars(ctx, y, db)
 		if ctx.Err() != nil || errors.Is(err, signin.ErrRevoked) {
 			return // the mail's sync says so
 		}
 		problem := ""
-		wait := s.o.CalendarEvery
+		wait := every
 		if err != nil {
 			problem, wait = err.Error(), s.o.Retry
 		}
@@ -208,7 +214,13 @@ func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Sto
 // keepCalendars reads the window kept of the account's calendars, and keeps it. A read the
 // user changed an event during is read again, as it may not have the change: at most twice,
 // and then not kept at all, what was kept staying till the next.
-func (s *Service) keepCalendars(ctx context.Context, y *syncing, db *store.Store, p *calendar.Provider) error {
+func (s *Service) keepCalendars(ctx context.Context, y *syncing, db *store.Store) error {
+	y.mu.Lock()
+	read := y.readCalendars
+	y.mu.Unlock()
+	if read == nil {
+		return errors.New("the account isn't connected yet")
+	}
 	for tries := 0; tries < 3; tries++ {
 		y.calendarMu.Lock()
 		before := y.calendarWrites
@@ -216,7 +228,7 @@ func (s *Service) keepCalendars(ctx context.Context, y *syncing, db *store.Store
 		now := s.o.Now()
 		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 		from, to := today.AddDate(0, 0, -keptBefore), today.AddDate(0, 0, keptAfter)
-		cals, events, err := readCalendars(ctx, p, from, to, s.colours(ctx, y, p))
+		cals, events, err := read(ctx, from, to)
 		if err != nil {
 			return err
 		}
@@ -277,11 +289,9 @@ func (s *Service) Respond(ctx context.Context, name, calendarID, eventID, respon
 	if y == nil {
 		return fmt.Errorf("there is no account %q", name)
 	}
-	y.mu.Lock()
-	p := y.calendar
-	y.mu.Unlock()
-	if p == nil {
-		return errors.New("the account isn't connected yet")
+	p, err := y.google()
+	if err != nil {
+		return err
 	}
 	db := y.database()
 	answering := eventID
@@ -337,11 +347,9 @@ func (s *Service) Busy(ctx context.Context, name, from, to string, who []string)
 	if y == nil {
 		return nil, fmt.Errorf("there is no account %q", name)
 	}
-	y.mu.Lock()
-	p := y.calendar
-	y.mu.Unlock()
-	if p == nil {
-		return nil, errors.New("the account isn't connected yet")
+	p, err := y.google()
+	if err != nil {
+		return nil, err
 	}
 	return p.Busy(ctx, start, end, who)
 }
@@ -377,11 +385,12 @@ func (s *Service) createIn(ctx context.Context, name, calendarID string, build f
 	if y == nil {
 		return calendar.Event{}, fmt.Errorf("there is no account %q", name)
 	}
-	y.mu.Lock()
-	p := y.calendar
-	y.mu.Unlock()
+	p, err := y.google()
+	if err != nil {
+		return calendar.Event{}, err
+	}
 	db := y.database()
-	if p == nil || db == nil {
+	if db == nil {
 		return calendar.Event{}, errors.New("the account isn't connected yet")
 	}
 	// Only a calendar kept here, and one the user may write to.
@@ -418,11 +427,12 @@ func (s *Service) ownEvent(ctx context.Context, name, calendarID, eventID string
 	if y == nil {
 		return nil, nil, nil, calendar.Event{}, fmt.Errorf("there is no account %q", name)
 	}
-	y.mu.Lock()
-	p := y.calendar
-	y.mu.Unlock()
+	p, err := y.google()
+	if err != nil {
+		return nil, nil, nil, calendar.Event{}, err
+	}
 	db := y.database()
-	if p == nil || db == nil {
+	if db == nil {
 		return nil, nil, nil, calendar.Event{}, errors.New("the account isn't connected yet")
 	}
 	e, ok, err := db.Event(ctx, calendarID, eventID)
@@ -493,4 +503,18 @@ func kick(y *syncing) {
 	case y.calendarKick <- struct{}{}:
 	default:
 	}
+}
+
+// google is the account's Google calendars, to change them through: an error for an account
+// whose calendars come over CalDAV, which Inkling only reads, or one not connected yet.
+func (y *syncing) google() (*calendar.Provider, error) {
+	y.mu.Lock()
+	defer y.mu.Unlock()
+	switch {
+	case y.calendar != nil:
+		return y.calendar, nil
+	case y.readCalendars != nil:
+		return nil, ErrCalendarsReadOnly
+	}
+	return nil, errors.New("the account isn't connected yet")
 }

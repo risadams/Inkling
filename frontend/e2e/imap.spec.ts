@@ -86,6 +86,7 @@ test('offers nothing only Google has for an IMAP account', async ({ page, open, 
   await open({
     'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' }), imap({ stage: 'done' })] },
     'accounts.List': () => listing([]),
+    'accounts.CalDAVStart': 'mail.example',
   })
   await openSettings(page)
   const settings = page.getByRole('main', { name: 'Settings' })
@@ -98,5 +99,43 @@ test('offers nothing only Google has for an IMAP account', async ({ page, open, 
   await expect(other.getByRole('checkbox')).toHaveCount(0)
   await other.getByRole('button', { name: 'Remove…' }).click()
   await expect(other).toContainText('Inkling forgets its app password and deletes its mail from this computer.')
+  expect(errors).toEqual([])
+})
+
+test("adds an IMAP account's calendars, and stops reading them", async ({ page, open, errors }) => {
+  let caldav = ''
+  let fails = true
+  const backend = await open({
+    'accounts.State': () => ({ client: '', accounts: [imap({ stage: 'done', caldav })] }),
+    'accounts.List': () => listing([]),
+    'accounts.CalDAVStart': 'https://caldav.mail.example/',
+    'accounts.AddCalendars': () => {
+      if (fails) {
+        fails = false
+        throw new Error("the calendar server didn't accept the account's address and app password")
+      }
+      caldav = 'p07-caldav.mail.example'
+      return imap({ stage: 'done', caldav })
+    },
+    'accounts.ForgetCalendars': () => {
+      caldav = ''
+      return imap({ stage: 'done' })
+    },
+  })
+  await openSettings(page)
+  const other = page.getByRole('main', { name: 'Settings' }).getByRole('group', { name: 'someone@mail.example', exact: true })
+  // Where Inkling would look is filled in; the user may give their own server.
+  const start = other.getByLabel('Calendars')
+  await expect(start).toHaveValue('https://caldav.mail.example/')
+  await other.getByRole('button', { name: 'Add calendars' }).click()
+  await expect(other.getByRole('alert')).toContainText("the calendar server didn't accept the account's address and app password")
+  await start.fill('https://dav.mail.example/')
+  await start.press('Enter')
+  expect(backend.calls).toContainEqual(['accounts.AddCalendars', 'a9876543210', 'https://dav.mail.example/'])
+  await expect(other).toContainText('Read from p07-caldav.mail.example every few minutes')
+
+  await other.getByRole('button', { name: 'Stop reading' }).click()
+  expect(backend.calls).toContainEqual(['accounts.ForgetCalendars', 'a9876543210'])
+  await expect(other.getByRole('button', { name: 'Add calendars' })).toBeVisible()
   expect(errors).toEqual([])
 })

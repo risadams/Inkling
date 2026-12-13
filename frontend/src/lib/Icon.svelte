@@ -33,6 +33,20 @@
     download: [['path', { d: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14' }]],
     printer: [['path', { d: 'M7 9V4h10v5M7 17H5a1.5 1.5 0 0 1-1.5-1.5v-5A1.5 1.5 0 0 1 5 9h14a1.5 1.5 0 0 1 1.5 1.5v5A1.5 1.5 0 0 1 19 17h-2' }], ['rect', { x: '7', y: '14', width: '10', height: '6', rx: '1' }]],
     window: [['path', { d: 'M13 4h7v7M20 4l-8.5 8.5M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10' }]],
+    // An account's glyph in the rail: its provider's, or one of the pictures to choose from.
+    gmail: [['rect', { x: '3', y: '5', width: '18', height: '14', rx: '2' }], ['path', { d: 'M7.5 15.5V9.5l4.5 3.7 4.5-3.7v6' }]],
+    microsoft: [
+      ['rect', { x: '4', y: '4', width: '7', height: '7', rx: '1' }],
+      ['rect', { x: '13', y: '4', width: '7', height: '7', rx: '1' }],
+      ['rect', { x: '4', y: '13', width: '7', height: '7', rx: '1' }],
+      ['rect', { x: '13', y: '13', width: '7', height: '7', rx: '1' }],
+    ],
+    at: [['circle', { cx: '12', cy: '12', r: '4' }], ['path', { d: 'M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.9 7.9' }]],
+    briefcase: [['rect', { x: '3', y: '7.5', width: '18', height: '12.5', rx: '2' }], ['path', { d: 'M9 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5.5v2M3 13h18' }]],
+    home: [['path', { d: 'M3.5 11.5 12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20' }]],
+    person: [['circle', { cx: '12', cy: '8.5', r: '3.5' }], ['path', { d: 'M5 19.5a7 7 0 0 1 14 0' }]],
+    building: [['path', { d: 'M5 20.5v-15a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v15M15 10.5h3a1 1 0 0 1 1 1v9M3 20.5h18M8.5 8.5h3M8.5 12.5h3M8.5 16.5h3' }]],
+    book: [['path', { d: 'M5 4.5h11a3 3 0 0 1 3 3v12H8a3 3 0 0 1-3-3zM5 16.5a3 3 0 0 1 3-3h11M9 8.5h6' }]],
   } satisfies Record<string, Shape[]>
   export type IconName = keyof typeof PATHS
 </script>

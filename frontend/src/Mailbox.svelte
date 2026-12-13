@@ -15,9 +15,11 @@
   import Calendar from './Calendar.svelte'
   import Settings from './Settings.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import { INKS, busy, count, initial, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
+  import { INKS, busy, count, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
+  import AccountGlyph from './lib/AccountGlyph.svelte'
+  import { glyphOf, labelOf, letterOf } from './lib/accountLook'
   import { prefs } from './lib/prefs.svelte'
   import type { SectionId } from './lib/sections'
   import Mark from './lib/Mark.svelte'
@@ -696,14 +698,16 @@
           {/if}
           {#each accounts as account, i (account.name)}
             {@const unread = unreadOf(account.name)}
+            {@const look = prefs.accounts[account.name]}
+            {@const label = labelOf(look, account.email)}
             <button
               class="rail-button person"
-              aria-label="{account.email}{unread ? `, ${count(unread)} unread` : ''}"
-              title={account.email}
+              aria-label="{label}{unread ? `, ${count(unread)} unread` : ''}"
+              title={label === account.email ? label : `${label} · ${account.email}`}
               aria-current={!shared && account.name === selected?.name ? 'true' : undefined}
               style:--ink-of={inks[i % inks.length]}
               onclick={() => pick(account.name)}
-              >{initial(account.email)}{#if unread}<span class="badge" aria-hidden="true">{count(unread)}</span>{/if}</button
+              ><AccountGlyph glyph={glyphOf(look, account.kind)} letter={letterOf(label)} />{#if unread}<span class="badge" aria-hidden="true">{count(unread)}</span>{/if}</button
             >
           {/each}
           {#if accounts.length > 0}
@@ -723,7 +727,7 @@
                 {#each accounts as account, i (account.name)}
                   <li>
                     <button class="row" onclick={() => pick(account.name)}
-                      ><span class="ink-dot" style:background={inks[i % inks.length]} aria-hidden="true"></span><span class="label mono small-mono ellipsis" style:color={inks[i % inks.length]}>{account.email}</span
+                      ><span class="ink-dot" style:background={inks[i % inks.length]} aria-hidden="true"></span><span class="label mono small-mono ellipsis" style:color={inks[i % inks.length]}>{labelOf(prefs.accounts[account.name], account.email)}</span
                       >{#if unreadOf(account.name)}<span class="count"><span class="visually-hidden">, unread:</span> {count(unreadOf(account.name))}</span>{/if}</button
                     >
                     <span class="stage" class:problem={account.problem}>{stageText(account)}</span>
@@ -734,7 +738,7 @@
           {:else if selected}
             {@const i = accounts.indexOf(selected)}
             <div class="account">
-              <h2 class="pane-title email ellipsis" style:color={inks[i % inks.length]} title={selected.email}>{selected.email}</h2>
+              <h2 class="pane-title email ellipsis" style:color={inks[i % inks.length]} title={selected.email}>{labelOf(prefs.accounts[selected.name], selected.email)}</h2>
               <span class="stage" class:problem={selected.problem}>{stageText(selected)}</span>
               {#if busy(selected)}
                 <div class="bar" role="progressbar" aria-label="Sync of {selected.email}" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(syncDone(selected) * 100)}>

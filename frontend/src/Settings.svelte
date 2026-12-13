@@ -9,10 +9,12 @@
   import type { CancellablePromise } from '@wailsio/runtime'
   import { tick } from 'svelte'
   import Icon from './lib/Icon.svelte'
+  import AccountGlyph from './lib/AccountGlyph.svelte'
+  import { ICON_CHOICES, ICON_NAMES, NAME_LENGTH, glyphOf, labelOf, letterOf, provider, withLook, type AccountLook } from './lib/accountLook'
   import AddAccount from './lib/AddAccount.svelte'
   import LabelManager from './lib/LabelManager.svelte'
   import FilterManager from './lib/FilterManager.svelte'
-  import { INKS, busy, count, initial, quotaShare, reason, seconds, stageText, when } from './lib/accounts'
+  import { INKS, busy, count, quotaShare, reason, seconds, stageText, when } from './lib/accounts'
   import { SHORTCUTS } from './lib/keys'
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
   import { loadTemplates, saveTemplates, type Template } from './lib/templates'
@@ -62,10 +64,14 @@
   // Accounts: one open at a time, the first to start with.
   let chosen = $state<string | null | undefined>(undefined)
   const open = $derived(chosen === undefined ? (accounts[0]?.name ?? null) : chosen)
-  const KINDS: Record<string, string> = {
-    google: 'Gmail, signed in with Google',
-    microsoft: 'Microsoft 365 or Outlook.com',
-    imap: 'IMAP and SMTP, with an app password',
+  // An account's name and rail icon (lib/accountLook.ts): each kept as it is changed, with Undo.
+  function lookFor(a: Status, patch: AccountLook, text: string) {
+    set('accounts', withLook(prefs.accounts, a.name, patch), text)
+  }
+  function rename(a: Status, typed: string) {
+    const name = typed.trim().slice(0, NAME_LENGTH)
+    if (name === (prefs.accounts[a.name]?.name ?? '')) return
+    lookFor(a, { name }, name ? `${a.email} is now called ${name}.` : `${a.email} shows its address.`)
   }
 
   // Features that need a permission beyond the usual ones (ADR 0012, ADR 0013): turning one on
@@ -441,17 +447,49 @@
         <div id="set-accounts">
           {#each accounts as a, i (a.name)}
             {@const isOpen = open === a.name}
+            {@const look = prefs.accounts[a.name]}
+            {@const label = labelOf(look, a.email)}
             <div class="acc" role="group" aria-label={a.email}>
               <button class="ach" aria-expanded={isOpen} onclick={() => (chosen = isOpen ? null : a.name)}>
-                <span class="badge" style:--of={INKS[i % INKS.length]} aria-hidden="true">{initial(a.email)}</span>
+                <span class="badge" style:--of={INKS[i % INKS.length]} aria-hidden="true"><AccountGlyph glyph={glyphOf(look, a.kind)} letter={letterOf(label)} /></span>
                 <span class="who">
-                  <span class="ellipsis strong">{a.email}</span>
-                  <span class="ellipsis hint">{KINDS[a.kind] ?? a.kind}</span>
+                  <span class="ellipsis strong">{label}</span>
+                  <span class="ellipsis hint">{label === a.email ? '' : `${a.email} · `}{provider(a.kind).reached}</span>
                 </span>
                 <span class="chevron" aria-hidden="true"><Icon name="down" /></span>
               </button>
               {#if isOpen}
+                {@const own = provider(a.kind)}
                 <div class="acb">
+                  <div class="st">
+                    <span class="wh"
+                      ><label class="nm" for="name-{a.name}">Name</label><span class="hn">Shown in the side pane and wherever the account is named. Leave it empty to show the address.</span></span
+                    >
+                    <input
+                      id="name-{a.name}"
+                      class="name"
+                      type="text"
+                      maxlength={NAME_LENGTH}
+                      placeholder={a.email}
+                      value={look?.name ?? ''}
+                      onchange={(e) => rename(a, e.currentTarget.value)}
+                    />
+                  </div>
+                  <div class="st">
+                    <span class="wh"><span class="nm" id="icon-{a.name}">Icon in the rail</span><span class="hn">Starts as its provider's: Gmail, Microsoft and other mail each have one.</span></span>
+                    <div class="icons" role="group" aria-labelledby="icon-{a.name}">
+                      {#each ICON_CHOICES as c (c)}
+                        {@const name = c === 'provider' ? own.own : ICON_NAMES[c]}
+                        <button
+                          aria-pressed={(look?.icon ?? 'provider') === c}
+                          aria-label={name}
+                          title={name}
+                          onclick={() => lookFor(a, { icon: c }, `Icon changed for ${label}.`)}
+                          ><AccountGlyph glyph={c === 'provider' ? own.glyph : c} letter={letterOf(label)} size={18} /></button
+                        >
+                      {/each}
+                    </div>
+                  </div>
                   {#if a.kind === 'google' && !a.needsSignIn}
                     <div class="st">
                       <span class="wh"><span class="nm">Also from Google</span><span class="hn">Read as you look. Inkling keeps none of it on this computer.</span></span>
@@ -973,6 +1011,36 @@
   }
   .sample .hand {
     font-size: calc(20px * var(--hand-scale));
+  }
+  .name {
+    width: 260px;
+  }
+  .icons {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .icons button {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-round);
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--paper-edge);
+    color: var(--ink-soft);
+    font-size: calc(15px * var(--ui));
+    font-weight: 600;
+  }
+  .icons button:hover {
+    background: var(--wash-hover);
+  }
+  .icons [aria-pressed='true'] {
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1.5px var(--link);
+    color: var(--ink);
   }
   .value {
     color: var(--ink-soft);

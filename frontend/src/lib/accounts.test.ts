@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { busy, count, fileSize, initial, looksLikeClientID, merged, union, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
+import { busy, count, fileSize, looksLikeClientID, merged, union, quotaShare, reason, seconds, stageText, syncDone, when, writers } from './accounts'
 
 const status = (over: Partial<Status>): Status => ({
   name: 'a1',
@@ -126,14 +126,6 @@ describe('merged', () => {
 
   it('is empty with no accounts', () => {
     expect(merged([])).toEqual([])
-  })
-})
-
-describe('initial', () => {
-  it('is the first letter of the address, in capitals', () => {
-    expect(initial('you@example.org')).toBe('Y')
-    expect(initial('  ada@example.com')).toBe('A')
-    expect(initial('')).toBe('?')
   })
 })
 

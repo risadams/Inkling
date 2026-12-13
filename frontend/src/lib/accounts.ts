@@ -136,8 +136,3 @@ export function union(here: readonly Conversation[], gmail: readonly Conversatio
   }
   return [...here, ...more].sort((a, b) => Date.parse(b.Newest) - Date.parse(a.Newest))
 }
-
-/** What a rail's round button shows for an account: the first letter of its address. */
-export function initial(email: string): string {
-  return (email.trim()[0] ?? '?').toUpperCase()
-}

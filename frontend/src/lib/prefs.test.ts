@@ -5,7 +5,7 @@ const storeOf = (kept: Record<string, string>) => ({ getItem: (k: string) => kep
 
 describe('readPrefs', () => {
   it('starts each setting where nothing is kept', () => {
-    expect(readPrefs(storeOf({}))).toEqual({ theme: 'ink', mode: 'system', zoom: 100, text: 'default', font: 'theme', messageText: 16, hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
+    expect(readPrefs(storeOf({}))).toEqual({ theme: 'ink', mode: 'system', zoom: 100, text: 'default', font: 'theme', messageText: 16, accounts: {}, hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
   })
 
   it('reads what is kept', () => {
@@ -21,8 +21,9 @@ describe('readPrefs', () => {
       'inkling.look.text': 'large',
       'inkling.look.font': 'Comic Neue',
       'inkling.look.message-text': '18',
+      'inkling.accounts.look': '{"a1":{"name":"Work"}}',
     }
-    expect(readPrefs(storeOf(kept))).toEqual({ theme: 'phosphor', mode: 'dark', zoom: 125, text: 'large', font: 'Comic Neue', messageText: 18, hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
+    expect(readPrefs(storeOf(kept))).toEqual({ theme: 'phosphor', mode: 'dark', zoom: 125, text: 'large', font: 'Comic Neue', messageText: 18, accounts: { a1: { name: 'Work' } }, hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
   })
 
   it("starts a setting kept as Inkling couldn't have kept it", () => {

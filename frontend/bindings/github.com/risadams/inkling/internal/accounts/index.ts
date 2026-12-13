@@ -8,11 +8,13 @@ export {
 
 export type {
     Agenda,
+    Book,
     Check,
     EventsRead,
     Folder,
     Invitation,
     Listing,
+    MailWith,
     Message,
     Quota,
     Server,

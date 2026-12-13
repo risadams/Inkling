@@ -214,6 +214,138 @@ func (p *Provider) remember(key string, found []Person) {
 	p.kept[strings.ToLower(key)] = answer{found: found, at: p.now()}
 }
 
+// Contact is one of the account's contacts, as People shows them: read whole, as you look.
+type Contact struct {
+	// ResourceName and Etag are Google's names for the contact and its version: a change
+	// carries the version it was made to (ADR 0018).
+	ResourceName string   `json:"resourceName"`
+	Etag         string   `json:"etag"`
+	Name         string   `json:"name"`
+	Emails       []string `json:"emails"`
+	Phones       []string `json:"phones"`
+	Company      string   `json:"company"`
+	Title        string   `json:"title"`
+	Notes        string   `json:"notes"`
+	// Groups are the user's own groups the contact is in, by resource name.
+	Groups  []string `json:"groups"`
+	Starred bool     `json:"starred"`
+}
+
+// Group is one of the user's own contact groups, a label in Google Contacts.
+type Group struct {
+	ResourceName string `json:"resourceName"`
+	Name         string `json:"name"`
+	Members      int    `json:"members"`
+}
+
+// Starred is the group Google keeps the contacts starred in.
+const Starred = "contactGroups/starred"
+
+const (
+	bookFields = "names,emailAddresses,phoneNumbers,organizations,biographies,memberships"
+	bookPage   = 1000
+	bookPages  = 10 // ten thousand contacts: more than anyone keeps
+	bookAnswer = 16 << 20
+)
+
+// Book reads every contact the account keeps, a page at a time, sorted as Google sorts them.
+func (p *Provider) Book(ctx context.Context) ([]Contact, error) {
+	found := []Contact{}
+	token := ""
+	for range bookPages {
+		var page struct {
+			Connections []struct {
+				person
+				ResourceName string `json:"resourceName"`
+				Etag         string `json:"etag"`
+				PhoneNumbers []struct {
+					Value string `json:"value"`
+				} `json:"phoneNumbers"`
+				Organizations []struct {
+					Name  string `json:"name"`
+					Title string `json:"title"`
+				} `json:"organizations"`
+				Biographies []struct {
+					Value string `json:"value"`
+				} `json:"biographies"`
+				Memberships []struct {
+					Group struct {
+						Name string `json:"contactGroupResourceName"`
+					} `json:"contactGroupMembership"`
+				} `json:"memberships"`
+			} `json:"connections"`
+			Next string `json:"nextPageToken"`
+		}
+		q := url.Values{"personFields": {bookFields}, "pageSize": {strconv.Itoa(bookPage)}, "sortOrder": {"FIRST_NAME_ASCENDING"}}
+		if token != "" {
+			q.Set("pageToken", token)
+		}
+		if err := p.read(ctx, "/people/me/connections", q, &page, bookAnswer); err != nil {
+			return nil, err
+		}
+		for _, x := range page.Connections {
+			c := Contact{ResourceName: x.ResourceName, Etag: x.Etag, Emails: []string{}, Phones: []string{}, Groups: []string{}}
+			for _, a := range x.addresses() {
+				c.Name = a.Name
+				c.Emails = append(c.Emails, a.Email)
+			}
+			if c.Name == "" {
+				for i, n := range x.Names {
+					if i == 0 || n.Metadata.Primary {
+						c.Name = strings.TrimSpace(n.DisplayName)
+					}
+				}
+			}
+			for _, ph := range x.PhoneNumbers {
+				if v := strings.TrimSpace(ph.Value); v != "" {
+					c.Phones = append(c.Phones, v)
+				}
+			}
+			if len(x.Organizations) > 0 {
+				c.Company, c.Title = strings.TrimSpace(x.Organizations[0].Name), strings.TrimSpace(x.Organizations[0].Title)
+			}
+			if len(x.Biographies) > 0 {
+				c.Notes = x.Biographies[0].Value
+			}
+			for _, m := range x.Memberships {
+				switch g := m.Group.Name; {
+				case g == Starred:
+					c.Starred = true
+				case strings.HasPrefix(g, "contactGroups/") && g != "contactGroups/myContacts" && g != "contactGroups/all":
+					c.Groups = append(c.Groups, g)
+				}
+			}
+			found = append(found, c)
+		}
+		if token = page.Next; token == "" {
+			break
+		}
+	}
+	return found, nil
+}
+
+// Groups reads the user's own contact groups, with how many contacts are in each.
+func (p *Provider) Groups(ctx context.Context) ([]Group, error) {
+	var page struct {
+		Groups []struct {
+			ResourceName  string `json:"resourceName"`
+			FormattedName string `json:"formattedName"`
+			Type          string `json:"groupType"`
+			Members       int    `json:"memberCount"`
+		} `json:"contactGroups"`
+	}
+	if err := p.read(ctx, "/contactGroups", url.Values{"pageSize": {"1000"}}, &page, maxAnswer); err != nil {
+		return nil, err
+	}
+	groups := []Group{}
+	for _, g := range page.Groups {
+		if g.Type == "USER_CONTACT_GROUP" {
+			groups = append(groups, Group{ResourceName: g.ResourceName, Name: g.FormattedName, Members: g.Members})
+		}
+	}
+	return groups, nil
+}
+
 // Error is what Google answered when it turned a request down.
 type Error struct {
 	Code    int
@@ -226,6 +358,11 @@ func (e *Error) Error() string {
 }
 
 func (p *Provider) get(ctx context.Context, path string, q url.Values, into any) error {
+	return p.read(ctx, path, q, into, maxAnswer)
+}
+
+// read asks Google, reading an answer as long as most.
+func (p *Provider) read(ctx context.Context, path string, q url.Values, into any, most int64) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, API+path+"?"+q.Encode(), nil)
 	if err != nil {
 		return err
@@ -235,7 +372,7 @@ func (p *Provider) get(ctx context.Context, path string, q url.Values, into any)
 		return err
 	}
 	defer func() { _ = r.Body.Close() }()
-	body := io.LimitReader(r.Body, maxAnswer)
+	body := io.LimitReader(r.Body, most)
 	if r.StatusCode != http.StatusOK {
 		var e struct {
 			Error struct {

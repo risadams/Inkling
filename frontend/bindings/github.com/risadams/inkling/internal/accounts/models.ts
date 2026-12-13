@@ -12,6 +12,9 @@ import * as imap$0 from "../imap/models.js";
 import * as mail$0 from "../mail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as people$0 from "../people/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -42,6 +45,14 @@ export interface Agenda {
      * shown is then as last read.
      */
     "problem": string;
+}
+
+/**
+ * Book is an account's Google Contacts, read whole: its contacts and its own groups.
+ */
+export interface Book {
+    "contacts": people$0.Contact[] | null;
+    "groups": people$0.Group[] | null;
 }
 
 /**
@@ -147,6 +158,14 @@ export interface Listing {
      * Next is where the next page begins, for List's after; "" when this page is the last.
      */
     "next": string;
+}
+
+/**
+ * MailWith is what an account's mail kept holds with one person.
+ */
+export interface MailWith {
+    "conversations": store$0.Exchange[] | null;
+    "files": store$0.Sent[] | null;
 }
 
 /**

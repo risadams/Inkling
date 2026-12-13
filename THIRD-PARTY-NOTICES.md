@@ -16,10 +16,12 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | Copyright (c) 2025 Coder |
 | [github.com/danieljoos/wincred](https://github.com/danieljoos/wincred) | MIT | Copyright (c) 2014 Daniel Joos |
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 | Copyright 2022-2026 The Ebitengine Authors |
+| [github.com/emersion/go-ical](https://github.com/emersion/go-ical) | MIT | Copyright (c) 2020 Simon Ser |
 | [github.com/emersion/go-imap/v2](https://github.com/emersion/go-imap) | MIT | Copyright (c) 2013 The Go-IMAP Authors |
 | [github.com/emersion/go-message](https://github.com/emersion/go-message) | MIT | Copyright (c) 2016 emersion |
 | [github.com/emersion/go-sasl](https://github.com/emersion/go-sasl) | MIT | Copyright (c) 2016 emersion |
 | [github.com/emersion/go-smtp](https://github.com/emersion/go-smtp) | MIT | Copyright (c) 2010 The Go Authors; (c) 2014 Gleez Technologies; (c) 2016 emersion |
+| [github.com/emersion/go-webdav](https://github.com/emersion/go-webdav) | MIT | Copyright (c) 2020 Simon Ser |
 | [github.com/go-ole/go-ole](https://github.com/go-ole/go-ole) | MIT | Copyright © 2013-2017 Yasuhiro Matsumoto |
 | [github.com/godbus/dbus/v5](https://github.com/godbus/dbus) | BSD-2-Clause | Copyright (c) 2013, Georg Reinke, Google |
 | [github.com/keybase/go-keychain](https://github.com/keybase/go-keychain) | MIT | Copyright (c) 2015 Keybase |
@@ -27,6 +29,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/ncruces/go-sqlite3-wasm/v6](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0 | Copyright (c) 2026 Nuno Cruces |
 | [github.com/ncruces/julianday](https://github.com/ncruces/julianday) | MIT | Copyright (c) 2022 Nuno Cruces |
 | [github.com/tdewolff/parse/v2](https://github.com/tdewolff/parse) | MIT | Copyright (c) 2015 Taco de Wolff |
+| [github.com/teambition/rrule-go](https://github.com/teambition/rrule-go) | MIT | Copyright (c) 2017-2023 Teambition |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
 | [github.com/zalando/go-keyring](https://github.com/zalando/go-keyring) | MIT | Copyright (c) 2016 Zalando SE |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | BSD-3-Clause | Copyright 2009 The Go Authors |

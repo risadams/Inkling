@@ -101,6 +101,11 @@ func (m *message) body() store.Body {
 			strings.Contains(strings.ToLower(p.header("Content-Type")), "application/pgp-") {
 			b.PGP = true
 		}
+		// S/MIME likewise: a signed message, or an encrypted or signed one in a part of its own.
+		if kind := strings.ToLower(p.MimeType); !b.PGP && (kind == "application/pkcs7-mime" || kind == "application/x-pkcs7-mime" ||
+			kind == "multipart/signed" && strings.Contains(strings.ToLower(p.header("Content-Type")), "pkcs7-signature")) {
+			b.SMIME = true
+		}
 		if p.attachment() {
 			b.Attachments = append(b.Attachments, store.Attachment{Name: msg.Decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
 		}

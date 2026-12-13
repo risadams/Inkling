@@ -1,5 +1,5 @@
-// What OpenPGP says of a message (ADR 0017), in words for the reader: whether it was encrypted
-// and could be opened, and whose signature it carries and how far that key is trusted.
+// What OpenPGP or S/MIME says of a message (ADR 0017), in words for the reader: whether it was
+// encrypted and could be opened, and whose signature it carries and how far it is trusted.
 
 import type { Protection } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
 
@@ -30,13 +30,17 @@ export function protectionSaid(p: Protection, from: string): Said {
     said.lines.push(line)
     said.warn ||= warn
   }
+  const smime = p.kind === 'smime'
   switch (p.problem) {
     case 'locked':
-      say('Encrypted to your key. Give its passphrase to read it.')
+      say(smime ? "Encrypted with S/MIME. Give your certificate's password to read it." : 'Encrypted to your key. Give its passphrase to read it.')
       said.unlock = p.locked?.[0] ?? ''
       break
     case 'notForMe':
-      say("Encrypted to a key this account doesn't hold, so it can't be read here.", true)
+      say(smime ? "Encrypted to a certificate this account doesn't hold, so it can't be read here." : "Encrypted to a key this account doesn't hold, so it can't be read here.", true)
+      break
+    case 'unsupported':
+      say("Encrypted with S/MIME in a form Inkling can't read yet (AES-GCM).", true)
       break
     case 'tampered':
       say('This encrypted message was changed after it was sent, or broken on the way. None of it is shown.', true)
@@ -48,8 +52,47 @@ export function protectionSaid(p: Protection, from: string): Said {
       say(p.encrypted ? "This encrypted message couldn't be read." : "Its signature couldn't be checked: the whole message couldn't be had.", true)
       break
     default:
-      if (p.encrypted) say('Encrypted.')
+      if (p.encrypted) say(smime ? 'Encrypted with S/MIME.' : 'Encrypted.')
   }
+  if (smime) {
+    smimeSignature(p, from, say)
+  } else {
+    pgpSignature(p, from, say)
+  }
+  if (p.partial) {
+    const what = p.encrypted && p.signature ? 'encryption and signature cover' : p.encrypted ? 'encryption covers' : 'signature covers'
+    say(`The ${what} only part of this message.`, true)
+  }
+  return said
+}
+
+type Say = (line: string, warn?: boolean) => void
+
+function smimeSignature(p: Protection, from: string, say: Say) {
+  const who = p.signer || 'someone'
+  const elsewhere = () => {
+    if (p.signer && from && p.signer.toLowerCase() !== from.toLowerCase())
+      say(`The certificate that signed is for ${p.signer}, not for the sender, ${from}.`, true)
+  }
+  switch (p.signature) {
+    case 'good':
+      say(p.trust === 'own' ? 'Signed with your own certificate.' : `Signed by ${who}, with a certificate from an authority this computer trusts.`)
+      elsewhere()
+      break
+    case 'untrusted':
+      say(`Signed by ${who}, but ${p.why || "its certificate can't be trusted"}.`, true)
+      elsewhere()
+      break
+    case 'bad':
+      say(`The signature doesn't match: ${p.why || 'the message was changed'}.`, true)
+      break
+    case 'unknown':
+      say("Signed, but with no certificate to check it with, so it can't be checked.")
+      break
+  }
+}
+
+function pgpSignature(p: Protection, from: string, say: Say) {
   switch (p.signature) {
     case 'good': {
       const who = p.signer || 'someone'
@@ -65,9 +108,4 @@ export function protectionSaid(p: Protection, from: string): Said {
       say(`Signed with a key not held here (${shortKey(p.key)}), so the signature can't be checked.`)
       break
   }
-  if (p.partial) {
-    const what = p.encrypted && p.signature ? 'encryption and signature cover' : p.encrypted ? 'encryption covers' : 'signature covers'
-    say(`The ${what} only part of this message.`, true)
-  }
-  return said
 }

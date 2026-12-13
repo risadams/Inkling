@@ -83,7 +83,9 @@ type Body struct {
 	Invitation string
 	// PGP says the message carries PGP/MIME: an encrypted or a signed part (ADR 0017).
 	PGP bool
-	// Sealed is the message whole, as it came, for one that carries PGP/MIME, when the parser
+	// SMIME says it carries S/MIME, likewise.
+	SMIME bool
+	// Sealed is the message whole, as it came, for one that carries PGP/MIME or S/MIME, when the parser
 	// had it; nil otherwise. Keeping a body with nil leaves what was kept. Bodies the store
 	// gives back leave it nil: Sealed reads it.
 	Sealed []byte
@@ -168,7 +170,7 @@ func (s *Store) PutBodies(ctx context.Context, bodies []Body) error {
 			if err != nil {
 				return err
 			}
-			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML, b.Invitation, b.PGP, b.Sealed); err != nil {
+			if _, err := w.body.ExecContext(ctx, message, b.Text, b.HTML, b.Invitation, b.PGP, b.SMIME, b.Sealed); err != nil {
 				return err
 			}
 			if b.Attachments != nil {
@@ -294,10 +296,10 @@ func prepare(ctx context.Context, tx *sql.Tx) (*writer, error) {
 		{&w.threadOf, `SELECT thread FROM messages WHERE id = ?`},
 		{&w.clearLabels, `DELETE FROM message_labels WHERE message = ?`},
 		{&w.label, `INSERT OR IGNORE INTO message_labels (label, message) VALUES (?, ?)`},
-		{&w.body, `INSERT INTO bodies (message, text, html, parts_known, invitation, pgp, sealed) VALUES (?, ?, ?, 1, ?, ?, ?)
+		{&w.body, `INSERT INTO bodies (message, text, html, parts_known, invitation, pgp, smime, sealed) VALUES (?, ?, ?, 1, ?, ?, ?, ?)
 			ON CONFLICT (message) DO UPDATE SET text = excluded.text, html = excluded.html, parts_known = 1,
-				invitation = excluded.invitation, pgp = excluded.pgp,
-				sealed = CASE WHEN excluded.pgp THEN coalesce(excluded.sealed, sealed) END`},
+				invitation = excluded.invitation, pgp = excluded.pgp, smime = excluded.smime,
+				sealed = CASE WHEN excluded.pgp OR excluded.smime THEN coalesce(excluded.sealed, sealed) END`},
 		{&w.inline, `INSERT INTO inline (message, cid, type, attachment, data) VALUES (?, ?, ?, ?, ?)
 			ON CONFLICT (message, cid) DO UPDATE SET type = excluded.type, attachment = excluded.attachment,
 				data = coalesce(excluded.data, CASE WHEN inline.attachment = excluded.attachment THEN inline.data END)`},

@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/risadams/inkling/internal/pgp"
+	"github.com/risadams/inkling/internal/smime"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -98,7 +99,8 @@ func Parse(raw []byte, by string) (store.Header, store.Body, error) {
 		return h, b, err
 	}
 	b.PGP = carriesPGP(raw)
-	if b.PGP {
+	b.SMIME = !b.PGP && carriesSMIME(raw)
+	if b.PGP || b.SMIME {
 		b.Sealed = bytes.Clone(raw)
 	}
 	h.Snippet = snippet(b)
@@ -113,6 +115,16 @@ func carriesPGP(raw []byte) bool {
 	}
 	_, ok, err := pgp.Find(raw)
 	return ok || errors.Is(err, pgp.ErrNotPGPMIME)
+}
+
+// carriesSMIME says whether a message has an S/MIME part (ADR 0017), or one that says it is and
+// is broken: either is opened through internal/smime, which needs the message whole.
+func carriesSMIME(raw []byte) bool {
+	if !bytes.Contains(bytes.ToLower(raw), []byte("pkcs7-")) {
+		return false
+	}
+	_, ok, err := smime.Find(raw)
+	return ok || errors.Is(err, smime.ErrNotSMIME)
 }
 
 // File gives the attachment at position n among a message's attachments, in the order Parse

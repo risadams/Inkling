@@ -19,6 +19,17 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 )
 
+// serialNumber is a certificate's, at random: the clock stands still in a test's bubble, and
+// two certificates from one issuer with one serial would be taken for each other.
+func serialNumber(t *testing.T) *big.Int {
+	t.Helper()
+	n, err := rand.Int(rand.Reader, big.NewInt(1<<62))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 // certFor makes a certificate for address, signed by itself (its issuer is itself), and its key: made when the test
 // runs, never written down.
 func certFor(t *testing.T, address string, from, until time.Time) (*x509.Certificate, *rsa.PrivateKey) {
@@ -28,7 +39,7 @@ func certFor(t *testing.T, address string, from, until time.Time) (*x509.Certifi
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(time.Now().UnixNano()), Subject: pkix.Name{CommonName: address},
+		SerialNumber: serialNumber(t), Subject: pkix.Name{CommonName: address},
 		EmailAddresses: []string{address}, NotBefore: from, NotAfter: until,
 		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageEmailProtection},

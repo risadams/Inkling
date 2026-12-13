@@ -20,23 +20,31 @@ import (
 // outside an inline block is shown apart from it, marked as not protected. Remote content stays
 // blocked, as it is in all mail.
 
-// Protection is what OpenPGP says of a message, as the page shows it.
+// Protection is what OpenPGP or S/MIME says of a message, as the page shows it.
 type Protection struct {
+	// Kind is "openpgp" or "smime".
+	Kind string `json:"kind"`
 	// Encrypted says it came encrypted.
 	Encrypted bool `json:"encrypted"`
 	// Problem is why an encrypted message isn't shown, or why a signature couldn't be checked:
-	// "locked" (Locked names the account's keys to unlock), "notForMe", "tampered",
-	// "unprotected" (no integrity check), or "unreadable". "" when nothing went wrong.
+	// "locked" (Locked names the account's keys, or certificates, to unlock), "notForMe",
+	// "tampered", "unprotected" (no integrity check), "unsupported" (S/MIME in a form Inkling
+	// can't read yet), or "unreadable". "" when nothing went wrong.
 	Problem string   `json:"problem"`
 	Locked  []string `json:"locked"`
-	// Signature is "good", "bad" or "unknown" (made by a key not held), or "" for none.
+	// Signature is "good", "bad" or "unknown" (made by a key not held), or "" for none; for
+	// S/MIME also "untrusted": it matches, but its certificate isn't from an authority the
+	// system trusts, or has expired, or isn't for mail.
 	Signature string `json:"signature"`
+	// Why is what was wrong with an S/MIME signature that isn't good.
+	Why string `json:"why"`
 	// Signer is the address the key that made a good or bad signature is held for: the
 	// message's From, when the key is held for it.
 	Signer string `json:"signer"`
 	// Key is the fingerprint of the key that signed, or, for one not held, the ID it gives.
 	Key string `json:"key"`
-	// Trust is how far that key is trusted: "own", "verified", "imported" or "seen".
+	// Trust is how far that key is trusted: "own", "verified", "imported" or "seen"; for
+	// S/MIME, "own" or "".
 	Trust string `json:"trust"`
 	// Partial says the encryption or signature covers only part of the message.
 	Partial bool `json:"partial"`
@@ -60,6 +68,9 @@ type revealed struct {
 func (s *Service) reveal(ctx context.Context, y *syncing, db *store.Store, name string, h store.Header, b *store.Body) revealed {
 	if b.PGP {
 		return s.unseal(ctx, y, db, name, h, b)
+	}
+	if b.SMIME {
+		return s.unsealSMIME(ctx, y, db, name, h, b)
 	}
 	if strings.Contains(b.Text, "-----BEGIN PGP ") {
 		if in, ok := pgp.FindInline(b.Text); ok {
@@ -109,25 +120,13 @@ func (s *Service) keyring(ctx context.Context, db *store.Store, name string) rin
 // unseal opens a message that carries PGP/MIME, from the message whole: kept, or fetched as the
 // user's own work and kept.
 func (s *Service) unseal(ctx context.Context, y *syncing, db *store.Store, name string, h store.Header, b *store.Body) revealed {
-	raw, ok, err := db.Sealed(ctx, h.ID)
-	if err == nil && !ok {
-		y.mu.Lock()
-		provider := y.mailbox
-		y.mu.Unlock()
-		err = errors.New("the account isn't connected")
-		if provider != nil {
-			raw, err = provider.Raw(quota.WithPriority(ctx, quota.Foreground), h.ID)
-		}
-		if err == nil {
-			_ = db.KeepSealed(ctx, h.ID, raw)
-		}
-	}
+	raw, err := whole(ctx, y, db, h)
 	if err != nil {
-		return s.unreadable(ctx, y, db, b)
+		return s.unreadable(ctx, y, db, b, "openpgp")
 	}
 	found, ok, err := pgp.Find(raw)
 	if err != nil {
-		return s.unreadable(ctx, y, db, b)
+		return s.unreadable(ctx, y, db, b, "openpgp")
 	}
 	if !ok {
 		shown, images := s.inlineImages(ctx, y, db, b)
@@ -138,7 +137,7 @@ func (s *Service) unseal(ctx context.Context, y *syncing, db *store.Store, name 
 	if auto != nil {
 		r.keys.Theirs = append(r.keys.Theirs, auto.Key)
 	}
-	p := &Protection{Encrypted: found.Encrypted != nil, Partial: !found.Whole, Locked: []string{}}
+	p := &Protection{Kind: "openpgp", Encrypted: found.Encrypted != nil, Partial: !found.Whole, Locked: []string{}}
 	now := s.o.Now()
 
 	if found.Signed != nil {
@@ -153,33 +152,56 @@ func (s *Service) unseal(ctx context.Context, y *syncing, db *store.Store, name 
 		p.Problem = problem(err, p)
 		return revealed{protection: p}
 	}
-	// What was decrypted is a MIME entity of its own: parsed here, shown, and not kept.
-	innerHeader, inner, err := message.Parse(opened.Data, "")
+	sig := opened.Signature
+	// Signed with PGP/MIME, then encrypted around it.
+	if f, ok, err := pgp.Find(opened.Data); err == nil && ok && f.Signed != nil {
+		sig = pgp.Verify(f.Signed, f.Signature, r.keys, now)
+	}
+	s.signed(ctx, db, p, sig, h, auto, r)
+	return inside(opened.Data, h, p)
+}
+
+// whole gives a message that carries PGP/MIME or S/MIME as it came: kept, or fetched as the
+// user's own work and kept.
+func whole(ctx context.Context, y *syncing, db *store.Store, h store.Header) ([]byte, error) {
+	raw, ok, err := db.Sealed(ctx, h.ID)
+	if err != nil || ok {
+		return raw, err
+	}
+	y.mu.Lock()
+	provider := y.mailbox
+	y.mu.Unlock()
+	if provider == nil {
+		return nil, errors.New("the account isn't connected")
+	}
+	if raw, err = provider.Raw(quota.WithPriority(ctx, quota.Foreground), h.ID); err != nil {
+		return nil, err
+	}
+	_ = db.KeepSealed(ctx, h.ID, raw)
+	return raw, nil
+}
+
+// inside shows what was decrypted, or what a signed-data message carries: a MIME entity of its
+// own, parsed here, shown, and not kept.
+func inside(data []byte, h store.Header, p *Protection) revealed {
+	innerHeader, inner, err := message.Parse(data, "")
 	if err != nil {
 		p.Problem = "unreadable"
 		return revealed{protection: p}
 	}
 	inner.ID = h.ID
-	sig := opened.Signature
-	if inner.PGP {
-		// Signed with PGP/MIME, then encrypted around it.
-		if f, ok, err := pgp.Find(opened.Data); err == nil && ok && f.Signed != nil {
-			sig = pgp.Verify(f.Signed, f.Signature, r.keys, now)
-		}
-	}
-	s.signed(ctx, db, p, sig, h, auto, r)
 	images := map[string]clean.Image{}
 	for _, in := range inner.Inline {
 		images[strings.ToLower(in.CID)] = clean.Image{Type: in.Type, Data: in.Data}
 	}
 	inner.Sealed, inner.Inline = nil, nil
-	return revealed{body: &inner, images: images, protection: p, files: nonNil(innerHeader.Attachments), inside: opened.Data}
+	return revealed{body: &inner, images: images, protection: p, files: nonNil(innerHeader.Attachments), inside: data}
 }
 
 // unreadable is a PGP message whose whole couldn't be had or read: what was kept of it is shown
 // as it is, which for an encrypted message is nothing.
-func (s *Service) unreadable(ctx context.Context, y *syncing, db *store.Store, b *store.Body) revealed {
-	p := &Protection{Problem: "unreadable", Locked: []string{}}
+func (s *Service) unreadable(ctx context.Context, y *syncing, db *store.Store, b *store.Body, kind string) revealed {
+	p := &Protection{Kind: kind, Problem: "unreadable", Locked: []string{}}
 	if strings.TrimSpace(b.Text) == "" && strings.TrimSpace(b.HTML) == "" {
 		p.Encrypted = true
 		return revealed{protection: p}
@@ -192,7 +214,7 @@ func (s *Service) unreadable(ctx context.Context, y *syncing, db *store.Store, b
 // as not protected.
 func (s *Service) inline(ctx context.Context, db *store.Store, name string, h store.Header, in pgp.Inline) revealed {
 	r := s.keyring(ctx, db, name)
-	p := &Protection{Locked: []string{}, Unprotected: strings.TrimSpace(in.Before + "\n\n" + in.After)}
+	p := &Protection{Kind: "openpgp", Locked: []string{}, Unprotected: strings.TrimSpace(in.Before + "\n\n" + in.After)}
 	p.Partial = p.Unprotected != ""
 	now := s.o.Now()
 	if in.Signed {

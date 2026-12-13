@@ -298,9 +298,14 @@ export interface PGPKeys {
 }
 
 /**
- * Protection is what OpenPGP says of a message, as the page shows it.
+ * Protection is what OpenPGP or S/MIME says of a message, as the page shows it.
  */
 export interface Protection {
+    /**
+     * Kind is "openpgp" or "smime".
+     */
+    "kind": string;
+
     /**
      * Encrypted says it came encrypted.
      */
@@ -308,16 +313,24 @@ export interface Protection {
 
     /**
      * Problem is why an encrypted message isn't shown, or why a signature couldn't be checked:
-     * "locked" (Locked names the account's keys to unlock), "notForMe", "tampered",
-     * "unprotected" (no integrity check), or "unreadable". "" when nothing went wrong.
+     * "locked" (Locked names the account's keys, or certificates, to unlock), "notForMe",
+     * "tampered", "unprotected" (no integrity check), "unsupported" (S/MIME in a form Inkling
+     * can't read yet), or "unreadable". "" when nothing went wrong.
      */
     "problem": string;
     "locked": string[] | null;
 
     /**
-     * Signature is "good", "bad" or "unknown" (made by a key not held), or "" for none.
+     * Signature is "good", "bad" or "unknown" (made by a key not held), or "" for none; for
+     * S/MIME also "untrusted": it matches, but its certificate isn't from an authority the
+     * system trusts, or has expired, or isn't for mail.
      */
     "signature": string;
+
+    /**
+     * Why is what was wrong with an S/MIME signature that isn't good.
+     */
+    "why": string;
 
     /**
      * Signer is the address the key that made a good or bad signature is held for: the
@@ -331,7 +344,8 @@ export interface Protection {
     "key": string;
 
     /**
-     * Trust is how far that key is trusted: "own", "verified", "imported" or "seen".
+     * Trust is how far that key is trusted: "own", "verified", "imported" or "seen"; for
+     * S/MIME, "own" or "".
      */
     "trust": string;
 

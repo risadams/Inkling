@@ -187,7 +187,7 @@ func TestPGPMailFromVersionThirteenIsReadAgain(t *testing.T) {
 	if err := s.PutBodies(ctx, []Body{{ID: "signed"}, {ID: "encrypted"}, {ID: "plain"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DB().Exec(`ALTER TABLE bodies DROP COLUMN sealed; ALTER TABLE bodies DROP COLUMN pgp; PRAGMA user_version = 13`); err != nil {
+	if _, err := s.DB().Exec(`ALTER TABLE bodies DROP COLUMN smime; ALTER TABLE bodies DROP COLUMN sealed; ALTER TABLE bodies DROP COLUMN pgp; PRAGMA user_version = 13`); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.Close()

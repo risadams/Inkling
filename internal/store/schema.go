@@ -250,6 +250,14 @@ CREATE TABLE IF NOT EXISTS smime_certs (
 	PRIMARY KEY (address, fingerprint)
 ) STRICT;
 `,
+	// 16: whether a message carries S/MIME (ADR 0017). Like PGP mail, it is kept whole once
+	// fetched to open, and opened each time. S/MIME mail kept before is read again, to be
+	// marked: its signature or encrypted file shows in its attachments.
+	`
+ALTER TABLE bodies ADD COLUMN smime INTEGER NOT NULL DEFAULT 0;
+UPDATE bodies SET parts_known = 0 WHERE message IN (SELECT message FROM messages
+	WHERE attachments LIKE '%pkcs7-%' OR attachments LIKE '%.p7m"%' OR attachments LIKE '%.p7s"%');
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

@@ -444,11 +444,11 @@
   let passphrase = $state('')
   let unlocking = $state(false)
   let unlockFailed = $state('')
-  async function unlock(key: string) {
+  async function unlock(key: string, smime: boolean) {
     unlocking = true
     unlockFailed = ''
     try {
-      await Accounts.UnlockPGPKey(account, key, passphrase)
+      await (smime ? Accounts.UnlockSMIMECert(account, key, passphrase) : Accounts.UnlockPGPKey(account, key, passphrase))
       passphrase = ''
       reloads++
     } catch (error) {
@@ -733,11 +733,11 @@
                       class="unlock"
                       onsubmit={(e) => {
                         e.preventDefault()
-                        void unlock(said.unlock)
+                        void unlock(said.unlock, m.protection?.kind === 'smime')
                       }}
                     >
                       <label
-                        >Passphrase for key <span class="mono">{shortKey(said.unlock)}</span>
+                        >{m.protection.kind === 'smime' ? 'Password for certificate' : 'Passphrase for key'} <span class="mono">{shortKey(said.unlock)}</span>
                         <input type="password" autocomplete="off" bind:value={passphrase} /></label
                       >
                       <button class="quiet" disabled={unlocking || !passphrase}>Unlock</button>

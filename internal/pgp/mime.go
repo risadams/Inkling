@@ -1,19 +1,14 @@
 package pgp
 
 import (
-	"bufio"
 	"bytes"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
-	"mime/quotedprintable"
 	"net/textproto"
-	"slices"
 	"strings"
+
+	"github.com/risadams/inkling/internal/mimepart"
 )
 
 // The media types PGP/MIME uses (RFC 3156).
@@ -27,10 +22,7 @@ const (
 var ErrNotPGPMIME = errors.New("pgp: the part isn't PGP/MIME as RFC 3156 builds it")
 
 // Entity is one MIME entity: its header, and its body as it came, still transfer-encoded.
-type Entity struct {
-	Header textproto.MIMEHeader
-	Body   []byte
-}
+type Entity = mimepart.Entity
 
 // Encrypted gives the OpenPGP message a multipart/encrypted entity carries (RFC 3156 §4). ok is
 // false for an entity that isn't one.
@@ -161,24 +153,6 @@ func BuildSigned(signed, signature []byte, micalg string) (Entity, error) {
 // on the way may strip (quoted-printable or base64 see to both).
 func Canonical(raw []byte) []byte { return crlf(raw) }
 
-// Bytes gives the entity as it goes into a message: its header, a blank line and its body.
-func (e Entity) Bytes() []byte {
-	var b bytes.Buffer
-	keys := make([]string, 0, len(e.Header))
-	for k := range e.Header {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	for _, k := range keys {
-		for _, v := range e.Header[k] {
-			b.WriteString(k + ": " + v + "\r\n")
-		}
-	}
-	b.WriteString("\r\n")
-	b.Write(e.Body)
-	return b.Bytes()
-}
-
 // Inline is an armored OpenPGP block found in a plain-text body, as inline PGP sends one.
 type Inline struct {
 	// Signed is true for a cleartext-signed block, false for an encrypted message.
@@ -233,108 +207,34 @@ func lineStart(text, marker string) int {
 	}
 }
 
-// split gives the parts of a multipart body, each byte for byte with its header, with CRLF line
-// ends: the form a signature covers (RFC 3156 §5, RFC 2046 §5.1.1). The CRLF in front of each
-// boundary belongs to the boundary, not the part.
+// split, entity and decode are mimepart's, with ErrNotPGPMIME on what they find wrong.
 func split(body []byte, boundary string) ([][]byte, error) {
-	if boundary == "" || len(boundary) > 70 {
-		return nil, ErrNotPGPMIME
+	parts, err := mimepart.Split(body, boundary)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotPGPMIME, err)
 	}
-	b := crlf(body)
-	dash := []byte("\r\n--" + boundary)
-	b = append([]byte("\r\n"), b...)
-	var parts [][]byte
-	start := -1
-	for i := 0; ; {
-		at := bytes.Index(b[i:], dash)
-		if at < 0 {
-			return nil, ErrNotPGPMIME
-		}
-		at += i
-		after := at + len(dash)
-		closing := bytes.HasPrefix(b[after:], []byte("--"))
-		// The boundary line may carry spaces after it, and nothing else.
-		eol := bytes.Index(b[after:], []byte("\r\n"))
-		rest := b[after:]
-		if eol >= 0 {
-			rest = b[after : after+eol]
-		}
-		if closing {
-			rest = rest[2:]
-		}
-		if strings.TrimRight(string(rest), " \t") != "" {
-			i = after
-			continue
-		}
-		if start >= 0 {
-			parts = append(parts, b[start:at])
-		}
-		if closing {
-			return parts, nil
-		}
-		if eol < 0 {
-			return nil, ErrNotPGPMIME
-		}
-		start = after + eol + 2
-		i = start - 2
-	}
+	return parts, nil
 }
 
-// entity reads a part's header and body.
 func entity(raw []byte) (Entity, error) {
-	raw = crlf(raw)
-	r := textproto.NewReader(bufio.NewReader(bytes.NewReader(raw)))
-	h, err := r.ReadMIMEHeader()
-	if err != nil && (!errors.Is(err, io.EOF) || len(h) == 0) {
-		return Entity{}, fmt.Errorf("%w: a part's header can't be read: %w", ErrNotPGPMIME, err)
+	e, err := mimepart.Read(raw)
+	if err != nil {
+		return Entity{}, fmt.Errorf("%w: %w", ErrNotPGPMIME, err)
 	}
-	body := []byte{}
-	if at := bytes.Index(raw, []byte("\r\n\r\n")); at >= 0 {
-		body = raw[at+4:]
-	} else if bytes.HasPrefix(raw, []byte("\r\n")) {
-		body = raw[2:]
-	}
-	return Entity{Header: h, Body: body}, nil
+	return e, nil
 }
 
-// decode undoes a part's transfer encoding.
 func decode(e Entity) ([]byte, error) {
-	switch strings.ToLower(strings.TrimSpace(e.Header.Get("Content-Transfer-Encoding"))) {
-	case "base64":
-		clean := bytes.Map(func(r rune) rune {
-			if r == '\r' || r == '\n' || r == ' ' || r == '\t' {
-				return -1
-			}
-			return r
-		}, e.Body)
-		out := make([]byte, base64.StdEncoding.DecodedLen(len(clean)))
-		n, err := base64.StdEncoding.Decode(out, clean)
-		if err != nil {
-			return nil, fmt.Errorf("%w: base64: %w", ErrNotPGPMIME, err)
-		}
-		return out[:n], nil
-	case "quoted-printable":
-		out, err := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(e.Body)))
-		if err != nil {
-			return nil, fmt.Errorf("%w: quoted-printable: %w", ErrNotPGPMIME, err)
-		}
-		return out, nil
+	data, err := mimepart.Decode(e)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrNotPGPMIME, err)
 	}
-	return e.Body, nil
+	return data, nil
 }
 
-// crlf gives b with every line ending in CRLF.
-func crlf(b []byte) []byte {
-	return bytes.ReplaceAll(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
-}
+func crlf(b []byte) []byte { return mimepart.CRLF(b) }
 
-func newBoundary() (string, error) {
-	var r [18]byte
-	if _, err := rand.Read(r[:]); err != nil {
-		return "", err
-	}
-	return "inkling-pgp-" + hex.EncodeToString(r[:]), nil
-}
+func newBoundary() (string, error) { return mimepart.Boundary("inkling-pgp-") }
 
 // Found is the PGP/MIME a message carries: an encrypted entity, or a signed one.
 type Found struct {
@@ -349,7 +249,7 @@ type Found struct {
 }
 
 // maxDepth is the most a message may nest parts inside parts before Find stops looking.
-const maxDepth = 20
+const maxDepth = mimepart.MaxDepth
 
 // Find finds the first PGP/MIME entity in a whole message, looking inside multipart parts
 // for one, as a mailing list that adds a footer leaves it. ok is false for a message with

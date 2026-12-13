@@ -259,3 +259,21 @@ test('an event with a colour of its own shows it, and the rest their calendar’
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('an event on now opens, through the line that marks now', async ({ page, open, errors }) => {
+  const moment = new Date()
+  const half = 30 * 60_000
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Agenda': () => ({
+      read: moment.toISOString(), problem: '',
+      calendars: [{ id: 'user@example.com', name: 'Work', colour: '#16a765', primary: true, access: 'owner', shown: true, timeZone: 'UTC' }],
+      events: [event('n', 'Right now', new Date(moment.getTime() - half).toISOString(), new Date(moment.getTime() + half).toISOString())],
+    }),
+  })
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('region', { name: /\d{4}/ }).getByRole('button', { name: /Right now/ }).click()
+  await expect(page.getByRole('complementary', { name: 'Event' })).toBeVisible()
+  expect(errors).toEqual([])
+})

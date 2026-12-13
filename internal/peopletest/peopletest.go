@@ -55,13 +55,13 @@ func (p *People) WithDirectory(directory ...Person) *People {
 	return p
 }
 
-// Asked lists what was asked for, as "searchContacts:words" or "searchDirectoryPeople:words".
 // WithGroups gives the account contact groups.
 func (p *People) WithGroups(groups ...Group) *People {
 	p.groups = append([]Group{}, groups...)
 	return p
 }
 
+// Asked lists what was asked for, as "searchContacts:words" or "searchDirectoryPeople:words".
 func (p *People) Asked() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()

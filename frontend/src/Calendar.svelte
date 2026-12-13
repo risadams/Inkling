@@ -1370,6 +1370,8 @@
     height: 2px;
     background: var(--accent);
     z-index: 1;
+    /* It lies across what is on now, which stays open to a click. */
+    pointer-events: none;
   }
   .here {
     position: absolute;

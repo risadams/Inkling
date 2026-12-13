@@ -31,6 +31,10 @@ type folder struct {
 	label  string // the ID it is shown by
 	shown  string // its name to show, with "/" between a folder and the one inside it
 	system bool   // whether it is the inbox, or one of the folders with a special use
+	delim  rune   // what the server puts between a folder and the one inside it; 0 for none
+	// archive says it is where archived mail goes: its special use says so (\Archive), or,
+	// on a server that doesn't say, it is called Archive.
+	archive bool
 }
 
 // reserved are the label IDs Inkling gives a meaning of its own. A folder that happens to be
@@ -92,7 +96,8 @@ func (p *Provider) list(c *imapclient.Client) ([]*folder, error) {
 			slices.Contains(l.Attrs, imap.MailboxAttrAll) || slices.Contains(l.Attrs, imap.MailboxAttrFlagged) {
 			continue
 		}
-		f := &folder{name: l.Mailbox, label: l.Mailbox, shown: l.Mailbox}
+		f := &folder{name: l.Mailbox, label: l.Mailbox, shown: l.Mailbox, delim: l.Delim}
+		f.archive = slices.Contains(l.Attrs, imap.MailboxAttrArchive) || strings.EqualFold(l.Mailbox, "Archive")
 		if l.Delim != 0 && l.Delim != '/' {
 			f.shown = strings.ReplaceAll(l.Mailbox, string(l.Delim), "/")
 		}

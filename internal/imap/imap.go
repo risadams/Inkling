@@ -32,6 +32,8 @@ type Config struct {
 	Window time.Duration
 	// Trusted is the server whose Authentication-Results header is believed, or "" for none.
 	Trusted string
+	// Address and Name are who the account sends as.
+	Address, Name string
 }
 
 // Provider is one account over IMAP. It holds one connection, opened when first needed and

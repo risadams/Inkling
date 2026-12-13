@@ -18,6 +18,7 @@ import (
 
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/credentials"
+	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/gmail"
 	"github.com/risadams/inkling/internal/keychain"
 	"github.com/risadams/inkling/internal/mail"
@@ -52,6 +53,13 @@ type Options struct {
 	// Every is how often a synced account's changes are asked for. 30 seconds when zero:
 	// two quota units each time, against 6,000 a minute.
 	Every time.Duration
+	// IMAPEvery is how often an IMAP account's changes are asked for. 2 minutes when zero:
+	// IMAP has no history of changes, so each time every folder is looked at.
+	IMAPEvery time.Duration
+	// Mail opens a connection to an IMAP account's server: internal/door's Mail. Servers
+	// says which servers it may reach: internal/door's Servers. Both are needed for IMAP.
+	Mail    func(ctx context.Context, host string, port int) (door.Conn, error)
+	Servers func(hosts ...string)
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)
@@ -106,6 +114,9 @@ func New(o Options) *Service {
 	if o.Every == 0 {
 		o.Every = 30 * time.Second
 	}
+	if o.IMAPEvery == 0 {
+		o.IMAPEvery = 2 * time.Minute
+	}
 	return &Service{o: o, vault: credentials.New(o.Keys), syncs: map[string]*syncing{}}
 }
 
@@ -128,6 +139,7 @@ func (s *Service) start(ctx context.Context) error {
 	_ = os.RemoveAll(filepath.Join(s.o.Folder, openedFolder))
 	s.ctx, s.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	s.started = true
+	s.tellServers()
 	for _, a := range b.Accounts {
 		s.startSync(a, signin.Token{}, time.Time{})
 	}
@@ -187,6 +199,9 @@ type Status struct {
 	Labels bool `json:"labels"`
 	// Filters says whether the account's Gmail filters can be seen and changed here.
 	Filters bool `json:"filters"`
+	// Kind is how the account is reached: "google", or "imap" (ADR 0015). What only Google
+	// offers isn't offered for an IMAP account.
+	Kind string `json:"kind"`
 }
 
 // Quota is an account's spending, in Gmail's units.
@@ -208,7 +223,8 @@ func (s *Service) State() State {
 	defer s.mu.Unlock()
 	st := State{Client: s.book.Client, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
-		status := Status{Name: a.Name, Email: a.Email, Stage: "starting", InboxMs: a.InboxMs, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters}
+		status := a.status()
+		status.Stage, status.InboxMs = "starting", a.InboxMs
 		if y := s.syncs[a.Name]; y != nil {
 			y.fill(&status)
 		}
@@ -330,7 +346,7 @@ func (s *Service) signIn(ctx context.Context, hint string, adding string) (Statu
 	case <-y.inbox:
 	case <-ctx.Done():
 	}
-	status := Status{Name: a.Name, Email: a.Email, Quota: Quota{Limit: quota.GmailPerMinute}, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters}
+	status := a.status()
 	y.fill(&status)
 	if x, ok := extras[adding]; ok && !*x.on(&a) {
 		return status, x.refused
@@ -366,6 +382,9 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	if err := s.vault.DeleteGrant(name); err != nil && !errors.Is(err, credentials.ErrNotFound) {
 		return err
 	}
+	if err := s.vault.DeletePassword(name); err != nil && !errors.Is(err, credentials.ErrNotFound) {
+		return err
+	}
 	if err := store.Remove(s.o.Folder, name, s.o.Keys); err != nil {
 		return err
 	}
@@ -375,6 +394,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	err := b.write(s.o.Folder)
 	if err == nil {
 		s.book = b
+		s.tellServers()
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -421,6 +441,12 @@ func (s *Service) recordInbox(name string, after time.Duration) {
 func (s *Service) run(ctx context.Context, a account, token signin.Token, y *syncing) {
 	defer close(y.done)
 	defer y.reachedInbox() // no one waits for an inbox that will never come
+	if a.Kind == KindIMAP {
+		if err := s.syncIMAP(ctx, a, y); err != nil && ctx.Err() == nil {
+			y.failed(err, true)
+		}
+		return
+	}
 	grant, err := s.vault.Grant(a.Name)
 	if err == nil {
 		var oauth credentials.Client
@@ -451,6 +477,12 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 		stopCalendars()
 		following.Wait()
 	}()
+	return s.keep(ctx, a, y, db, provider, s.o.Every)
+}
+
+// keep is an account's mail sync, once its store is open and its provider connected: a first
+// sync, and then its changes asked for every so often, until the context ends.
+func (s *Service) keep(ctx context.Context, a account, y *syncing, db *store.Store, provider mail.Account, every time.Duration) error {
 	first := mailsync.First{
 		Provider: provider,
 		Store:    db,
@@ -510,7 +542,7 @@ func (s *Service) syncWith(ctx context.Context, a account, client *authorized, y
 		}
 		priority = quota.Background
 		select {
-		case <-time.After(s.o.Every):
+		case <-time.After(every):
 		case <-y.kick:
 			priority = quota.Foreground
 		case <-ctx.Done():

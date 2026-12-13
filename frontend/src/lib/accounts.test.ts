@@ -15,6 +15,7 @@ const status = (over: Partial<Status>): Status => ({
   tasks: false,
   labels: false,
   filters: false,
+  kind: 'google',
   quota: { background: 0, foreground: 0, limit: 6000, average: 0 },
   ...over,
 })

@@ -48,6 +48,11 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		PickCalendarFile: pickCalendar,
 		PickSettingsFile: pickSettings,
 		OneClick:         way.OneClick,
+		// IMAP accounts reach their own servers, and nothing else, through the door.
+		Mail: func(ctx context.Context, host string, port int) (door.Conn, error) {
+			return way.Mail(ctx, host, port)
+		},
+		Servers: way.Servers,
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.
 		Notify: func(email string, arrived []store.Header) {

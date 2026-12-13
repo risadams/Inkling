@@ -1,8 +1,8 @@
 # Inkling
 
-Inkling is a desktop mail and calendar client for Gmail and Google Calendar, with no server of its own between you and your mail.
+Inkling is a desktop mail and calendar client for Gmail and Google Calendar, and for other mail and calendars over IMAP and CalDAV, with no server of its own between you and your mail.
 
-**There's nothing to install yet.** This repository holds the plan, the decisions behind it, and the skeleton of the app: a window that shows the shell, the page and the Go backend are joined up, a tray icon the app keeps running under when the window is closed, and a test notification whose buttons reach the app. [docs/PLAN.md](docs/PLAN.md) says what gets built and in what order.
+**There are no installers yet.** Inkling is built from source, as [below](#building-from-source). [The user guide](docs/guide/README.md) says how to use it, and [docs/PLAN.md](docs/PLAN.md) says what was built and in what order.
 
 <!-- TODO: add the app icon or a screenshot here once there is a build to show. -->
 
@@ -12,25 +12,26 @@ Most desktop mail clients put something between you and your mailbox: an account
 
 Inkling goes without all of it, and it still has to be quick enough to use all day.
 
-## What's planned
+## What it does
 
-- **Mail and calendar share one window**, for several Google accounts at once, personal or Workspace.
-- **Nothing sits in between.** There's no Inkling account and no Inkling server, and no telemetry, tracking or AI. Apart from Google, for the accounts you add, the only thing Inkling contacts on its own is GitHub, to check for a newer release. You can turn that off. [PRIVACY.md](PRIVACY.md) says what Inkling reads, keeps and sends.
+- **Mail and calendar share one window**, for several accounts at once: Google, personal or Workspace; Microsoft 365 and Outlook.com; other mail over IMAP; and calendars over CalDAV. People and Google Tasks have views of their own.
+- **Nothing sits in between.** There's no Inkling account and no Inkling server, and no telemetry, tracking or AI. Inkling talks only to the services of the accounts you add, and to anywhere else only when you ask, such as loading a message's pictures. [PRIVACY.md](PRIVACY.md) lists every host it can reach, and why.
 - **Mail is treated as hostile.** Remote images stay blocked until you allow them, and tracking pixels stay blocked after that. A message can't run script or reach the network.
 - **The cache is small and encrypted.** It holds a year of headers and a month of message bodies, with the key in your system's keychain. Gmail answers for anything older.
+- **Encrypted mail works both ways**, with OpenPGP and with S/MIME. What it says is never written to disk.
 - **Windows and macOS come first.** Linux follows at the public release.
 
-The plan has the full lists for [mail](docs/PLAN.md#mail) and [calendar](docs/PLAN.md#calendar), including what is left out on purpose.
+The [user guide](docs/guide/README.md) goes through it all. The plan has the full lists for [mail](docs/PLAN.md#mail) and [calendar](docs/PLAN.md#calendar), including what is left out on purpose.
 
 ## Where it stands
 
-The next step is 0.1.0: five small proofs of the riskiest parts, which are the app shell, Google sign-in, the encrypted store, hostile mail, and sync inside Google's quota. The first release you could use every day is 0.6.0, when mail and calendar both work. There are no dates. A step is done when it meets its pass marks, and [the plan](docs/PLAN.md#steps) lists them.
+Every step of [the plan](docs/PLAN.md#steps) up to 0.9.0 is built: mail, calendar, people and tasks, the later lists, IMAP, CalDAV, and OpenPGP and S/MIME. What is left is step 8, going to other people: signed installers, the Linux promise, and the decision on whether to offer one shared Google client, which [Google's terms](docs/research/google-terms.md) make a large step. Until then, everyone makes a Google client of their own ([how](docs/guide/google-client.md)).
 
-<!-- TODO: replace this section with install and run instructions once 0.1.0 produces a build. -->
+Some of it hasn't been tried against real accounts yet. The issues list says which.
 
 ## How it's put together
 
-A Go backend does the work and makes every network request, through one package that lets a request out only to a short list of hosts. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in ten short decision records under [docs/adr/](docs/adr/). The two surveys behind the feature lists are in [docs/research/](docs/research/).
+A Go backend does the work and makes every network request, through one package that lets a request out only to a short list of hosts. A Svelte frontend in a Wails v3 shell draws the screens and can reach nothing but the app itself. The reasons are in short decision records under [docs/adr/](docs/adr/). The surveys behind the feature lists, and the notes from each proof, are in [docs/research/](docs/research/).
 
 ## Building from source
 
@@ -89,7 +90,7 @@ The Go tests never read a real mailbox. `internal/accounttest` makes up the Goog
 
 CI runs all of this on Windows, macOS and Linux for every pull request. The app itself has only been run on Windows so far.
 
-Three more things are checked. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the licence of everything the app is built from: a Go test fails if a module in `go.mod` is missing from it, and `npm run build` stops if the page would carry a package it doesn't name. And a workflow of its own looks for known vulnerabilities in the Go modules, in Go itself and in the npm packages. It runs when the code or its dependencies change and again every morning, because an advisory can come out on any day. [`.github/workflows/vulnerabilities.yml`](.github/workflows/vulnerabilities.yml) has the commands, if you want to run them yourself. And only `internal/door` may open a connection. It holds the list of hosts Inkling talks to: Google's for signing in, mail and calendars, and GitHub's for the update check. A Go test reads Inkling's source and fails if any other package could reach the network, and a release build shuts the client that Go programs share, which is the one a library uses when it makes a request of its own.
+Three more things are checked. [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) records the licence of everything the app is built from: a Go test fails if a module in `go.mod` is missing from it, and `npm run build` stops if the page would carry a package it doesn't name. And a workflow of its own looks for known vulnerabilities in the Go modules, in Go itself and in the npm packages. It runs when the code or its dependencies change and again every morning, because an advisory can come out on any day. [`.github/workflows/vulnerabilities.yml`](.github/workflows/vulnerabilities.yml) has the commands, if you want to run them yourself. And only `internal/door` may open a connection. It holds the list of hosts Inkling talks to, which [PRIVACY.md](PRIVACY.md) sets out. A Go test reads Inkling's source and fails if any other package could reach the network, and a release build shuts the client that Go programs share, which is the one a library uses when it makes a request of its own.
 
 ## Contributing
 

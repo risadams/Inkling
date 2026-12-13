@@ -1,4 +1,4 @@
-package gmail
+package message
 
 import (
 	"net/url"
@@ -7,10 +7,10 @@ import (
 	"github.com/risadams/inkling/internal/store"
 )
 
-// unsubscribeOf reads how a sender says to stop their mail, from its List-Unsubscribe header
+// Unsubscribe reads how a sender says to stop their mail, from its List-Unsubscribe header
 // (RFC 2369): addresses in angle brackets, a mailto: and an https: kept, the first of each.
 // List-Unsubscribe-Post (RFC 8058) says the page takes a request with no one at it.
-func unsubscribeOf(header, post string) store.Unsubscribe {
+func Unsubscribe(header, post string) store.Unsubscribe {
 	var u store.Unsubscribe
 	for rest := header; ; {
 		open := strings.IndexByte(rest, '<')

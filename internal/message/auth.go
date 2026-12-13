@@ -1,4 +1,4 @@
-package gmail
+package message
 
 import (
 	"strings"
@@ -6,16 +6,17 @@ import (
 	"github.com/risadams/inkling/internal/store"
 )
 
-// authOf is what Gmail made of a message's authentication, from the Authentication-Results
-// header Gmail itself wrote: the topmost, from mx.google.com. One further down was written by
-// whoever passed the message on, the sender included, and can say anything.
+// Auth is what the receiving server made of a message's authentication, from the topmost
+// Authentication-Results header, and only if that server is by: mx.google.com for Gmail. One
+// written by anyone else, or further down, was written by whoever passed the message on, the
+// sender included, and can say anything. With by empty, no header is trusted.
 //
-// DMARC decides when Gmail checked it: whether the address the message is from was proven by
+// DMARC decides when the server checked it: whether the address the message is from was proven by
 // SPF or DKIM, for its own domain. Without it, the message passes when SPF or DKIM passed, and
-// fails when they were checked and neither did. Otherwise Gmail didn't say: "".
-func authOf(header string) string {
+// fails when they were checked and neither did. Otherwise the server didn't say: "".
+func Auth(header, by string) string {
 	results := strings.Split(withoutComments(header), ";")
-	if !strings.EqualFold(strings.TrimSpace(results[0]), "mx.google.com") {
+	if by == "" || !strings.EqualFold(strings.TrimSpace(results[0]), by) {
 		return ""
 	}
 	got := map[string][]string{}

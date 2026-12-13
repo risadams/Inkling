@@ -1,4 +1,4 @@
-package gmail
+package message
 
 import (
 	"testing"
@@ -19,8 +19,11 @@ func TestGmailsVerdictOnASendersProof(t *testing.T) {
 		{"mx.google.com; arc=pass", ""},
 		{"", ""},
 	} {
-		if got := authOf(c.header); got != c.want {
-			t.Errorf("authOf(%q) = %q, want %q", c.header, got, c.want)
+		if got := Auth(c.header, "mx.google.com"); got != c.want {
+			t.Errorf("Auth(%q) = %q, want %q", c.header, got, c.want)
+		}
+		if got := Auth(c.header, ""); got != "" {
+			t.Errorf("Auth(%q) trusting no one = %q", c.header, got)
 		}
 	}
 }

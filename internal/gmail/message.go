@@ -3,15 +3,12 @@ package gmail
 import (
 	"encoding/base64"
 	"html"
-	"io"
 	"mime"
-	netmail "net/mail"
 	"strconv"
 	"strings"
 	"time"
 
-	"golang.org/x/text/encoding/htmlindex"
-
+	msg "github.com/risadams/inkling/internal/message"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -62,17 +59,6 @@ func (p *part) attachment() bool {
 	return disposition == "attachment"
 }
 
-// The decoder for words like =?ISO-8859-1?Q?caf=E9?=, in any charset a browser knows.
-var words = &mime.WordDecoder{CharsetReader: func(charset string, input io.Reader) (io.Reader, error) {
-	e, err := htmlindex.Get(charset)
-	if err != nil {
-		return nil, err
-	}
-	return e.NewDecoder().Reader(input), nil
-}}
-
-var addresses = &netmail.AddressParser{WordDecoder: words}
-
 func (m *message) header() store.Header {
 	h := store.Header{
 		ID:          m.ID,
@@ -80,18 +66,18 @@ func (m *message) header() store.Header {
 		Labels:      m.LabelIDs,
 		Snippet:     html.UnescapeString(m.Snippet), // Gmail writes it for HTML: &#39; for '
 		Size:        m.SizeEstimate,
-		Subject:     decode(m.Payload.header("Subject")),
+		Subject:     msg.Decode(m.Payload.header("Subject")),
 		MessageID:   strings.TrimSpace(m.Payload.header("Message-ID")),
 		InReplyTo:   strings.TrimSpace(m.Payload.header("In-Reply-To")),
 		References:  strings.Fields(m.Payload.header("References")),
 		ListID:      strings.TrimSpace(m.Payload.header("List-Id")),
-		To:          addressList(m.Payload.header("To")),
-		Cc:          addressList(m.Payload.header("Cc")),
-		ReplyTo:     addressList(m.Payload.header("Reply-To")),
-		Auth:        authOf(m.Payload.header("Authentication-Results")),
-		Unsubscribe: unsubscribeOf(m.Payload.header("List-Unsubscribe"), m.Payload.header("List-Unsubscribe-Post")),
+		To:          msg.Addresses(m.Payload.header("To")),
+		Cc:          msg.Addresses(m.Payload.header("Cc")),
+		ReplyTo:     msg.Addresses(m.Payload.header("Reply-To")),
+		Auth:        msg.Auth(m.Payload.header("Authentication-Results"), "mx.google.com"),
+		Unsubscribe: msg.Unsubscribe(m.Payload.header("List-Unsubscribe"), m.Payload.header("List-Unsubscribe-Post")),
 	}
-	if from := addressList(m.Payload.header("From")); len(from) > 0 {
+	if from := msg.Addresses(m.Payload.header("From")); len(from) > 0 {
 		h.From = from[0]
 	}
 	if ms, err := strconv.ParseInt(m.InternalDate, 10, 64); err == nil {
@@ -99,7 +85,7 @@ func (m *message) header() store.Header {
 	}
 	m.Payload.walk(func(p *part) {
 		if p.attachment() {
-			h.Attachments = append(h.Attachments, store.Attachment{Name: decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
+			h.Attachments = append(h.Attachments, store.Attachment{Name: msg.Decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
 		}
 	})
 	return h
@@ -110,7 +96,7 @@ func (m *message) body() store.Body {
 	var text, page bool
 	m.Payload.walk(func(p *part) {
 		if p.attachment() {
-			b.Attachments = append(b.Attachments, store.Attachment{Name: decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
+			b.Attachments = append(b.Attachments, store.Attachment{Name: msg.Decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
 		}
 		// An image with a Content-ID is one the HTML may show, by cid:, whether or not it is
 		// also listed as an attachment.
@@ -138,7 +124,7 @@ func (m *message) body() store.Body {
 			}
 		case "text/calendar", "application/ics":
 			if b.Invitation == "" {
-				b.Invitation = invitation(p.text())
+				b.Invitation = msg.Invitation(p.text())
 			}
 		}
 	})
@@ -159,54 +145,10 @@ func (p *part) text() string {
 	if err != nil {
 		return ""
 	}
-	_, params, _ := mime.ParseMediaType(p.header("Content-Type"))
-	if charset := params["charset"]; charset != "" {
-		if e, err := htmlindex.Get(charset); err == nil {
-			if decoded, err := e.NewDecoder().Bytes(raw); err == nil {
-				raw = decoded
-			}
-		}
-	}
-	return strings.ToValidUTF8(string(raw), "\uFFFD")
+	return msg.Text(raw, p.header("Content-Type"))
 }
 
 // unbase64 reads Gmail's base64 for addresses, with or without the padding.
 func unbase64(data string) ([]byte, error) {
 	return base64.RawURLEncoding.DecodeString(strings.TrimRight(data, "="))
-}
-
-// decode reads a header's encoded words, if it has any. Gmail mostly decodes them itself.
-func decode(value string) string {
-	if decoded, err := words.DecodeHeader(value); err == nil {
-		value = decoded
-	}
-	return strings.TrimSpace(strings.ToValidUTF8(value, "\uFFFD"))
-}
-
-// addressList reads a list of addresses. Mail in the wild breaks the rules, so what can't be
-// read as the rules say is kept as written, one address for each comma.
-func addressList(value string) []store.Address {
-	if strings.TrimSpace(value) == "" {
-		return nil
-	}
-	if list, err := addresses.ParseList(value); err == nil {
-		out := make([]store.Address, 0, len(list))
-		for _, a := range list {
-			out = append(out, store.Address{Name: a.Name, Email: a.Address})
-		}
-		return out
-	}
-	var out []store.Address
-	for _, one := range strings.Split(value, ",") {
-		one = strings.TrimSpace(one)
-		if one == "" {
-			continue
-		}
-		if a, err := addresses.Parse(one); err == nil {
-			out = append(out, store.Address{Name: a.Name, Email: a.Address})
-		} else {
-			out = append(out, store.Address{Email: decode(one)})
-		}
-	}
-	return out
 }

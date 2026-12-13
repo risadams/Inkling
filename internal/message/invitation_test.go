@@ -1,4 +1,4 @@
-package gmail
+package message
 
 import "testing"
 
@@ -16,7 +16,7 @@ func TestInvitation(t *testing.T) {
 		{"the calendar's own UID left aside", "BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nUID:cal\r\nBEGIN:VEVENT\r\nUID;X-A=b:ev@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", "ev@example.org"},
 		{"nothing", "", ""},
 	} {
-		if got := invitation(c.ics); got != c.want {
+		if got := Invitation(c.ics); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

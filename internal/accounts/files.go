@@ -176,9 +176,13 @@ func (s *Service) filesOf(ctx context.Context, name, threadID, messageID string)
 		return nil, nil, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
 	if b := bodies[i]; b != nil && (b.PGP || b.SMIME) {
-		if r := s.reveal(ctx, y, db, name, headers[i], b); r.protection != nil && r.protection.Encrypted {
+		// Encrypted mail, and S/MIME signed-data, carry their files inside.
+		if r := s.reveal(ctx, y, db, name, headers[i], b); r.protection != nil && (r.protection.Encrypted || r.inside != nil) {
 			if r.inside == nil {
-				if r.protection.Problem == "locked" {
+				switch {
+				case r.protection.Problem == "locked" && r.protection.Kind == "smime":
+					return nil, nil, ErrSMIMECertLocked
+				case r.protection.Problem == "locked":
 					return nil, nil, ErrPGPLocked
 				}
 				return nil, nil, errors.New("the message can't be decrypted to take its files from it")

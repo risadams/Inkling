@@ -117,12 +117,14 @@
   const wrong = $derived([...fields.to.wrong, ...fields.cc.wrong, ...fields.bcc.wrong])
   const nobody = $derived(fields.to.addresses.length + fields.cc.addresses.length + fields.bcc.addresses.length === 0)
 
-  // OpenPGP (ADR 0017), once the account has a key: encrypted to every recipient's key, and
-  // signed. A reply to encrypted mail starts encrypted; so does one to people who all asked
-  // for encrypted mail, until the user says otherwise.
+  // OpenPGP or S/MIME (ADR 0017), once the account has a key or a certificate: encrypted to
+  // every recipient's, and signed. A reply to encrypted mail starts encrypted, the same way; so
+  // does one to people who all asked for OpenPGP mail, until the user says otherwise. An
+  // account with both writes OpenPGP unless the user picks S/MIME.
   let encrypt = $state(start.encrypt ?? false)
   let sign = $state(start.sign ?? start.encrypt ?? false)
   let chose = start.encrypt ?? false
+  let smime = $state(start.smime ?? false)
   let sealing = $state<Sealing | null>(null)
   let unlocks = $state(0)
   const recipients = $derived(JSON.stringify([...fields.to.addresses, ...fields.cc.addresses, ...fields.bcc.addresses].map((a) => a.email.toLowerCase())))
@@ -146,23 +148,33 @@
     encrypt = on
     if (on) sign = true
   }
-  const missing = $derived(encrypt ? (sealing?.missing ?? []) : [])
-  const needsUnlock = $derived(!!sealing?.key && sealing.locked && sign)
+  const canSeal = $derived(!!sealing?.key || !!sealing?.cert)
+  const both = $derived(!!sealing?.key && !!sealing?.cert)
+  const useSMIME = $derived(!!sealing?.cert && (!sealing.key || smime))
+  const missing = $derived(encrypt ? ((useSMIME ? sealing?.certMissing : sealing?.missing) ?? []) : [])
+  const needsUnlock = $derived(sign && !!sealing && (useSMIME ? !!sealing.cert && sealing.certLocked : !!sealing.key && sealing.locked))
+  // S/MIME names every recipient's certificate in what each gets, so Bcc would show.
+  const bccShows = $derived(useSMIME && encrypt && fields.bcc.addresses.length > 0)
   let passphrase = $state('')
   let unlockFailed = $state('')
   async function unlock() {
-    if (!sealing?.key || !passphrase) return
+    if (!sealing || !passphrase) return
     unlockFailed = ''
     try {
-      await Accounts.UnlockPGPKey(account, sealing.key, passphrase)
+      if (useSMIME) {
+        await Accounts.UnlockSMIMECert(account, sealing.cert, passphrase)
+        sealing = { ...sealing, certLocked: false }
+      } else {
+        await Accounts.UnlockPGPKey(account, sealing.key, passphrase)
+        sealing = { ...sealing, locked: false }
+      }
       passphrase = ''
-      sealing = { ...sealing, locked: false }
       unlocks++
     } catch (error) {
       unlockFailed = reason(error)
     }
   }
-  const sealBlocks = $derived(missing.length > 0 || needsUnlock)
+  const sealBlocks = $derived(missing.length > 0 || needsUnlock || bccShows)
   // Their keys, looked up on keys.openpgp.org when the user asks: one address at a time.
   let lookingUp = $state(false)
   let lookedUp = $state('')
@@ -200,9 +212,10 @@
       files,
       encrypt,
       sign,
+      smime: useSMIME,
     }
   }
-  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, rich ? html : text, rich, files.map((f) => f.id), encrypt, sign]))
+  const written = $derived(JSON.stringify([from, to, cc, bcc, subject, rich ? html : text, rich, files.map((f) => f.id), encrypt, sign, useSMIME]))
   // What is written when nothing has been: a draft starts saving once it differs.
   let untouched = $state(untrack(() => written))
   let lastSaved = untrack(() => untouched)
@@ -454,18 +467,27 @@
     {#if wrong.length > 0}
       <p class="problem" role="alert">Not an address: {wrong.join(', ')}</p>
     {/if}
-    {#if sealing?.key && (encrypt || sign)}
+    {#if canSeal && (encrypt || sign)}
       <div class="sealing" role="group" aria-label="Encryption">
         {#if encrypt}
-          <p class="small">Encrypted to everyone it goes to, and to you{sign ? ', and signed' : ''}. The subject isn't encrypted.</p>
+          <p class="small">
+            Encrypted to everyone it goes to, and to you{sign ? ', and signed' : ''}{useSMIME ? ', with S/MIME' : ''}. The subject isn't encrypted.
+          </p>
         {:else}
-          <p class="small">Signed with your key, so they can tell it is from you. Not encrypted.</p>
+          <p class="small">Signed with your {useSMIME ? 'certificate' : 'key'}, so they can tell it is from you. Not encrypted.</p>
         {/if}
-        {#if missing.length > 0}
+        {#if missing.length > 0 && useSMIME}
+          <p class="problem" role="alert">
+            No certificate for {missing.join(', ')}: they couldn't read it. Their certificate comes with mail they sign with S/MIME; or send it without encrypting.
+          </p>
+        {:else if missing.length > 0}
           <p class="problem" role="alert">
             No key for {missing.join(', ')}: they couldn't read it. Look it up, import it in Settings, Encryption, or send it without encrypting.
           </p>
           <button type="button" class="quiet" disabled={lookingUp} onclick={() => void lookUp()}>{lookingUp ? 'Looking…' : 'Look up on keys.openpgp.org'}</button>
+        {/if}
+        {#if bccShows}
+          <p class="problem" role="alert">S/MIME shows who an encrypted message goes to, Bcc too: send them a copy of their own, or don't encrypt.</p>
         {/if}
         {#if lookedUp}<p class="small" role="status">{lookedUp}</p>
         {/if}
@@ -473,8 +495,8 @@
           <span class="unlock">
             <input
               type="password"
-              aria-label="Your key's passphrase"
-              placeholder="Your key's passphrase, to sign"
+              aria-label={useSMIME ? "Your certificate's password" : "Your key's passphrase"}
+              placeholder={useSMIME ? "Your certificate's password, to sign" : "Your key's passphrase, to sign"}
               autocomplete="off"
               bind:value={passphrase}
               onkeydown={(e) => {
@@ -551,11 +573,22 @@
       >
       <button type="button" class="plain" onclick={attach}><Icon name="clip" size={14} />Attach files</button>
       <button type="button" class="plain" aria-expanded={templatesOpen} onclick={openTemplates}>Templates</button>
-      {#if sealing?.key}
-        <button type="button" class="plain seal" aria-pressed={encrypt} title="Encrypt it to its recipients' keys" onclick={() => setEncrypt(!encrypt)}
-          ><Icon name="lock" size={14} />Encrypt</button
+      {#if canSeal}
+        <button
+          type="button"
+          class="plain seal"
+          aria-pressed={encrypt}
+          title={useSMIME ? "Encrypt it to its recipients' certificates" : "Encrypt it to its recipients' keys"}
+          onclick={() => setEncrypt(!encrypt)}><Icon name="lock" size={14} />Encrypt</button
         >
-        <button type="button" class="plain seal" aria-pressed={sign} title="Sign it with your key" onclick={() => (sign = !sign)}>Sign</button>
+        <button type="button" class="plain seal" aria-pressed={sign} title={useSMIME ? 'Sign it with your certificate' : 'Sign it with your key'} onclick={() => (sign = !sign)}
+          >Sign</button
+        >
+        {#if both && (encrypt || sign)}
+          <button type="button" class="plain seal" aria-pressed={smime} title="Use S/MIME and your certificate, not OpenPGP and your key" onclick={() => (smime = !smime)}
+            >S/MIME</button
+          >
+        {/if}
       {/if}
       <button type="button" class="plain text-switch" aria-pressed={!rich} title={rich ? 'Write plain text, from this address from now on' : 'Write rich text'} onclick={() => writeRich(!rich)}
         >Plain text</button
@@ -576,6 +609,10 @@
   .sealing .unlock {
     display: flex;
     gap: 6px;
+  }
+  .sealing .unlock input {
+    width: 18em;
+    max-width: 100%;
   }
   .later {
     display: flex;

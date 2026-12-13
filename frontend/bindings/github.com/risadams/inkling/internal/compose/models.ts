@@ -63,4 +63,10 @@ export interface Draft {
      */
     "encrypt": boolean;
     "sign": boolean;
+
+    /**
+     * SMIME says to encrypt and sign with S/MIME, the account's certificate and theirs, in
+     * place of OpenPGP.
+     */
+    "smime": boolean;
 }

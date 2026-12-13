@@ -159,7 +159,7 @@
     }
     e.preventDefault()
   }
-  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', html: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [], encrypt: false, sign: false })
+  const blank = (): Draft => ({ from: { name: '', email: '' }, to: [], cc: [], bcc: [], subject: '', text: '', html: '', inReplyTo: '', references: [], threadId: '', draftId: '', files: [], encrypt: false, sign: false, smime: false })
   // A message sent is held a while first, so it can be taken back: how long is a setting
   // (lib/prefs). One held when Inkling closes stays in Drafts, unsent.
   // The account the composer writes in when it isn't the one shown, and why a message came back.

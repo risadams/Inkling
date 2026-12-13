@@ -44,6 +44,9 @@ type Draft struct {
 	// key and the sender's own, and signed by the sender's key.
 	Encrypt bool `json:"encrypt"`
 	Sign    bool `json:"sign"`
+	// SMIME says to encrypt and sign with S/MIME, the account's certificate and theirs, in
+	// place of OpenPGP.
+	SMIME bool `json:"smime"`
 }
 
 // Split parts a message Write wrote into its own header, which goes as it is, and the entity

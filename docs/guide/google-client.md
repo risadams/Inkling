@@ -13,6 +13,8 @@ It takes about ten minutes and costs nothing: Inkling uses no part of Google Clo
    - **Internal**, for an account in a Google Workspace organisation. Only its members can sign in. Your administrator may need to do this step.
    - Not **External**. It is for apps other people use: they see a warning, and while the app is in testing each sign-in lasts seven days.
 
+   Personal mode hasn't yet been tried with Inkling's Gmail permission ([the sign-in proof](../research/signin-proof.md)). If Google refuses it when you sign in, make a new project and choose **External** instead. Leave it in testing, add your own address as its one test user under **Audience**, and sign in again in Inkling each week when Google ends the sign-in.
+
    Google explains each choice on [its own page](https://support.google.com/cloud/answer/15549945).
 4. **Make the client.** Under [Clients](https://console.cloud.google.com/auth/clients), make a new client of the type **Desktop app**. Copy its client ID and its secret into Inkling before you close Google's page: Google shows the secret only once.
 5. **Sign in.** Inkling opens your browser at Google's own page. Google asks you to allow what Inkling needs: to read, send and file mail, and to see and change your calendars.

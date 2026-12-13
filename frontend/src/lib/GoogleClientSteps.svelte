@@ -52,6 +52,10 @@
           <br /><button type="button" class="go" onclick={() => void open('audiences')}>What Google says about each</button>
         </li>
       </ul>
+      <p>
+        Personal mode hasn't yet been tried with Inkling's Gmail permission. If Google refuses it when you sign in, make a new project and choose <em>External</em>, leave it in testing,
+        and add your own address as its one test user. Google then ends the sign-in each week, and you sign in again.
+      </p>
     </li>
     <li>
       <strong>Make the client.</strong> Under <em>Clients</em>, make a new client of the type <em>Desktop app</em>. Copy its client ID and its secret into the boxes below before you close

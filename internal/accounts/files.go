@@ -16,6 +16,7 @@ import (
 
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/mail"
+	"github.com/risadams/inkling/internal/message"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -28,19 +29,15 @@ func (s *Service) SaveAttachment(ctx context.Context, name, threadID, messageID 
 	if s.o.SaveAs == nil {
 		return "", errors.New("accounts: no way to ask where to save")
 	}
-	_, provider, err := s.connectedTo(name)
+	file, fetch, err := s.fileOf(ctx, name, threadID, messageID, n)
 	if err != nil {
 		return "", err
 	}
-	suggested, err := s.attachmentName(ctx, name, threadID, messageID, n)
-	if err != nil {
-		return "", err
-	}
-	path, err := s.o.SaveAs(safeName(suggested))
+	path, err := s.o.SaveAs(safeName(file.Name))
 	if err != nil || path == "" {
 		return "", err
 	}
-	_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+	data, err := fetch()
 	if err != nil {
 		return "", err
 	}
@@ -59,19 +56,15 @@ func (s *Service) OpenAttachment(ctx context.Context, name, threadID, messageID 
 	if s.o.OpenFile == nil {
 		return errors.New("accounts: no way to open a file")
 	}
-	_, provider, err := s.connectedTo(name)
+	attached, fetch, err := s.fileOf(ctx, name, threadID, messageID, n)
 	if err != nil {
 		return err
 	}
-	suggested, err := s.attachmentName(ctx, name, threadID, messageID, n)
-	if err != nil {
-		return err
-	}
-	file := safeName(suggested)
+	file := safeName(attached.Name)
 	if runs(file) {
 		return fmt.Errorf("%s could run as a program, so Inkling doesn't open it: save it, and open it yourself if you trust it", file)
 	}
-	_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+	data, err := fetch()
 	if err != nil {
 		return err
 	}
@@ -96,14 +89,11 @@ func (s *Service) OpenAttachment(ctx context.Context, name, threadID, messageID 
 // JPEG, GIF and WebP, judged by what the file is, not by what the message says it is, and at
 // most 20 MB of them.
 func (s *Service) PreviewAttachment(ctx context.Context, name, threadID, messageID string, n int) (string, error) {
-	_, provider, err := s.connectedTo(name)
+	_, fetch, err := s.fileOf(ctx, name, threadID, messageID, n)
 	if err != nil {
 		return "", err
 	}
-	if _, err := s.attachmentName(ctx, name, threadID, messageID, n); err != nil {
-		return "", err
-	}
-	_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+	data, err := fetch()
 	if err != nil {
 		return "", err
 	}
@@ -153,21 +143,56 @@ func (s *Service) Original(ctx context.Context, name, messageID string) ([]mail.
 	return provider.Original(quota.WithPriority(ctx, quota.Foreground), messageID)
 }
 
-// attachmentName is the name the store keeps for a message's attachment n.
-func (s *Service) attachmentName(ctx context.Context, name, threadID, messageID string, n int) (string, error) {
+// fileOf is a message's attachment n, as Open lists it, and a way to fetch its bytes.
+func (s *Service) fileOf(ctx context.Context, name, threadID, messageID string, n int) (store.Attachment, func() ([]byte, error), error) {
+	list, fetch, err := s.filesOf(ctx, name, threadID, messageID)
+	if err != nil {
+		return store.Attachment{}, nil, err
+	}
+	if n < 0 || n >= len(list) {
+		return store.Attachment{}, nil, fmt.Errorf("there is no attachment %d on that message", n+1)
+	}
+	return list[n], func() ([]byte, error) { return fetch(n) }, nil
+}
+
+// filesOf is a message's attachments, as Open lists them, and a way to fetch each one's bytes:
+// from Gmail or the server (65 units each), or, for encrypted mail, from inside the message,
+// decrypted for it once and not kept (ADR 0017).
+func (s *Service) filesOf(ctx context.Context, name, threadID, messageID string) ([]store.Attachment, func(n int) ([]byte, error), error) {
+	y, provider, err := s.connectedTo(name)
+	if err != nil {
+		return nil, nil, err
+	}
 	db, err := s.storeOf(name)
 	if err != nil || db == nil {
-		return "", errors.Join(err, errors.New("the account isn't open yet"))
+		return nil, nil, errors.Join(err, errors.New("the account isn't open yet"))
 	}
-	headers, _, err := db.Conversation(ctx, threadID)
+	headers, bodies, err := db.Conversation(ctx, threadID)
 	if err != nil {
-		return "", err
+		return nil, nil, err
 	}
 	i := slices.IndexFunc(headers, func(h store.Header) bool { return h.ID == messageID })
-	if i < 0 || n < 0 || n >= len(headers[i].Attachments) {
-		return "", fmt.Errorf("there is no attachment %d on that message", n+1)
+	if i < 0 {
+		return nil, nil, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
-	return headers[i].Attachments[n].Name, nil
+	if b := bodies[i]; b != nil && b.PGP {
+		if r := s.unseal(ctx, y, db, name, headers[i], b); r.protection != nil && r.protection.Encrypted {
+			if r.inside == nil {
+				if r.protection.Problem == "locked" {
+					return nil, nil, ErrPGPLocked
+				}
+				return nil, nil, errors.New("the message can't be decrypted to take its files from it")
+			}
+			return r.files, func(n int) ([]byte, error) {
+				_, data, err := message.File(r.inside, n)
+				return data, err
+			}, nil
+		}
+	}
+	return headers[i].Attachments, func(n int) ([]byte, error) {
+		_, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), messageID, n)
+		return data, err
+	}, nil
 }
 
 // safeName is a file name to suggest for an attachment named by whoever sent it: no folders,

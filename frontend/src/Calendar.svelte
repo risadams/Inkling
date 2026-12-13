@@ -749,7 +749,7 @@
   }
   h2 {
     margin: 0 0 0 6px;
-    font-size: 24px;
+    font-size: calc(24px * var(--ui));
     line-height: 1.1;
     font-weight: 500;
     letter-spacing: -0.01em;
@@ -780,7 +780,7 @@
   }
   .month-name {
     margin-right: auto;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
     font-weight: 500;
     color: var(--ink);
   }
@@ -799,7 +799,7 @@
   }
   .initials span {
     text-align: center;
-    font: 400 12px/24px var(--mono);
+    font: 400 calc(12px * var(--ui)) / calc(24px * var(--ui)) var(--mono);
     color: var(--ink-mute);
   }
   .mday {
@@ -866,7 +866,7 @@
   }
   .day h3 {
     margin: 0 0 4px;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
     color: var(--ink-soft);
   }
   .day.now h3 {
@@ -896,7 +896,7 @@
   .time {
     flex: none;
     min-width: 9em;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .what {
@@ -915,11 +915,11 @@
   }
   .quick input {
     width: 100%;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .from-file {
     margin-top: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .from-file-panel {
     flex: none;
@@ -937,7 +937,7 @@
   }
   .from-file-panel h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
   }
   .file-events {
     max-height: 160px;
@@ -945,12 +945,12 @@
     margin: 8px 0;
     padding: 0;
     list-style: none;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .file-events .mono {
     display: inline-block;
     width: 130px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .file-add {
@@ -958,7 +958,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .find {
     margin-left: auto;
@@ -1015,7 +1015,7 @@
   .found .when {
     flex: none;
     width: 140px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .found .what {
@@ -1028,7 +1028,7 @@
   }
   .found .acct {
     flex: none;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
   }
   .views {
     margin-left: 8px;
@@ -1041,7 +1041,7 @@
     border: 0;
     border-radius: var(--r-md);
     background: none;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     font-weight: 500;
   }
   .views button:hover {
@@ -1078,7 +1078,7 @@
   }
   .heads-row span {
     padding-left: 8px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
     text-transform: uppercase;
     letter-spacing: 0.06em;
   }
@@ -1110,7 +1110,7 @@
     border-radius: var(--r-lg);
     background: none;
     font: inherit;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     cursor: pointer;
   }
   .cell .date:hover {
@@ -1141,7 +1141,7 @@
     border-radius: var(--r-sm);
     background: none;
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     text-align: left;
     color: var(--ink);
     cursor: pointer;
@@ -1160,7 +1160,7 @@
     flex: none;
     min-width: 0;
     color: var(--ink-of);
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
   }
   .chip .what {
     flex: 1;
@@ -1180,7 +1180,7 @@
     background: none;
     color: var(--ink-mute);
     font: inherit;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     cursor: pointer;
   }
   .more:hover {
@@ -1208,7 +1208,7 @@
     border-left: 1px solid var(--hairline);
   }
   .head .date {
-    font-size: 20px;
+    font-size: calc(20px * var(--ui));
     font-weight: 500;
   }
   .head.now {
@@ -1226,7 +1226,7 @@
     border-radius: 50%;
     background: var(--accent);
     color: var(--paper);
-    font-size: 18px;
+    font-size: calc(18px * var(--ui));
   }
   .whole {
     align-items: center;
@@ -1261,7 +1261,7 @@
     align-self: end;
     padding: 0 8px 6px 0;
     text-align: right;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
     color: var(--ink-mute);
   }
   .zone:first-child {
@@ -1303,7 +1303,7 @@
     border-radius: var(--r-sm);
     background: color-mix(in srgb, var(--ink-of, var(--accent-a)) 30%, var(--paper));
     border: 2px dashed var(--ink-of, var(--accent-a));
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     pointer-events: none;
   }
   .grip {
@@ -1330,7 +1330,7 @@
     border-radius: var(--r-sm);
     background: var(--ink-of);
     color: var(--paper);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     text-align: left;
     line-height: 1.3;
   }
@@ -1376,7 +1376,7 @@
     right: 8px;
     bottom: 4px;
     font-family: var(--hand);
-    font-size: 20px;
+    font-size: calc(20px * var(--ui));
     line-height: 1.1;
     color: var(--accent-a);
     transform: rotate(-2deg);
@@ -1408,7 +1408,7 @@
   }
   .opened h3 {
     margin: 0;
-    font-size: 20px;
+    font-size: calc(20px * var(--ui));
     line-height: 1.2;
     font-weight: 500;
     letter-spacing: -0.01em;

@@ -955,7 +955,7 @@
     gap: 9px;
   }
   .brand .name {
-    font-size: 19px;
+    font-size: calc(19px * var(--ui));
     font-weight: 500;
     letter-spacing: -0.01em;
     font-variation-settings:
@@ -1036,7 +1036,7 @@
   }
   .help h2 {
     margin: 0 0 8px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui));
     font-weight: 500;
   }
   .help dl {
@@ -1083,7 +1083,7 @@
     border-radius: var(--r-round);
     background: var(--ink-of);
     color: var(--paper);
-    font-size: 17px;
+    font-size: calc(17px * var(--ui));
     font-weight: 600;
   }
   .rail-button.shared {
@@ -1121,7 +1121,7 @@
     border-radius: 9px;
     background: var(--ink);
     color: var(--paper);
-    font: 500 10px/18px var(--mono);
+    font: 500 calc(10px * var(--ui)) / calc(18px * var(--ui)) var(--mono);
   }
   .badge.rose {
     background: var(--accent);
@@ -1136,7 +1136,7 @@
   }
   .pane-title {
     margin: 4px 20px 0;
-    font-size: 19px;
+    font-size: calc(19px * var(--ui));
     font-weight: 500;
     line-height: 1.3;
     font-variation-settings:
@@ -1145,7 +1145,7 @@
   }
   .stage {
     padding: 0 20px 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .account > .stage {
@@ -1182,7 +1182,7 @@
     gap: 12px;
     padding: 0 10px;
     border-radius: var(--r-row);
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
   }
   .folders .row[aria-current='true'] {
     background: var(--accent-a);
@@ -1208,7 +1208,7 @@
     border: 0;
     border-bottom: 2px solid transparent;
     background: none;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
     color: var(--ink-soft);
     white-space: nowrap;
   }
@@ -1218,13 +1218,13 @@
     font-weight: 600;
   }
   .tabs .count {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--accent-a);
   }
   .manage {
     align-self: flex-start;
     margin: 0 0 10px 20px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .labels-start {
     margin-top: 6px;
@@ -1238,7 +1238,7 @@
     gap: 8px;
   }
   .small-mono {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
   }
   .everyone .stage {
     display: block;
@@ -1255,7 +1255,7 @@
     align-items: center;
     gap: 6px;
     margin-top: 2px;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
   }
   .add {
     margin-top: auto;
@@ -1267,7 +1267,7 @@
   }
   .small {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-soft);
   }
   .pane-head {
@@ -1283,7 +1283,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 24px;
+    font-size: calc(24px * var(--ui));
     line-height: 1.1;
     font-weight: 500;
     letter-spacing: -0.01em;
@@ -1321,7 +1321,7 @@
   }
   .waiting h3 {
     margin: 0 0 4px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     font-weight: 600;
   }
   .waiting p {
@@ -1462,7 +1462,7 @@
     padding-left: 15px;
   }
   .snippet {
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   .unread .snippet {
@@ -1493,7 +1493,7 @@
     margin-left: auto;
   }
   .status kbd {
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
     line-height: 15px;
   }
 </style>

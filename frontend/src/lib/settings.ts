@@ -3,6 +3,7 @@
 // known by accounts as this computer has them.
 
 import { knownZone } from './calendar'
+import { TEXT_NAMES, fontName, okFont, okMessageText, okZoom } from './type'
 
 const MARK = 'inkling-settings'
 const VERSION = 1
@@ -34,6 +35,10 @@ const MODE_NAMES: Record<string, string> = { system: 'as this computer is', ligh
 export const SETTINGS: Setting[] = [
   { key: 'inkling.look.theme', name: 'Theme', ok: (v) => Object.hasOwn(THEME_NAMES, v), says: (v) => THEME_NAMES[v] },
   { key: 'inkling.look.mode', name: 'Light or dark', ok: (v) => Object.hasOwn(MODE_NAMES, v), says: (v) => MODE_NAMES[v] },
+  { key: 'inkling.look.zoom', name: 'Zoom', ok: (v) => okZoom(Number(v)) && String(Number(v)) === v, says: (v) => `${v}%` },
+  { key: 'inkling.look.text', name: 'Interface text', ok: (v) => Object.hasOwn(TEXT_NAMES, v), says: (v) => TEXT_NAMES[v as keyof typeof TEXT_NAMES] },
+  { key: 'inkling.look.font', name: 'Font', ok: okFont, says: fontName },
+  { key: 'inkling.look.message-text', name: 'Message text', ok: (v) => okMessageText(Number(v)) && String(Number(v)) === v, says: (v) => `${v} px` },
   { key: 'inkling.send.hold', name: 'Undo send', ok: (v) => ['0', '5', '10', '20', '30'].includes(v), says: (v) => (v === '0' ? 'off' : `${v} seconds`) },
   { key: 'inkling.inbox.tabs', name: 'Inbox split by category', ...onOff('on', 'off') },
   { key: 'inkling.mail.conversations', name: 'Group mail into conversations', ...onOff('on', 'off') },

@@ -96,7 +96,7 @@
   input {
     width: 100%;
     height: 40px;
-    font-size: 16px;
+    font-size: calc(16px * var(--ui));
   }
   ul {
     max-height: 360px;
@@ -125,7 +125,7 @@
     white-space: nowrap;
   }
   .hint {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   kbd {

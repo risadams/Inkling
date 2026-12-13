@@ -136,7 +136,7 @@
     display: flex;
     align-items: baseline;
     gap: 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   li.step {
     padding-left: 18px;
@@ -157,7 +157,7 @@
   }
   .due {
     flex: none;
-    font-size: 11px;
+    font-size: calc(11px * var(--ui));
     color: var(--ink-mute);
   }
   .due.late {

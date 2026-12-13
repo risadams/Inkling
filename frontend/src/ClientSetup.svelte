@@ -98,20 +98,20 @@
   .note {
     align-self: flex-start;
     font-family: 'Caveat', 'Segoe Script', 'Bradley Hand', cursive;
-    font-size: 24px;
+    font-size: calc(24px * var(--ui));
     line-height: 1;
     color: var(--accent);
     transform: rotate(-2deg);
   }
   h1 {
     margin: 0;
-    font-size: 28px;
+    font-size: calc(28px * var(--ui));
     font-weight: 500;
     letter-spacing: -0.015em;
   }
   p {
     margin: 0;
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
     line-height: 1.6;
     color: var(--ink-soft);
   }
@@ -135,7 +135,7 @@
     color: var(--ink);
   }
   .small {
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   button {
@@ -147,7 +147,7 @@
   }
   .other {
     margin: 1rem 0 0;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui));
     font-weight: 500;
   }
 </style>

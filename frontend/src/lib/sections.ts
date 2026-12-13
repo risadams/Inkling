@@ -35,6 +35,10 @@ export interface Entry {
 export const ENTRIES: Entry[] = [
   { section: 'look', row: 'set-theme', name: 'Theme', hint: 'Ink, Corporate, Phosphor or High Contrast: colours, font and shapes' },
   { section: 'look', row: 'set-mode', name: 'Light or dark', hint: 'Dark mode, or as this computer is set' },
+  { section: 'look', row: 'set-zoom', name: 'Zoom', hint: 'Scale the whole app' },
+  { section: 'look', row: 'set-text', name: 'Interface text', hint: 'Larger or smaller letters in menus, lists and the side pane' },
+  { section: 'look', row: 'set-text', name: 'Font', hint: "The theme's, another offered, or one on this computer" },
+  { section: 'look', row: 'set-message', name: 'Message text', hint: 'The size of mail as you read it' },
   { section: 'accounts', row: 'set-add', name: 'Add an account', hint: 'Gmail, Microsoft 365, Outlook.com or other mail over IMAP' },
   { section: 'accounts', row: 'set-accounts', name: 'Contacts and the directory', hint: 'Suggest addresses from Google, for each account' },
   { section: 'accounts', row: 'set-accounts', name: 'Google Tasks', hint: 'Turn on tasks for each account' },

@@ -123,7 +123,7 @@
   }
   .small {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   .problem {

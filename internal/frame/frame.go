@@ -115,7 +115,7 @@ func (f *Frames) serve(w http.ResponseWriter, r *http.Request, rest string) {
 	}
 	if !isLink {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(doc.html)
+		_, _ = w.Write(sized(doc.html, r.URL.Query().Get("text")))
 		return
 	}
 	n, err := strconv.Atoi(link)
@@ -168,6 +168,32 @@ func Document(cleaned, linkBase string) ([]byte, []string) {
 	}
 	out.WriteString(`</body></html>`)
 	return out.Bytes(), links
+}
+
+// Message text: the size a message's own text is shown at, as the page asks for it in the
+// frame's address (?text=17). A message that sets its own sizes keeps them; this sets only the
+// size its unsized text starts from.
+const (
+	SmallestText = 10
+	LargestText  = 32
+)
+
+// sized gives a page the text size asked for, if it is one Inkling offers. Anything else
+// leaves the page as it is.
+func sized(page []byte, text string) []byte {
+	px, err := strconv.Atoi(text)
+	if err != nil || px < SmallestText || px > LargestText || strconv.Itoa(px) != text {
+		return page
+	}
+	// The page's own head comes first, before anything of the message's.
+	at := bytes.Index(page, []byte("</head>"))
+	if at < 0 {
+		return page
+	}
+	out := make([]byte, 0, len(page)+48)
+	out = append(out, page[:at]...)
+	out = append(out, "<style>body{font-size:"+text+"px}</style>"...)
+	return append(out, page[at:]...)
 }
 
 // metaPolicy is Policy as a <meta> tag can carry it: sandbox and frame-ancestors are for

@@ -59,9 +59,10 @@
   --bar: 4px;
   --bar-up: 6px;
   --bar-r: 3px 6px 4px 5px;
+  --ui: 1;
   font-family: var(--font);
   font-optical-sizing: auto;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui));
   line-height: 1.4;
   background: var(--paper);
   color: var(--ink);
@@ -339,7 +340,7 @@ input[type='range'] {
 /* Small capitals in mono, for section names and counts; plain words in some themes. */
 .meta {
   font-family: var(--meta-font);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui));
   letter-spacing: var(--meta-track);
   text-transform: var(--meta-case);
   color: var(--ink-mute);
@@ -347,14 +348,14 @@ input[type='range'] {
 
 .mono {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui));
 }
 
 /* A note in hand, as Ink writes it in Caveat. */
 .hand {
   display: inline-block;
   font-family: var(--hand);
-  font-size: calc(22px * var(--hand-scale));
+  font-size: calc(22px * var(--hand-scale) * var(--ui));
   line-height: 1.1;
   transform: rotate(var(--hand-turn));
   color: var(--accent-a);
@@ -397,7 +398,7 @@ input[type='range'] {
   border: 0;
   border-radius: var(--r-md);
   background: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   font-weight: var(--btn-weight);
   letter-spacing: var(--btn-track);
   text-transform: var(--btn-case);
@@ -413,7 +414,7 @@ input[type='range'] {
   border: 0;
   background: none;
   color: var(--ink-mute);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   font-style: var(--link-style);
   text-decoration: var(--link-line);
   text-underline-offset: 3px;
@@ -434,7 +435,7 @@ input[type='range'] {
   border-radius: var(--r-md);
   background: none;
   box-shadow: inset 0 0 0 1.25px var(--ink);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui));
   font-weight: var(--btn-weight);
   letter-spacing: var(--btn-track);
   text-transform: var(--btn-case);
@@ -495,7 +496,7 @@ input[type='range'] {
   border: 0;
   background: none;
   color: var(--on-accent);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui));
   font-weight: var(--btn-weight);
   letter-spacing: var(--btn-track);
   text-transform: var(--btn-case);
@@ -552,7 +553,7 @@ input[type='range'] {
   align-items: center;
   gap: 7px;
   width: 100%;
-  min-height: 28px;
+  min-height: calc(28px * var(--ui));
   padding: 0 12px;
   border: 0;
   background: none;
@@ -577,7 +578,7 @@ input[type='range'] {
 .row .count {
   margin-left: auto;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui));
   color: var(--ink-mute);
 }
 
@@ -630,6 +631,6 @@ kbd {
   padding: 0 6px;
   border: 1px solid var(--paper-edge);
   border-radius: var(--r-sm);
-  font: 400 12px/18px var(--mono);
+  font: 400 calc(12px * var(--ui)) / calc(18px * var(--ui)) var(--mono);
   color: var(--ink-mute);
 }

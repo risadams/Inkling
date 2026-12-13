@@ -16,6 +16,7 @@
   import { SHORTCUTS } from './lib/keys'
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
   import { loadTemplates, saveTemplates, type Template } from './lib/templates'
+  import { FONTS, MESSAGE_TEXT, TEXT_NAMES, TEXT_SIZES, ZOOM, fontName, isFontName } from './lib/type'
   import { CALENDAR_VIEWS, HOLDS, prefs, set, setMany, tell, told, undo, type Mode, type Theme } from './lib/prefs.svelte'
   import { SECTIONS, find, type SectionId } from './lib/sections'
 
@@ -275,6 +276,22 @@
     { id: 'dark', name: 'Dark' },
   ]
 
+  const THEME_FONTS: Record<Theme, string> = { ink: 'fraunces', corporate: 'inter', phosphor: 'mono', contrast: 'atkinson' }
+  const LOOK_START = { theme: 'ink', mode: 'system', zoom: ZOOM.start, text: 'default', font: 'theme', messageText: MESSAGE_TEXT.start } as const
+
+  // The zoom as the slider has it: kept once it is let go, not at every step on the way.
+  let zoom = $derived(prefs.zoom)
+
+  // The font as the list shows it: one offered, or another, named below it.
+  let naming = $state(false)
+  let otherFont = $state(isFontName(prefs.font) ? prefs.font : '')
+  const fontChoice = $derived(naming || isFontName(prefs.font) ? 'other' : prefs.font)
+  function chooseFont(id: string) {
+    naming = id === 'other'
+    if (naming) return
+    set('font', id, `Font set to ${fontName(id)}.`)
+  }
+
   const google = $derived(accounts.filter((a) => a.kind === 'google'))
   const ready = (a: Status) => a.stage === 'done' && !a.needsSignIn
 </script>
@@ -339,12 +356,86 @@
             {/each}
           </div>
         </div>
+        <div class="st" id="set-zoom">
+          <span class="wh"><span class="nm">Zoom</span><span class="hn">Scales the whole app.</span></span>
+          <span class="zoom">
+            <output for="zoom" class="mono">{zoom}%</output>
+            <input
+              id="zoom"
+              type="range"
+              min={ZOOM.least}
+              max={ZOOM.most}
+              step={ZOOM.step}
+              aria-label="Zoom"
+              bind:value={zoom}
+              onchange={() => set('zoom', zoom, `Zoom set to ${String(zoom)}%.`)}
+            />
+          </span>
+        </div>
+        <div class="st" id="set-text">
+          <span class="wh"
+            ><span class="nm" id="text-name">Interface text</span><span class="hn"
+              >Menus, lists, the side pane and dialogs. Only the letters, and the rows they sit in, grow; Zoom scales everything.</span
+            ></span
+          >
+          <div class="text-and-font">
+            <div class="segments" role="group" aria-labelledby="text-name">
+              {#each TEXT_SIZES as t (t)}
+                <button aria-pressed={prefs.text === t} onclick={() => set('text', t, `Interface text set to ${TEXT_NAMES[t]}.`)}>{TEXT_NAMES[t]}</button>
+              {/each}
+            </div>
+            <span class="font">
+              <label for="font">Font</label>
+              <select id="font" value={fontChoice} onchange={(e) => chooseFont(e.currentTarget.value)}>
+                {#each FONTS as f (f.id)}<option value={f.id}>{f.name}</option>{/each}
+                <option value="other">Another font…</option>
+              </select>
+              {#if fontChoice === 'other'}
+                <input
+                  type="text"
+                  aria-label="Another font's name"
+                  placeholder="A font on this computer"
+                  bind:value={otherFont}
+                  onchange={() => isFontName(otherFont.trim()) && set('font', otherFont.trim(), `Font set to ${otherFont.trim()}.`)}
+                />
+              {/if}
+            </span>
+          </div>
+        </div>
+        <div class="st" id="set-message">
+          <span class="wh"
+            ><span class="nm" id="message-name">Message text</span><span class="hn">Mail as you read it. A message that sets its own sizes keeps them.</span></span
+          >
+          <div class="segments" role="group" aria-labelledby="message-name">
+            <button
+              aria-label="Smaller message text"
+              disabled={prefs.messageText <= MESSAGE_TEXT.least}
+              onclick={() => set('messageText', prefs.messageText - 1, `Message text set to ${String(prefs.messageText - 1)} px.`)}><Icon name="minus" size={14} /></button
+            >
+            <span class="size mono">{prefs.messageText} px</span>
+            <button
+              aria-label="Larger message text"
+              disabled={prefs.messageText >= MESSAGE_TEXT.most}
+              onclick={() => set('messageText', prefs.messageText + 1, `Message text set to ${String(prefs.messageText + 1)} px.`)}><Icon name="plus" size={14} /></button
+            >
+          </div>
+        </div>
+        <div class="samples" role="group" aria-label="Sample of the theme, fonts and sizes">
+          <div class="sample">
+            <span class="meta">Interface · {fontName(prefs.font === 'theme' ? THEME_FONTS[prefs.theme] : prefs.font)}, {TEXT_NAMES[prefs.text]}</span>
+            <span class="sample-row"><i aria-hidden="true"></i><b>Maya Okafor</b><span class="mono">09:42</span></span>
+            <b class="indent">Proofs for the spring catalogue</b>
+            <span class="indent quiet-text">The printer sent the second round this morning.</span>
+          </div>
+          <div class="sample">
+            <span class="meta">Message · {prefs.messageText} px</span>
+            <span class="message" style:font-size="{prefs.messageText}px">If you can mark up the PDF by Friday, we'll keep our slot on the press.</span>
+            <span class="sample-row"><span class="link">Show images</span><span class="hand">they'll never know</span></span>
+          </div>
+        </div>
         <div class="st last">
           <span class="wh"></span>
-          <button
-            class="quiet"
-            onclick={() => setMany({ theme: 'ink', mode: 'system' }, 'Theme and light or dark set to their defaults.')}>Use defaults</button
-          >
+          <button class="quiet" onclick={() => setMany(LOOK_START, 'The look set to its defaults.')}>Use defaults</button>
         </div>
       {:else if section === 'accounts'}
         <div id="set-accounts">
@@ -644,7 +735,7 @@
     gap: 12px;
     padding: 0 10px;
     border-radius: var(--r-row);
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
   }
   .sections .row[aria-current='page'] {
     background: var(--accent-a);
@@ -664,12 +755,12 @@
     white-space: normal;
   }
   .where {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .none {
     margin: 4px 10px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   .settings {
@@ -704,7 +795,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 24px;
+    font-size: calc(24px * var(--ui));
     line-height: 1.1;
     font-weight: 500;
     letter-spacing: -0.01em;
@@ -736,11 +827,11 @@
     gap: 2px;
   }
   .nm {
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
   }
   .hn {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     line-height: 1.5;
     color: var(--ink-mute);
   }
@@ -782,7 +873,7 @@
     box-shadow: 0 0 0 1px rgb(128 128 128 / 35%);
   }
   .theme-name {
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
     font-weight: 600;
   }
   .segments {
@@ -799,7 +890,7 @@
     border: 0;
     border-radius: var(--r-md);
     background: none;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-soft);
   }
   .segments [aria-pressed='true'] {
@@ -807,6 +898,81 @@
     box-shadow: inset 0 0 0 1px var(--link);
     color: var(--ink);
     font-weight: 600;
+  }
+  .zoom {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .zoom input {
+    width: 180px;
+  }
+  .text-and-font {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .font {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: calc(13px * var(--ui));
+    color: var(--ink-mute);
+  }
+  .segments .size {
+    display: inline-grid;
+    place-items: center;
+    min-width: 56px;
+  }
+  .segments button:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .samples {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 12px;
+    padding: 12px 0;
+  }
+  .sample {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
+    background: var(--paper);
+  }
+  .sample-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .sample-row i {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .sample-row .mono {
+    margin-left: auto;
+    color: var(--ink-mute);
+  }
+  .indent {
+    padding-left: 15px;
+  }
+  .quiet-text {
+    font-size: calc(13px * var(--ui));
+    color: var(--ink-mute);
+  }
+  .message {
+    line-height: 1.65;
+  }
+  .sample .hand {
+    font-size: calc(20px * var(--hand-scale));
   }
   .value {
     color: var(--ink-soft);
@@ -837,7 +1003,7 @@
     border-radius: var(--r-round);
     background: var(--of);
     color: var(--paper);
-    font-size: 17px;
+    font-size: calc(17px * var(--ui));
     font-weight: 600;
   }
   .who {
@@ -848,11 +1014,11 @@
     gap: 2px;
   }
   .who .hint {
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   .strong {
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
     font-weight: 600;
   }
   .chevron {
@@ -879,7 +1045,7 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .ck input {
     margin-top: 3px;
@@ -920,7 +1086,7 @@
   }
   .small {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-soft);
   }
   .changes {
@@ -942,6 +1108,6 @@
     color: var(--success);
   }
   .told .link {
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
 </style>

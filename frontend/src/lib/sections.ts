@@ -1,7 +1,7 @@
 // Settings' sections, and the settings in each by name, for the list down the side and for its
 // search box.
 
-export type SectionId = 'look' | 'accounts' | 'mail' | 'sending' | 'labels' | 'calendar' | 'people' | 'tasks' | 'keyboard' | 'computer'
+export type SectionId = 'look' | 'accounts' | 'mail' | 'sending' | 'encryption' | 'labels' | 'calendar' | 'people' | 'tasks' | 'keyboard' | 'computer'
 
 export interface Section {
   id: SectionId
@@ -15,6 +15,7 @@ export const SECTIONS: Section[] = [
   { id: 'accounts', label: 'Accounts', kept: 'Their sign-ins stay on this computer' },
   { id: 'mail', label: 'Mail', kept: 'Kept on this computer and in your settings file' },
   { id: 'sending', label: 'Sending', kept: 'Kept on this computer and in your settings file' },
+  { id: 'encryption', label: 'Encryption', kept: "Kept in each account's store, on this computer" },
   { id: 'labels', label: 'Labels and filters', kept: 'Kept by Gmail, for each account' },
   { id: 'calendar', label: 'Calendar', kept: 'Kept on this computer and in your settings file' },
   { id: 'people', label: 'People', kept: 'Read from Google as you look · nothing kept' },
@@ -51,6 +52,10 @@ export const ENTRIES: Entry[] = [
   { section: 'sending', row: 'set-hold', name: 'Hold a message before it goes', hint: 'Undo send' },
   { section: 'sending', row: 'set-templates', name: 'Templates', hint: 'Messages you write often' },
   { section: 'sending', row: 'set-plain', name: 'Addresses that write plain text', hint: 'Mail to them goes without formatting' },
+  { section: 'encryption', row: 'set-pgp', name: 'Make a key', hint: 'OpenPGP, to be sent encrypted mail and to sign yours' },
+  { section: 'encryption', row: 'set-pgp', name: 'Import keys', hint: "Your own OpenPGP keys, or other people's" },
+  { section: 'encryption', row: 'set-pgp', name: 'Verify a key', hint: "Compare someone's fingerprint with them" },
+  { section: 'encryption', row: 'set-lock', name: 'Lock keys', hint: 'Forget the passphrases given this session' },
   { section: 'labels', row: 'set-labels', name: 'Labels', hint: "Make, rename, nest and delete an account's labels" },
   { section: 'labels', row: 'set-labels', name: 'Filters', hint: "Gmail's own filters" },
   { section: 'calendar', row: 'set-view', name: 'Opens on', hint: 'Day, week, month or agenda' },

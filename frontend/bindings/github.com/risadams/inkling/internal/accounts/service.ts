@@ -704,6 +704,14 @@ export function SaveMicrosoft(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * SavePGPKey saves one of the account's keys, as ExportPGPKey gives it, to a file the user
+ * chooses in the app's own dialog. It gives the file's path, or "" when the user decided not to.
+ */
+export function SavePGPKey(name: string, fingerprint: string, secret: boolean): $CancellablePromise<string> {
+    return $Call.ByID(916332764, name, fingerprint, secret);
+}
+
+/**
  * SaveSettings saves a settings file the page wrote, where the user chooses, which they are
  * asked first. It holds the page's settings only, and Go keeps nothing of it: no account, no
  * key and no mail are in it. It gives where it was saved, or "" when the user decided not to.

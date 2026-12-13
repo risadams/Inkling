@@ -11,12 +11,13 @@
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
   import { Events } from '@wailsio/runtime'
+  import { untrack } from 'svelte'
   import MessageFrame from './lib/MessageFrame.svelte'
   import Icon from './lib/Icon.svelte'
   import EventDetails from './lib/EventDetails.svelte'
   import { hours, span } from './lib/calendar'
   import { shortcut } from './lib/keys'
-  import { INKS, fileSize, reason, when } from './lib/accounts'
+  import { INKS, fileSize, reason, when, type Asked } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
   import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
@@ -37,6 +38,8 @@
     messageID = '',
     tasks = false,
     filterLike,
+    ask = null,
+    asked,
   }: {
     account: string
     threadID: string
@@ -56,7 +59,44 @@
     opened: () => void
     acted: (action: string, thread: string, message: string) => void
     reply: (draft: Draft) => void
+    // ask is something asked from a right-click menu on the conversation in the list, done once
+    // it has opened; asked says it has been.
+    ask?: { thread: string; what: Asked } | null
+    asked?: () => void
   } = $props()
+
+  $effect(() => {
+    const a = ask
+    if (!a || loading || a.thread !== threadID || messages.length === 0) return
+    untrack(() => {
+      asked?.()
+      const newest = messages.at(-1)?.id ?? ''
+      switch (a.what) {
+        case 'reply':
+        case 'replyAll':
+          void startReply(newest, a.what === 'replyAll')
+          break
+        case 'forward':
+          void startForward(newest)
+          break
+        case 'labels':
+          choosing = true
+          break
+        case 'snooze':
+          snoozing = true
+          break
+        case 'filter':
+          filterLike?.(messages[0].from.email)
+          break
+        case 'task':
+          void addTask()
+          break
+        case 'save':
+          void exportAll()
+          break
+      }
+    })
+  })
 
   // Saving an attachment: Go asks where, then fetches it. "" when the user decided not to.
   let saved = $state('')

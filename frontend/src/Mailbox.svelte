@@ -7,7 +7,9 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Conversation, Scheduled } from '../bindings/github.com/risadams/inkling/internal/store/models'
-  import { when as laterWhen } from './lib/snooze'
+  import { when as laterWhen, snoozeChoices } from './lib/snooze'
+  import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
+  import { contextMenu, menus, type Entry } from './lib/menu.svelte'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import Reader from './Reader.svelte'
@@ -17,7 +19,7 @@
   import Tasks from './Tasks.svelte'
   import People from './People.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import { INKS, busy, count, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
+  import { INKS, busy, count, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed, type Asked } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import AccountGlyph from './lib/AccountGlyph.svelte'
@@ -423,6 +425,138 @@
     changed()
   }
 
+  // Right-click menus, from the canvas's Right-click menus board. Each item is also a button or
+  // a key; what needs the conversation open (a reply, its labels, a chosen snooze time) opens
+  // it and asks the reader.
+  let ask = $state<{ thread: string; what: Asked } | null>(null)
+  function openAndAsk(c: Listed, what: Asked) {
+    read(c)
+    ask = { thread: c.ThreadID, what }
+  }
+  function rowMenu(c: Listed): { label: string; entries: Entry[] } {
+    const key = keyOf(c)
+    // Inside a choice of several, the menu is for all of them; on any other row, for it alone.
+    if (picked.has(key) && picked.size > 1) return pickedMenu()
+    if (!picked.has(key)) picked.clear()
+    const a = accounts.find((x) => x.name === c.account)
+    const where = shared ? 'INBOX' : searched ? '' : folder
+    const one = { account: c.account, thread: c.ThreadID, message: c.MessageID }
+    const run = (action: string) => async () => {
+      inboxFailed = ''
+      try {
+        await actOn(one, action)
+        acted(c.account, c.ThreadID, action, c.MessageID)
+      } catch (error) {
+        inboxFailed = reason(error)
+      }
+    }
+    const snoozeTo = async (at: Date) => {
+      inboxFailed = ''
+      try {
+        await Accounts.Snooze(c.account, c.ThreadID, at.toISOString())
+        acted(c.account, c.ThreadID, 'snooze')
+      } catch (error) {
+        inboxFailed = `Couldn't snooze it: ${reason(error)}`
+      }
+    }
+    const usual = where !== 'SPAM' && where !== 'TRASH'
+    return {
+      label: c.Subject || '(no subject)',
+      entries: [
+        { label: 'Open', icon: 'open', keys: 'Enter', run: () => read(c) },
+        {
+          label: 'Open in a window of its own',
+          icon: 'window',
+          run: () =>
+            Windows.Read(c.account, c.ThreadID, c.Subject, where || 'INBOX').catch((error: unknown) => {
+              inboxFailed = reason(error)
+            }),
+        },
+        null,
+        { label: 'Reply', icon: 'reply', keys: 'R', run: () => openAndAsk(c, 'reply') },
+        { label: 'Reply all', icon: 'replyAll', keys: 'A', run: () => openAndAsk(c, 'replyAll') },
+        { label: 'Forward', icon: 'forward', keys: 'F', run: () => openAndAsk(c, 'forward') },
+        null,
+        c.Unread ? { label: 'Mark read', icon: 'check', run: run('read') } : { label: 'Mark unread', icon: 'mail', keys: 'Shift+U', run: run('unread') },
+        c.Starred ? { label: 'Unstar', icon: 'star', keys: 'S', run: run('unstar') } : { label: 'Star', icon: 'star', keys: 'S', run: run('star') },
+        usual
+          ? {
+              label: 'Snooze',
+              icon: 'clock',
+              items: [...snoozeChoices(new Date()).map((choice) => ({ label: choice.label, run: () => snoozeTo(choice.at) })), null, { label: 'A day and time…', icon: 'calendar' as const, run: () => openAndAsk(c, 'snooze') }],
+            }
+          : null,
+        (foldersOf[c.account] ?? []).some((f) => !f.system) ? { label: 'Labels…', icon: 'tag', run: () => openAndAsk(c, 'labels') } : null,
+        a?.tasks ? { label: 'Add to Tasks', icon: 'tasks', run: () => openAndAsk(c, 'task') } : null,
+        null,
+        where === 'SPAM'
+          ? { label: 'Not spam', icon: 'inbox', run: run('notspam') }
+          : where === 'TRASH'
+            ? { label: 'Restore', icon: 'restore', run: run('untrash') }
+            : { label: 'Archive', icon: 'archive', keys: 'E', run: run('archive') },
+        where === 'TRASH' ? null : { label: 'Delete', icon: 'trash', keys: '#', danger: true, run: run('trash') },
+        null,
+        a?.filters ? { label: 'Filter mail like this', icon: 'filter', run: () => openAndAsk(c, 'filter') } : null,
+        { label: 'Save as .eml files', icon: 'download', run: () => openAndAsk(c, 'save') },
+      ],
+    }
+  }
+  // The same as the chosen conversations' toolbar.
+  function pickedMenu(): { label: string; entries: Entry[] } {
+    const n = pickedRows.length
+    const inInbox = shared || (!searched && folder === 'INBOX')
+    return {
+      label: `${String(n)} conversations`,
+      entries: [
+        { head: `${String(n)} conversations` },
+        { label: 'Mark read', icon: 'check', run: () => actOnPicked('read') },
+        { label: 'Mark unread', icon: 'mail', run: () => actOnPicked('unread') },
+        { label: 'Star', icon: 'star', run: () => actOnPicked('star') },
+        { label: 'Unstar', icon: 'star', run: () => actOnPicked('unstar') },
+        null,
+        inInbox ? { label: 'Archive', icon: 'archive', run: () => actOnPicked('archive') } : null,
+        shared || searched || folder !== 'TRASH' ? { label: 'Delete', icon: 'trash', danger: true, run: () => actOnPicked('trash') } : null,
+        null,
+        { label: 'Clear the choice', icon: 'close', run: () => picked.clear() },
+      ],
+    }
+  }
+  // A label of the user's own; Gmail's own folders have no menu.
+  function labelMenu(f: Folder): { label: string; entries: Entry[] } | null {
+    if (f.system) return null
+    return {
+      label: f.name,
+      entries: [
+        { label: 'Open', icon: 'open', run: () => showFolder(f.id) },
+        null,
+        { label: 'Rename or delete…', icon: 'pen', run: () => openSettings('labels') },
+        { label: 'New label…', icon: 'plus', run: () => openSettings('labels') },
+      ],
+    }
+  }
+  // An account in the rail: what its row in Settings offers, a click closer.
+  function accountMenu(a: Status): { label: string; entries: Entry[] } {
+    return {
+      label: labelOf(prefs.accounts[a.name], a.email),
+      entries: [
+        { head: a.email },
+        { label: 'Open', icon: 'inbox', run: () => pick(a.name) },
+        { label: 'Check for new mail', icon: 'refresh', run: () => checkNow(a.name) },
+        a.needsSignIn ? { label: 'Sign in again', icon: 'person', run: () => (again = { kind: a.kind, email: a.email }) } : null,
+        null,
+        { label: 'Name and icon…', icon: 'pen', run: () => openSettings('accounts') },
+      ],
+    }
+  }
+  // Chosen text anywhere in this window can be searched for.
+  $effect(() => {
+    menus.search = (text: string) => {
+      showMail()
+      query = text
+    }
+    return () => (menus.search = null)
+  })
+
   // The list for the account chosen, or for all of them in the shared inbox. `name` is the
   // account chosen when the read began; a read for one no longer shown is dropped.
   async function loadInbox(name: string) {
@@ -755,6 +889,7 @@
               aria-current={!shared && account.name === selected?.name ? 'true' : undefined}
               style:--ink-of={inks[i % inks.length]}
               onclick={() => pick(account.name)}
+              {@attach contextMenu(() => accountMenu(account))}
               ><AccountGlyph glyph={glyphOf(look, account.kind)} letter={letterOf(label)} />{#if unread}<span class="badge" aria-hidden="true">{count(unread)}</span>{/if}</button
             >
           {/each}
@@ -806,7 +941,7 @@
                 <ul class="folders" aria-label="Folders">
                   {#each folders as f, at (f.id)}
                     {@const open = !settingsOpen && f.id === folder && !searched}
-                    <li class:labels-start={!f.system && (at === 0 || folders[at - 1].system)}>
+                    <li class:labels-start={!f.system && (at === 0 || folders[at - 1].system)} {@attach contextMenu(() => labelMenu(f))}>
                       <button class="row" aria-current={open ? 'true' : undefined} title={f.name} style:padding-left="{10 + depth(f) * 20}px" onclick={() => showFolder(f.id)}
                         ><span class="folder-icon" style:color={f.system ? undefined : inks[i % inks.length]}><Icon name={folderIcon(f)} size={16} /></span><span class="label">{f.system ? f.name : f.name.split('/').at(-1)}</span
                         >{#if f.unread}<span class="count"><span class="visually-hidden">, unread:</span> {count(f.unread)}</span>{/if}</button
@@ -913,7 +1048,7 @@
             <ul aria-label="Conversations">
               {#each inbox as c (keyOf(c))}
                 {@const isOpen = openKey === keyOf(c)}
-                <li class:unread={c.Unread} class:current={isOpen} class:chosen={picked.has(keyOf(c))}>
+                <li class:unread={c.Unread} class:current={isOpen} class:chosen={picked.has(keyOf(c))} {@attach contextMenu(() => rowMenu(c))}>
                   <input
                     class="pick"
                     type="checkbox"
@@ -958,7 +1093,7 @@
             } : undefined} close={() => (reading = '')} opened={() => {
               void loadInbox(selected.name)
               changed()
-            }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} />
+            }} acted={(action, thread, message) => acted(here, thread, action, message)} reply={startCompose} {ask} asked={() => (ask = null)} />
           {/key}
         {/if}
     {/if}

@@ -54,6 +54,20 @@
     late: [['circle', { cx: '12', cy: '12', r: '8.5' }], ['path', { d: 'M12 7.5V12l3 2' }]],
     list: [['path', { d: 'M8.5 7H20M8.5 12H20M8.5 17H20M4 7h.01M4 12h.01M4 17h.01' }]],
     done: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
+    // For the right-click menus.
+    replyAll: [['path', { d: 'M12 7 7 12l5 5M7 12h6a7 7 0 0 1 7 7M7 7l-5 5 5 5' }]],
+    copy: [['rect', { x: '8', y: '8', width: '12', height: '12', rx: '2' }], ['path', { d: 'M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8' }]],
+    cut: [['circle', { cx: '6.5', cy: '17.5', r: '2.5' }], ['circle', { cx: '17.5', cy: '17.5', r: '2.5' }], ['path', { d: 'M8.3 15.7 18 4M15.7 15.7 6 4' }]],
+    paste: [['path', { d: 'M9 4.5h6v3H9zM9 6H6.5A1.5 1.5 0 0 0 5 7.5v11A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 17.5 6H15' }]],
+    plain: [['path', { d: 'M9 4.5h6v3H9zM9 6H6.5A1.5 1.5 0 0 0 5 7.5v11A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-11A1.5 1.5 0 0 0 17.5 6H15M9 12h6M12 12v5' }]],
+    all: [['path', { d: 'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16M9 12h6' }]],
+    open: [['path', { d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5' }]],
+    eye: [['path', { d: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z' }], ['circle', { cx: '12', cy: '12', r: '3' }]],
+    filter: [['path', { d: 'M4 5h16l-6 7.5V19l-4-2v-4.5z' }]],
+    words: [['path', { d: 'M4 7h16M4 12h10M4 17h7M17 14l3 3-3 3' }]],
+    propose: [['circle', { cx: '12', cy: '13', r: '7.5' }], ['path', { d: 'M12 9.5V13l2.5 1.5M9 3h6' }]],
+    fromFile: [['path', { d: 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 11v6M9 14l3 3 3-3' }]],
+    ring: [['circle', { cx: '12', cy: '12', r: '8.5' }], ['path', { d: 'M8 12.3l2.8 2.7L16 9.5' }]],
   } satisfies Record<string, Shape[]>
   export type IconName = keyof typeof PATHS
 </script>

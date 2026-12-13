@@ -102,12 +102,12 @@ test('turns Tasks on in the browser from the settings', async ({ page, open, err
     'accounts.List': () => listing([conversation(1)]),
     'accounts.UseTasks': (_name: unknown, want: unknown) => ((on = Boolean(want)), account({ stage: 'done', tasks: on })),
   })
-  await page.getByRole('button', { name: /Accounts and settings/ }).click()
-  const box = page.getByRole('checkbox', { name: 'Show Google Tasks in the calendar' })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const box = page.getByRole('checkbox', { name: 'Tasks', exact: true })
   await expect(page.getByText(/see and change this account's tasks/)).toBeVisible()
   await box.check()
   await expect(box).toBeChecked()
-  await expect(page.getByRole('checkbox', { name: 'Suggest addresses from Google Contacts and the directory' })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: 'Contacts and the directory' })).not.toBeChecked()
   expect(backend.calls).toContainEqual(['accounts.UseTasks', 'a0123456789', true])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
@@ -120,8 +120,8 @@ test('turns the colour labels of events on in the browser from the settings', as
     'accounts.List': () => listing([conversation(1)]),
     'accounts.ShowLabels': (_name: unknown, want: unknown) => ((on = Boolean(want)), account({ stage: 'done', labels: on })),
   })
-  await page.getByRole('button', { name: /Accounts and settings/ }).click()
-  const box = page.getByRole('checkbox', { name: 'Show the colour labels of events' })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const box = page.getByRole('checkbox', { name: 'Colour labels of events' })
   await expect(page.getByText(/Events show Google's palette colours already/)).toBeVisible()
   await box.check()
   await expect(box).toBeChecked()

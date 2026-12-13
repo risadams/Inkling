@@ -1,4 +1,4 @@
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 test('shows a second time zone beside the hours, as chosen in settings', async ({ page, open, errors, outside }) => {
@@ -22,7 +22,7 @@ test('shows a second time zone beside the hours, as chosen in settings', async (
   await expect(week.getByRole('list', { name: /^Hours in / })).toHaveCount(0)
 
   await toMail()
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await openSettings(page, 'Calendar')
   await page.getByLabel('A second time zone beside the hours').selectOption('Asia/Tokyo')
   await toCalendar()
   const tokyo = week.getByRole('list', { name: 'Hours in Asia/Tokyo' })
@@ -38,7 +38,7 @@ test('shows a second time zone beside the hours, as chosen in settings', async (
 
   // And back to none.
   await toMail()
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await openSettings(page, 'Calendar')
   await page.getByLabel('A second time zone beside the hours').selectOption('')
   await toCalendar()
   await expect(week).toBeVisible()

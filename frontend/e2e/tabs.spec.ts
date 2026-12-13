@@ -1,5 +1,5 @@
 import type { Folder } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings, closeSettings } from './helpers'
 import { expect, test } from './support'
 
 const tab = (id: string, name: string, unread: number): Folder => ({ id: `INBOX:${id}`, name, system: true, unread, total: unread + 2 })
@@ -35,9 +35,9 @@ test("splits the inbox into Gmail's tabs, unless the user would rather have it w
   await expect(tabs.getByRole('tab', { name: /Primary/ })).toHaveAttribute('aria-selected', 'true')
 
   // Whole, when the user says so; and so from then on.
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await openSettings(page, 'Mail')
   await page.getByLabel("Split the inbox into Gmail's tabs").uncheck()
-  await page.getByRole('button', { name: 'Close settings' }).click()
+  await closeSettings(page)
   await expect(tabs).toHaveCount(0)
   await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(2)
   await expect.poll(() => lists().at(-1)).toBe('INBOX')

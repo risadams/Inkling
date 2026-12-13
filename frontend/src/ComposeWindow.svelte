@@ -2,6 +2,7 @@
   // A message being written, in a window of its own (internal/windows): the composer, and a
   // message held before it goes, with Undo, as the mailbox holds one. The window closes once
   // the message is sent, kept or discarded. One held when the window closes stays in Drafts.
+  import { prefs } from './lib/prefs.svelte'
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
@@ -24,9 +25,8 @@
 
   const done = () => void Windows.Done(token)
 
-  // The hold the user chose in the mailbox, kept on this computer.
-  const kept = Number(localStorage.getItem('inkling.send.hold') ?? 10)
-  const hold = [0, 5, 10, 20, 30].includes(kept) ? kept : 10
+  // The hold the user chose in Settings, kept on this computer.
+  const hold = prefs.hold
 
   let held = $state<{ draft: Draft; left: number } | null>(null)
   let problem = $state('')

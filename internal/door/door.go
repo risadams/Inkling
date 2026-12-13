@@ -50,6 +50,7 @@ var destinations = []destination{
 	{"www.googleapis.com", "calendars, through the Google Calendar API"},
 	{"people.googleapis.com", "suggesting whom to write to from Google Contacts and the directory, once the user turns it on (ADR 0012)"},
 	{"tasks.googleapis.com", "the user's Google Tasks, once the user turns them on (ADR 0013)"},
+	{"login.microsoftonline.com", "signing in to Microsoft for an account's mail over IMAP and SMTP: trading the browser's answer for tokens and renewing them (ADR 0015)"},
 	{"api.github.com", "asking GitHub which release of Inkling is the latest"},
 }
 

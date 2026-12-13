@@ -27,8 +27,8 @@ var ErrNoIMAP = errors.New("accounts: Inkling can't reach mail servers here")
 // status is what the page is told of an account before its sync says more.
 func (a account) status() Status {
 	st := Status{Name: a.Name, Email: a.Email, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters, Kind: "google"}
-	if a.Kind == KindIMAP {
-		st.Kind = KindIMAP
+	if a.overIMAP() {
+		st.Kind = a.Kind
 	} else {
 		st.Quota = Quota{Limit: quota.GmailPerMinute}
 	}
@@ -42,7 +42,7 @@ func (s *Service) tellServers() {
 	}
 	var hosts []string
 	for _, a := range s.book.Accounts {
-		if a.Kind == KindIMAP {
+		if a.overIMAP() {
 			hosts = append(hosts, a.Server, a.SMTP)
 		}
 	}
@@ -114,17 +114,11 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server, smtpSe
 	known, isKnown := s.book.byEmail(address)
 	if isKnown && known.Kind != KindIMAP {
 		s.mu.Unlock()
-		return Status{}, errors.New("that address is a Google account in Inkling already")
+		return Status{}, errors.New("that address is in Inkling already, signed in another way")
 	}
 	// The door is told of the server first, to try it; if the account isn't added, it is
 	// told of the accounts' servers again.
-	hosts := []string{server, smtpServer}
-	for _, a := range s.book.Accounts {
-		if a.Kind == KindIMAP {
-			hosts = append(hosts, a.Server, a.SMTP)
-		}
-	}
-	s.o.Servers(hosts...)
+	s.tryServers(server, smtpServer)
 	s.mu.Unlock()
 	added := false
 	defer func() {
@@ -138,7 +132,7 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server, smtpSe
 	trying, cancel := context.WithTimeout(ctx, addingTime)
 	defer cancel()
 	trial := account{Email: address, Server: server, SMTP: smtpServer, SMTPPort: smtpPort}
-	probe := s.imapProvider(trial, password)
+	probe := s.imapProvider(trial, password, nil)
 	_, err = probe.Labels(trying)
 	_ = probe.Close()
 	switch {
@@ -147,7 +141,7 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server, smtpSe
 	case err != nil:
 		return Status{}, fmt.Errorf("the server couldn't be reached: %w", err)
 	}
-	err = smtp.Check(trying, s.smtpConfig(trial, password))
+	err = smtp.Check(trying, s.smtpConfig(trial, password, nil))
 	switch {
 	case errors.Is(err, smtp.ErrSignIn):
 		return Status{}, errors.New("the sending server didn't accept that address and app password")
@@ -232,27 +226,41 @@ func aHost(s string) bool {
 	return true
 }
 
-// imapProvider is the IMAP provider for an account, signing in with a password.
-func (s *Service) imapProvider(a account, password string) *imap.Provider {
+// tryServers lets the door reach some servers beside the accounts', to try them before an
+// account is added. s.mu is held.
+func (s *Service) tryServers(hosts ...string) {
+	for _, a := range s.book.Accounts {
+		if a.overIMAP() {
+			hosts = append(hosts, a.Server, a.SMTP)
+		}
+	}
+	s.o.Servers(hosts...)
+}
+
+// imapProvider is the IMAP provider for an account, signing in with a password, or with a
+// token when token is given.
+func (s *Service) imapProvider(a account, password string, token func(context.Context) (string, error)) *imap.Provider {
 	server := a.Server
 	return imap.New(imap.Config{
 		Dial:     func(ctx context.Context) (door.Conn, error) { return s.o.Mail(ctx, server, door.IMAPS) },
 		User:     a.Email,
 		Password: password,
+		Token:    token,
 		Window:   mailsync.DefaultWindow.Headers,
 		Address:  a.Email,
 		Send: func(ctx context.Context, from string, raw []byte) error {
-			return smtp.Send(ctx, s.smtpConfig(a, password), from, raw)
+			return smtp.Send(ctx, s.smtpConfig(a, password, token), from, raw)
 		},
 	})
 }
 
 // smtpConfig is how an account reaches its sending server.
-func (s *Service) smtpConfig(a account, password string) smtp.Config {
+func (s *Service) smtpConfig(a account, password string, token func(context.Context) (string, error)) smtp.Config {
 	cfg := smtp.Config{
 		Dial:     func(ctx context.Context) (door.Conn, error) { return s.o.Mail(ctx, a.SMTP, a.SMTPPort) },
 		User:     a.Email,
 		Password: password,
+		Token:    token,
 	}
 	if a.SMTPPort == door.StartTLS {
 		cfg.StartTLS = s.o.MailTLS(a.SMTP)
@@ -260,21 +268,28 @@ func (s *Service) smtpConfig(a account, password string) smtp.Config {
 	return cfg
 }
 
-// syncIMAP is an IMAP account's sync: its mail alone, as there are no calendars with it.
-func (s *Service) syncIMAP(ctx context.Context, a account, y *syncing) error {
-	if s.o.Mail == nil {
+// syncIMAP is an IMAP account's sync: its mail alone, as there are no calendars with it. A
+// Microsoft account signs in with tokens, starting from the one its sign-in gave, if any.
+func (s *Service) syncIMAP(ctx context.Context, a account, token signin.Token, y *syncing) error {
+	if s.o.Mail == nil || s.o.MailTLS == nil {
 		return ErrNoIMAP
 	}
-	password, err := s.vault.Password(a.Name)
-	if err != nil {
-		return fmt.Errorf("the account's app password can't be read from the keychain: %w", err)
+	var password string
+	var tokens func(context.Context) (string, error)
+	if a.Kind == KindMicrosoft {
+		tokens = (&microsoftTokens{s: s, name: a.Name, token: token}).get
+	} else {
+		var err error
+		if password, err = s.vault.Password(a.Name); err != nil {
+			return fmt.Errorf("the account's app password can't be read from the keychain: %w", err)
+		}
 	}
 	db, err := store.Open(s.o.Folder, a.Name, s.o.Keys, store.Options{})
 	if err != nil {
 		return err
 	}
 	y.opened(db)
-	provider := s.imapProvider(a, password)
+	provider := s.imapProvider(a, password, tokens)
 	defer func() { _ = provider.Close() }()
 	y.connected(nil, provider, nil, nil, nil, nil)
 	return s.keep(ctx, a, y, db, provider, s.o.IMAPEvery)

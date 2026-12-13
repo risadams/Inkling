@@ -19,8 +19,11 @@ const bookFile = "accounts.json"
 // book is what Inkling remembers about its accounts between launches.
 type book struct {
 	// Client is the ID of the OAuth client new sign-ins use. Its secret is in the keychain.
-	Client   string    `json:"client,omitempty"`
-	Accounts []account `json:"accounts"`
+	Client string `json:"client,omitempty"`
+	// Microsoft is the application ID of the app the user registered in Microsoft Entra, which
+	// Microsoft accounts sign in through (ADR 0015). It has no secret.
+	Microsoft string    `json:"microsoft,omitempty"`
+	Accounts  []account `json:"accounts"`
 }
 
 // account is one signed-in account.
@@ -47,7 +50,7 @@ type account struct {
 	// turned them on, and Google granted it.
 	Filters bool `json:"filters,omitempty"`
 	// Kind is how the account is reached: "" for Google, KindIMAP for an IMAP server, where
-	// it signs in with an app password kept in the keychain (ADR 0015).
+	// it signs in with an app password kept in the keychain, or KindMicrosoft (ADR 0015).
 	Kind string `json:"kind,omitempty"`
 	// Server is the IMAP server of an IMAP account, reached on 993.
 	Server string `json:"server,omitempty"`
@@ -56,8 +59,15 @@ type account struct {
 	SMTPPort int    `json:"smtpPort,omitempty"`
 }
 
-// KindIMAP is the kind of an account reached over IMAP.
-const KindIMAP = "imap"
+// The kinds of account reached over IMAP: with an app password, and Microsoft's, which signs
+// in with OAuth tokens it renews through the user's Entra registration (ADR 0015).
+const (
+	KindIMAP      = "imap"
+	KindMicrosoft = "microsoft"
+)
+
+// overIMAP says whether the account's mail comes over IMAP, not the Gmail API.
+func (a account) overIMAP() bool { return a.Kind == KindIMAP || a.Kind == KindMicrosoft }
 
 func readBook(folder string) (book, error) {
 	data, err := os.ReadFile(filepath.Join(folder, bookFile))

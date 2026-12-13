@@ -29,6 +29,7 @@
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
   import ImapForm from './lib/ImapForm.svelte'
+  import MicrosoftForm from './lib/MicrosoftForm.svelte'
   import type { Command } from './lib/palette'
 
   let {
@@ -36,8 +37,9 @@
     changed,
     editClient,
     hasClient = true,
+    microsoft = '',
     version,
-  }: { accounts: Status[]; changed: () => void; editClient: () => void; version: Promise<string>; hasClient?: boolean } = $props()
+  }: { accounts: Status[]; changed: () => void; editClient: () => void; version: Promise<string>; hasClient?: boolean; microsoft?: string } = $props()
 
   const inks = INKS
 
@@ -70,11 +72,14 @@
   // Adding an account: the choice of Google or another provider, then, for another, its form.
   let adding = $state(false)
   let imapOpen = $state(false)
+  // A Microsoft account to add, or to sign in again: '' for none, or its address, or '*' for any.
+  let microsoftFor = $state('')
 
   function addedOverIMAP(account: Status) {
     chosen = account.name
     adding = false
     imapOpen = false
+    microsoftFor = ''
     changed()
   }
 
@@ -901,7 +906,11 @@
               {/if}
               {#if selected.problem}<p class="problem small">{selected.problem}</p>{/if}
               {#if selected.needsSignIn}
-                <button class="quiet again" onclick={() => signIn(selected.email)} disabled={signing !== null}>Sign in again</button>
+                <button
+                  class="quiet again"
+                  onclick={() => (selected.kind === 'microsoft' ? ((microsoftFor = selected.email), (adding = true)) : signIn(selected.email))}
+                  disabled={signing !== null}>Sign in again</button
+                >
               {/if}
               {#if folders.length > 0}
                 <ul class="folders" aria-label="Folders">
@@ -928,8 +937,17 @@
                 <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
               {:else if imapOpen}
                 <ImapForm added={addedOverIMAP} cancel={() => ((imapOpen = false), (adding = false))} />
+              {:else if microsoftFor}
+                <MicrosoftForm
+                  registration={microsoft}
+                  hint={microsoftFor === '*' ? '' : microsoftFor}
+                  added={addedOverIMAP}
+                  saved={changed}
+                  cancel={() => ((microsoftFor = ''), (adding = false))}
+                />
               {:else}
                 {#if hasClient}<button class="primary" onclick={() => ((adding = false), void signIn())}>Sign in with Google</button>{/if}
+                <button class="quiet" onclick={() => (microsoftFor = '*')}>Microsoft 365 or Outlook.com</button>
                 <button class="quiet" onclick={() => (imapOpen = true)}>Other mail (IMAP)</button>
                 {#if adding && accounts.length > 0}<button class="link" onclick={() => (adding = false)}>Cancel</button>{/if}
               {/if}
@@ -957,7 +975,7 @@
                 {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
                 {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
               </dl>
-              {#if !account.needsSignIn && account.kind !== 'imap'}
+              {#if !account.needsSignIn && account.kind === 'google'}
                 {#each EXTRAS as x (x.extra)}
                   {@const failure = turnFailed[`${account.name} ${x.extra}`]}
                   <div class="from-google small">
@@ -998,7 +1016,7 @@
               <div class="actions">
                 {#if removing === account.name}
                   <p class="small">
-                    Remove {account.email}? Inkling {account.kind === 'imap' ? 'forgets its app password' : 'signs it out with Google'} and deletes its mail from this computer.
+                    Remove {account.email}? Inkling {{ imap: 'forgets its app password', microsoft: 'forgets its sign-in' }[account.kind] ?? 'signs it out with Google'} and deletes its mail from this computer.
                   </p>
                   <button class="quiet" onclick={() => remove(account.name)}>Remove</button>
                   <button class="quiet" onclick={() => (removing = '')}>Keep</button>
@@ -1006,7 +1024,7 @@
                   {#if !account.needsSignIn && account.stage === 'done'}
                     <button class="quiet" onclick={() => checkNow(account.name)}>Check now</button>
                   {/if}
-                  {#if !account.needsSignIn && account.kind !== 'imap'}
+                  {#if !account.needsSignIn && account.kind === 'google'}
                     <button
                       class="quiet"
                       onclick={() => check(account.name)}

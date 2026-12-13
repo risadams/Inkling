@@ -53,6 +53,10 @@ func New(keys keychain.Keychain) Vault { return Vault{keys: keys} }
 var aClientID = regexp.MustCompile(`^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$`)
 
 // An account's name, as internal/store names its files.
+// anApplicationID is a Microsoft Entra application ID, which a Microsoft account's grant came
+// from (ADR 0015): a GUID, in lower case.
+var anApplicationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
 var anAccount = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 func clientName(id string) string     { return "oauth/client/" + id }
@@ -92,7 +96,7 @@ func (v Vault) PutGrant(account string, g Grant) error {
 	if !anAccount.MatchString(account) {
 		return fmt.Errorf("credentials: %q can't name an account", account)
 	}
-	if !aClientID.MatchString(g.Client) {
+	if !aClientID.MatchString(g.Client) && !anApplicationID.MatchString(g.Client) {
 		return errors.New("credentials: a grant must say which client it came from")
 	}
 	if g.Refresh == "" {

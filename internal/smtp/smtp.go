@@ -19,6 +19,7 @@ import (
 	"github.com/emersion/go-smtp"
 
 	"github.com/risadams/inkling/internal/door"
+	"github.com/risadams/inkling/internal/xoauth2"
 )
 
 // Config is how to reach an account's server for sending.
@@ -31,9 +32,12 @@ type Config struct {
 	// User and Password sign in: the account's address, or the name its provider gives, and
 	// an app password.
 	User, Password string
+	// Token, when set, signs User in with an OAuth access token instead of Password, over
+	// XOAUTH2, as Microsoft's servers ask: it gives a token good for a while yet.
+	Token func(ctx context.Context) (string, error)
 }
 
-// ErrSignIn is the error for a server that refused the account's name and password.
+// ErrSignIn is the error for a server that refused the account's name and password, or token.
 var ErrSignIn = errors.New("smtp: the server refused the name and app password")
 
 // ErrNoTLS is the error for a connection that isn't over TLS once opened.
@@ -96,9 +100,17 @@ func open(ctx context.Context, cfg Config) (*smtp.Client, func(), error) {
 	if _, ok := c.TLSConnectionState(); !ok {
 		return fail(ErrNoTLS)
 	}
-	if err := c.Auth(sasl.NewPlainClient("", cfg.User, cfg.Password)); err != nil {
+	how := sasl.NewPlainClient("", cfg.User, cfg.Password)
+	if cfg.Token != nil {
+		token, err := cfg.Token(ctx)
+		if err != nil {
+			return fail(fmt.Errorf("smtp: no token to sign in with: %w", err))
+		}
+		how = xoauth2.Client(cfg.User, token)
+	}
+	if err := c.Auth(how); err != nil {
 		var refused *smtp.SMTPError
-		if errors.As(err, &refused) && (refused.Code == 535 || refused.Code == 534) {
+		if errors.Is(err, xoauth2.ErrRefused) || errors.As(err, &refused) && (refused.Code == 535 || refused.Code == 534) {
 			return fail(ErrSignIn)
 		}
 		return fail(fmt.Errorf("smtp: signing in: %w", err))

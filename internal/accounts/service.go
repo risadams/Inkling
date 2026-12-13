@@ -164,8 +164,10 @@ func (s *Service) stop() {
 // State is what the page shows about the accounts.
 type State struct {
 	// Client is the ID of the OAuth client sign-ins use, or "" when the user has given none.
-	Client   string   `json:"client"`
-	Accounts []Status `json:"accounts"`
+	Client string `json:"client"`
+	// Microsoft is the application ID of the user's Entra registration, or "" for none.
+	Microsoft string   `json:"microsoft"`
+	Accounts  []Status `json:"accounts"`
 }
 
 // Status is one account, as the page shows it.
@@ -223,7 +225,7 @@ type Quota struct {
 func (s *Service) State() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := State{Client: s.book.Client, Accounts: []Status{}}
+	st := State{Client: s.book.Client, Microsoft: s.book.Microsoft, Accounts: []Status{}}
 	for _, a := range s.book.Accounts {
 		status := a.status()
 		status.Stage, status.InboxMs = "starting", a.InboxMs
@@ -377,8 +379,10 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	if y != nil {
 		y.end()
 	}
+	// Google is told to revoke a Google account's access. Microsoft offers a desktop app no
+	// way to: its access ends when the user removes it in their Microsoft account.
 	var revoking error
-	if g, err := s.vault.Grant(name); err == nil {
+	if g, err := s.vault.Grant(name); err == nil && !a.overIMAP() {
 		revoking = signin.Revoke(ctx, s.o.HTTP, g.Refresh)
 	}
 	if err := s.vault.DeleteGrant(name); err != nil && !errors.Is(err, credentials.ErrNotFound) {
@@ -443,8 +447,8 @@ func (s *Service) recordInbox(name string, after time.Duration) {
 func (s *Service) run(ctx context.Context, a account, token signin.Token, y *syncing) {
 	defer close(y.done)
 	defer y.reachedInbox() // no one waits for an inbox that will never come
-	if a.Kind == KindIMAP {
-		if err := s.syncIMAP(ctx, a, y); err != nil && ctx.Err() == nil {
+	if a.overIMAP() {
+		if err := s.syncIMAP(ctx, a, token, y); err != nil && ctx.Err() == nil {
 			y.failed(err, true)
 		}
 		return
@@ -645,7 +649,7 @@ func (y *syncing) failed(err error, final bool) {
 	y.problem = err.Error()
 	if errors.Is(err, signin.ErrRevoked) {
 		y.needsSignIn = true
-		y.problem = "Google no longer accepts this account's sign-in. Sign in again."
+		y.problem = "The account's sign-in is no longer accepted. Sign in again."
 	} else if !final {
 		y.problem += " (trying again shortly)"
 	}

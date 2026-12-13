@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 )
 
@@ -16,7 +16,7 @@ import (
 // gmail.modify covering both.
 type Check struct {
 	// Identities are the addresses the account can send as, when Google let them be read.
-	Identities []gmail.Identity `json:"identities"`
+	Identities []mail.Identity `json:"identities"`
 	// SendAs is "" when they could be read, or why not.
 	SendAs string `json:"sendAs"`
 	// Label is "" when a label could be made and deleted again, or why not.
@@ -35,7 +35,7 @@ func (s *Service) CheckAccess(ctx context.Context, name string) (Check, error) {
 		return Check{}, fmt.Errorf("there is no account %q", name)
 	}
 	y.mu.Lock()
-	p, revoked := y.gmail, y.needsSignIn
+	p, revoked := y.mailbox, y.needsSignIn
 	y.mu.Unlock()
 	if revoked {
 		return Check{}, errors.New("the account has to sign in again first")
@@ -46,7 +46,7 @@ func (s *Service) CheckAccess(ctx context.Context, name string) (Check, error) {
 	// The user asked, and is waiting.
 	ctx = quota.WithPriority(ctx, quota.Foreground)
 
-	c := Check{Identities: []gmail.Identity{}}
+	c := Check{Identities: []mail.Identity{}}
 	if ids, err := p.SendAs(ctx); err != nil {
 		c.SendAs = err.Error()
 	} else {

@@ -558,14 +558,14 @@ type syncing struct {
 	mu          sync.Mutex
 	db          *store.Store
 	quota       *quota.Limiter
-	gmail       *gmail.Provider
+	mailbox     mail.Account
 	calendar    *calendar.Provider
 	people      *people.Provider  // whom to write to, from Google, when the user turned it on
 	tasks       *tasks.Provider   // the account's Google Tasks, when the user turned them on
 	palette     map[string]string // Google's fixed colours for events, once read
 	name        string            // the account's name in Inkling
 	granted     []string          // the permissions the account's grant holds
-	identities  []gmail.Identity  // the addresses it sends as, once asked for
+	identities  []mail.Identity   // the addresses it sends as, once asked for
 	began, over time.Time         // when the sync began and finished, this launch
 	stage       string
 	at          mailsync.Progress
@@ -630,9 +630,9 @@ func (y *syncing) checked(n int) {
 
 func (y *syncing) opened(db *store.Store) { y.mu.Lock(); y.db = db; y.mu.Unlock() }
 
-func (y *syncing) connected(l *quota.Limiter, p *gmail.Provider, c *calendar.Provider, who *people.Provider, todo *tasks.Provider, granted []string) {
+func (y *syncing) connected(l *quota.Limiter, p mail.Account, c *calendar.Provider, who *people.Provider, todo *tasks.Provider, granted []string) {
 	y.mu.Lock()
-	y.quota, y.gmail, y.calendar, y.people, y.tasks, y.granted, y.began = l, p, c, who, todo, granted, time.Now()
+	y.quota, y.mailbox, y.calendar, y.people, y.tasks, y.granted, y.began = l, p, c, who, todo, granted, time.Now()
 	y.mu.Unlock()
 }
 

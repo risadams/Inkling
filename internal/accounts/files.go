@@ -15,7 +15,7 @@ import (
 	"unicode"
 
 	"github.com/risadams/inkling/internal/compose"
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -145,7 +145,7 @@ func runs(file string) bool {
 // Original fetches every line of a message's header, as it came, for the user to read: who
 // handed it on, and what the servers on the way said of it. The store keeps only the lines
 // Inkling uses, so this asks Gmail.
-func (s *Service) Original(ctx context.Context, name, messageID string) ([]gmail.Line, error) {
+func (s *Service) Original(ctx context.Context, name, messageID string) ([]mail.Line, error) {
 	_, provider, err := s.connectedTo(name)
 	if err != nil {
 		return nil, err

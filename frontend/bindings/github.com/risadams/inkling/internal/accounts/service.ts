@@ -21,6 +21,9 @@ import * as compose$0 from "../compose/models.js";
 import * as gmail$0 from "../gmail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as mail$0 from "../mail/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -246,7 +249,7 @@ export function FromGoogle(name: string, typed: string, limit: number): $Cancell
  * Identities lists the addresses an account sends as, the default first, as Gmail has them
  * (1 unit, then kept for the launch).
  */
-export function Identities(name: string): $CancellablePromise<gmail$0.Identity[] | null> {
+export function Identities(name: string): $CancellablePromise<mail$0.Identity[] | null> {
     return $Call.ByID(2648502545, name);
 }
 
@@ -331,7 +334,7 @@ export function OpenMessage(name: string, threadID: string, messageID: string, v
  * handed it on, and what the servers on the way said of it. The store keeps only the lines
  * Inkling uses, so this asks Gmail.
  */
-export function Original(name: string, messageID: string): $CancellablePromise<gmail$0.Line[] | null> {
+export function Original(name: string, messageID: string): $CancellablePromise<mail$0.Line[] | null> {
     return $Call.ByID(1756176328, name, messageID);
 }
 

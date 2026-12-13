@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/risadams/inkling/internal/compose"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -26,22 +27,9 @@ const (
 	costLabelPatch  = 5 // labels.patch
 )
 
-// Identity is an address the account can send as: its own, and any it has added in Gmail's
-// settings.
-type Identity struct {
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Default  bool   `json:"default"`  // the one a new message is from
-	Primary  bool   `json:"primary"`  // the address the account signs in with
-	Verified bool   `json:"verified"` // Gmail has checked the account may use it
-	// Signature is what Gmail adds under a message from the address, as plain text: Gmail
-	// keeps it as HTML, and Inkling writes plain text. Empty when there is none.
-	Signature string `json:"signature"`
-}
-
 // SendAs lists the addresses the account can send as (ADR 0002). Google's reference says
 // gmail.modify covers this; #17 confirms it on real accounts.
-func (p *Provider) SendAs(ctx context.Context) ([]Identity, error) {
+func (p *Provider) SendAs(ctx context.Context) ([]mail.Identity, error) {
 	var answer struct {
 		SendAs []struct {
 			SendAsEmail        string `json:"sendAsEmail"`
@@ -55,9 +43,9 @@ func (p *Provider) SendAs(ctx context.Context) ([]Identity, error) {
 	if err := p.get(ctx, costSendAs, "/gmail/v1/users/me/settings/sendAs", &answer); err != nil {
 		return nil, err
 	}
-	identities := make([]Identity, 0, len(answer.SendAs))
+	identities := make([]mail.Identity, 0, len(answer.SendAs))
 	for _, s := range answer.SendAs {
-		identities = append(identities, Identity{
+		identities = append(identities, mail.Identity{
 			Email: s.SendAsEmail, Name: s.DisplayName, Default: s.IsDefault, Primary: s.IsPrimary,
 			// Gmail gives no status for the primary address, which needs none.
 			Verified:  s.IsPrimary || s.VerificationStatus == "accepted",
@@ -426,22 +414,16 @@ func (p *Provider) File(ctx context.Context, messageID string, n int) (store.Att
 	return a, data, err
 }
 
-// Line is one line of a message's header, as the message came: its name and its value.
-type Line struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
 // Original fetches every line of a message's header, in the order they came, without its body.
 // Gmail gives them all when a metadata fetch names none.
-func (p *Provider) Original(ctx context.Context, messageID string) ([]Line, error) {
+func (p *Provider) Original(ctx context.Context, messageID string) ([]mail.Line, error) {
 	var m message
 	if err := p.get(ctx, costMetadata, "/gmail/v1/users/me/messages/"+url.PathEscape(messageID)+"?format=metadata", &m); err != nil {
 		return nil, err
 	}
-	lines := make([]Line, 0, len(m.Payload.Headers))
+	lines := make([]mail.Line, 0, len(m.Payload.Headers))
 	for _, h := range m.Payload.Headers {
-		lines = append(lines, Line{Name: h.Name, Value: h.Value})
+		lines = append(lines, mail.Line{Name: h.Name, Value: h.Value})
 	}
 	return lines, nil
 }

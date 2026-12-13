@@ -8,7 +8,7 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import type { Attached, Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import type { Identity } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
+  import type { Identity } from '../bindings/github.com/risadams/inkling/internal/mail/models'
   import { untrack } from 'svelte'
   import { fileSize, reason } from './lib/accounts'
   import { readAddresses, writeAddresses } from './lib/addresses'

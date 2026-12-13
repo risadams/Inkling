@@ -62,7 +62,7 @@ type Client interface {
 	Do(*http.Request) (*http.Response, error)
 }
 
-// Provider is one Gmail account.
+// Provider is one Gmail account, and everything Inkling asks of it.
 type Provider struct {
 	client Client
 	quota  *quota.Limiter
@@ -411,3 +411,5 @@ func answerTo(contentID string, of int) (int, error) {
 	}
 	return n, nil
 }
+
+var _ mail.Account = (*Provider)(nil)

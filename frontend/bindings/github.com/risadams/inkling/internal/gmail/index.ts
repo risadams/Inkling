@@ -3,7 +3,5 @@
 
 export type {
     Criteria,
-    Filter,
-    Identity,
-    Line
+    Filter
 } from "./models.js";

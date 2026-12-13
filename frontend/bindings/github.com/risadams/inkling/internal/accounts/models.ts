@@ -6,7 +6,7 @@
 import * as calendar$0 from "../calendar/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as gmail$0 from "../gmail/models.js";
+import * as mail$0 from "../mail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
@@ -50,7 +50,7 @@ export interface Check {
     /**
      * Identities are the addresses the account can send as, when Google let them be read.
      */
-    "identities": gmail$0.Identity[] | null;
+    "identities": mail$0.Identity[] | null;
 
     /**
      * SendAs is "" when they could be read, or why not.

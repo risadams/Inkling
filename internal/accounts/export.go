@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/risadams/inkling/internal/gmail"
+	"github.com/risadams/inkling/internal/mail"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -74,7 +74,7 @@ func (s *Service) ExportConversation(ctx context.Context, name, threadID string)
 }
 
 // exportable is a conversation's messages, as the store keeps them, and the account's Gmail.
-func (s *Service) exportable(ctx context.Context, name, threadID string) ([]store.Header, *gmail.Provider, error) {
+func (s *Service) exportable(ctx context.Context, name, threadID string) ([]store.Header, mail.Account, error) {
 	_, provider, err := s.connectedTo(name)
 	if err != nil {
 		return nil, nil, err

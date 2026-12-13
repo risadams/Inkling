@@ -6,7 +6,7 @@
   import type { Folder, Message } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Address } from '../bindings/github.com/risadams/inkling/internal/store/models'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
-  import type { Line } from '../bindings/github.com/risadams/inkling/internal/gmail/models'
+  import type { Line } from '../bindings/github.com/risadams/inkling/internal/mail/models'
   import { Service as Links } from '../bindings/github.com/risadams/inkling/internal/links'
   import { Service as Windows } from '../bindings/github.com/risadams/inkling/internal/windows'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'

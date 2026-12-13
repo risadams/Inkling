@@ -1,5 +1,5 @@
 import type { Folder } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, closeSettings } from './helpers'
 import { expect, test } from './support'
 
 test('makes, renames and deletes labels from settings, and the folders follow', async ({ page, open, errors, outside }) => {
@@ -51,12 +51,13 @@ test('makes, renames and deletes labels from settings, and the folders follow', 
   await expect(manager.getByRole('button', { name: 'Rename Work/Harbour' })).toBeVisible()
   await expect(manager.getByRole('alert')).toHaveCount(0)
 
-  // Deleted, once asked; the side follows.
+  // Deleted, once asked; the side follows, once Settings is left.
   await manager.getByRole('button', { name: 'Delete Work/Lighthouse' }).click()
   await expect(manager).toContainText('Delete “Work/Lighthouse”? Its conversations keep everything else.')
   await manager.getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(manager.getByRole('listitem')).toHaveCount(2)
   expect(backend.calls).toContainEqual(['accounts.DeleteLabel', account({ stage: 'done' }).name, 'Label_3'])
+  await closeSettings(page)
   await expect(side.getByRole('button', { name: /Lighthouse/ })).toHaveCount(0)
   await expect(side.getByRole('button', { name: /^Work/ })).toBeVisible()
   expect(errors).toEqual([])

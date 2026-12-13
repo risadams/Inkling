@@ -87,12 +87,13 @@ test('offers nothing only Google has for an IMAP account', async ({ page, open, 
     'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' }), imap({ stage: 'done' })] },
     'accounts.List': () => listing([]),
   })
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
-  const settings = page.getByRole('region', { name: 'Accounts and settings' })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('main', { name: 'Settings' })
   const google = settings.getByRole('group', { name: 'user@example.com', exact: true })
   const other = settings.getByRole('group', { name: 'someone@mail.example', exact: true })
   await expect(google.getByRole('button', { name: 'Check access' })).toBeVisible()
   await expect(google.getByRole('checkbox')).toHaveCount(4)
+  await other.getByRole('button', { name: /someone@mail\.example/ }).click()
   await expect(other.getByRole('button', { name: 'Check access' })).toHaveCount(0)
   await expect(other.getByRole('checkbox')).toHaveCount(0)
   await other.getByRole('button', { name: 'Remove…' }).click()

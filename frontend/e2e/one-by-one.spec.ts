@@ -1,4 +1,4 @@
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings, closeSettings } from './helpers'
 import { expect, test } from './support'
 
 const FRAME = `/inkling/frame/${'1'.padStart(32, '0')}`
@@ -31,9 +31,9 @@ test('lists mail a message a row, opened, marked and moved alone, when the user 
   await expect(list.getByRole('listitem')).toHaveCount(1)
 
   // Off, in the settings: a row a message, the conversation's two apart.
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await openSettings(page, 'Mail')
   await page.getByLabel('Group mail into conversations').uncheck()
-  await page.getByRole('button', { name: 'Close settings' }).click()
+  await closeSettings(page)
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await expect(list.getByRole('listitem').first()).toContainText('Re: Lunch')
 
@@ -64,9 +64,9 @@ test('lists mail a message a row, opened, marked and moved alone, when the user 
   await page.reload()
   await backend.handOver()
   await expect(list.getByRole('listitem')).toHaveCount(2)
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  await openSettings(page, 'Mail')
   await page.getByLabel('Group mail into conversations').check()
-  await page.getByRole('button', { name: 'Close settings' }).click()
+  await closeSettings(page)
   await expect(list.getByRole('listitem')).toHaveCount(1)
   await expect(list).toContainText('Lunch')
   expect(errors).toEqual([])

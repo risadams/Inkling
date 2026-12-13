@@ -57,8 +57,8 @@ test('a Microsoft account signs in again through Microsoft, and offers nothing o
   await expect(form.getByRole('alert')).toContainText('turned down')
   await form.getByRole('button', { name: 'Cancel' }).click()
 
-  await page.getByRole('button', { name: 'Accounts and settings' }).click()
-  const settings = page.getByRole('region', { name: 'Accounts and settings' }).getByRole('group', { name: 'someone@work.example', exact: true })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('main', { name: 'Settings' }).getByRole('group', { name: 'someone@work.example', exact: true })
   await expect(settings.getByRole('checkbox')).toHaveCount(0)
   await expect(settings.getByRole('button', { name: 'Check access' })).toHaveCount(0)
   await settings.getByRole('button', { name: 'Remove…' }).click()

@@ -26,6 +26,7 @@
     check: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5' }]],
     left: [['path', { d: 'm15 6-6 6 6 6' }]],
     right: [['path', { d: 'm9 6 6 6-6 6' }]],
+    down: [['path', { d: 'm6 9 6 6 6-6' }]],
     close: [['path', { d: 'M6 6l12 12M18 6 6 18' }]],
     clock: [['circle', { cx: '12', cy: '12', r: '8.5' }], ['path', { d: 'M12 7.5V12l3 2' }]],
     download: [['path', { d: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14' }]],

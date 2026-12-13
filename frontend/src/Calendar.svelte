@@ -6,11 +6,12 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Agenda, EventsRead } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { Calendar, Event } from '../bindings/github.com/risadams/inkling/internal/calendar/models'
-  import { addDays, answer, atMinutes, daysOf, minuteAt, moved, resized, daysShown, hours, knownZone, midnight, on, place, readRange, sameDay, SECOND_ZONE, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
+  import { addDays, answer, atMinutes, daysOf, minuteAt, moved, resized, daysShown, hours, midnight, on, place, readRange, sameDay, step, viewTitle, weekOf, zoneHours, zoneName, type View } from './lib/calendar'
   import EventDetails from './lib/EventDetails.svelte'
   import NewEvent from './NewEvent.svelte'
   import { span } from './lib/calendar'
   import { INKS, reason, when } from './lib/accounts'
+  import { prefs, remember } from './lib/prefs.svelte'
   import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
   import Icon from './lib/Icon.svelte'
   import { Service as Printing } from '../bindings/github.com/risadams/inkling/internal/printing'
@@ -101,13 +102,13 @@
     { view: 'month', name: 'Month', unit: 'month' },
     { view: 'agenda', name: 'Agenda', unit: 'four weeks' },
   ]
-  const kept = localStorage.getItem('inkling.calendar.view')
-  let view = $state<View>(kept === 'list' ? 'agenda' : VIEWS.some((v) => v.view === kept) ? (kept as View) : 'week')
-  $effect(() => localStorage.setItem('inkling.calendar.view', view))
+  // It opens on the view it was left on, a setting (lib/prefs).
+  let view = $state<View>(prefs.calendarView as View)
+  $effect(() => remember('calendarView', view))
   const unit = $derived(VIEWS.find((v) => v.view === view)?.unit ?? 'week')
   const hourly = $derived(view === 'day' || view === 'week')
   // A second time zone beside the hours, when the user chose one in the settings.
-  const secondZone = knownZone(localStorage.getItem(SECOND_ZONE) ?? '') ? (localStorage.getItem(SECOND_ZONE) ?? '') : ''
+  const secondZone = $derived(prefs.zone)
 
   const days = $derived(daysShown(view, shownDay))
   // Each account's calendars that Google shows, and their colours.

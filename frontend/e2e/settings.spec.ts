@@ -1,0 +1,81 @@
+import { CLIENT, account, closeSettings, listing } from './helpers'
+import { expect, test } from './support'
+
+test('opens Settings across the window, a section at a time', async ({ page, open, errors, outside }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([]),
+  })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('main', { name: 'Settings' })
+  const sections = page.getByRole('navigation', { name: 'Settings sections' })
+  // In place of the mail: no accounts down the side, and no search of the mail along the top.
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'Search mail' })).toHaveCount(0)
+  await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+  await expect(sections.getByRole('button', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page')
+
+  await sections.getByRole('button', { name: 'Keyboard' }).click()
+  await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Keyboard')
+  await expect(settings).toContainText('Next / previous conversation')
+
+  // Left, the mail is back; opened again, Settings is where it was left.
+  await closeSettings(page)
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Keyboard')
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('finds a setting by its name, and goes to it', async ({ page, open, errors }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([]),
+  })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const search = page.getByRole('searchbox', { name: 'Search settings' })
+  await search.fill('time zone')
+  const found = page.getByRole('list', { name: 'Settings found' })
+  await expect(found.getByRole('button')).toHaveText([/A second time zone beside the hours\s*Calendar/])
+  await found.getByRole('button').click()
+  await expect(page.getByRole('main', { name: 'Settings' }).getByRole('heading', { level: 1 })).toHaveText('Calendar')
+  await expect(page.getByLabel('A second time zone beside the hours')).toBeFocused()
+  await expect(search).toHaveValue('')
+
+  await search.fill('nothing like it')
+  await expect(page.getByText('No setting is called that.')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('keeps each change at once, and takes the last one back', async ({ page, open, errors }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([]),
+  })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Sending' }).click()
+  const settings = page.getByRole('main', { name: 'Settings' })
+  const told = settings.getByRole('status').last()
+  await expect(told).toHaveText('Changes are kept as you make them.')
+
+  await page.getByLabel('Hold a message before it goes').selectOption('5')
+  await expect(told).toHaveText('Messages are held 5 seconds before they go.')
+  expect(await page.evaluate(() => localStorage.getItem('inkling.send.hold'))).toBe('5')
+
+  await settings.getByRole('button', { name: 'Undo' }).click()
+  await expect(told).toHaveText('Put back as it was.')
+  await expect(page.getByLabel('Hold a message before it goes')).toHaveValue('10')
+  expect(await page.evaluate(() => localStorage.getItem('inkling.send.hold'))).toBe('10')
+  await expect(settings.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('the footer carries no tagline', async ({ page, open }) => {
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([]),
+  })
+  await expect(page.getByRole('contentinfo')).toBeVisible()
+  await expect(page.getByRole('contentinfo')).not.toContainText('No tracking')
+})

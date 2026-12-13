@@ -1,5 +1,6 @@
 // What the browser tests of the shell share: an account, a folder's page and a conversation,
 // as Go gives them.
+import type { Page } from '@playwright/test'
 import type { Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
 import type { Conversation } from '../bindings/github.com/risadams/inkling/internal/store/models'
 
@@ -41,3 +42,12 @@ export const conversation = (n: number, over: Partial<Conversation> = {}): Conve
   MessageID: '',
   ...over,
 })
+
+/** Opens Settings at one of its sections, as the button along the top and the list down the side do. */
+export async function openSettings(page: Page, section = 'Accounts') {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: section, exact: true }).click()
+}
+
+/** Leaves Settings, as the button along the top does when it is open. */
+export const closeSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()

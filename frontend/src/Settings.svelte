@@ -1,0 +1,846 @@
+<script lang="ts">
+  // Settings, a view of its own, as on the second design canvas: its sections down the side,
+  // with a search box above them, and the one chosen beside them. Every change is kept at once,
+  // and the line along the bottom says what changed, with the way back beside it.
+  import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
+  import { Service as DefaultMail } from '../bindings/github.com/risadams/inkling/internal/defaultmail'
+  import type { State as DefaultMailState } from '../bindings/github.com/risadams/inkling/internal/defaultmail/models'
+  import type { Check, Folder, Status } from '../bindings/github.com/risadams/inkling/internal/accounts/models'
+  import type { CancellablePromise } from '@wailsio/runtime'
+  import { tick } from 'svelte'
+  import Icon from './lib/Icon.svelte'
+  import AddAccount from './lib/AddAccount.svelte'
+  import LabelManager from './lib/LabelManager.svelte'
+  import FilterManager from './lib/FilterManager.svelte'
+  import { INKS, busy, count, initial, quotaShare, reason, seconds, stageText, when } from './lib/accounts'
+  import { SHORTCUTS } from './lib/keys'
+  import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
+  import { loadTemplates, saveTemplates, type Template } from './lib/templates'
+  import { CALENDAR_VIEWS, HOLDS, prefs, set, tell, told, undo } from './lib/prefs.svelte'
+  import { SECTIONS, find, type SectionId } from './lib/sections'
+
+  let {
+    accounts,
+    foldersOf,
+    loadFolders,
+    section = $bindable('accounts'),
+    filterFrom = {},
+    hasClient = true,
+    microsoft = '',
+    changed,
+    added,
+    editClient,
+  }: {
+    accounts: Status[]
+    foldersOf: Record<string, Folder[]>
+    loadFolders: (names: string[]) => Promise<void> | void
+    section?: SectionId
+    /** A sender to start a filter for, by account, as from the reader's "Filter mail like this". */
+    filterFrom?: Record<string, string>
+    hasClient?: boolean
+    microsoft?: string
+    changed: () => void
+    added: (account: Status) => void
+    editClient: () => void
+  } = $props()
+
+  const shown = $derived(SECTIONS.find((s) => s.id === section) ?? SECTIONS[0])
+
+  // The search box: what it finds, by name, to go to.
+  let typed = $state('')
+  const found = $derived(find(typed))
+  async function go(to: SectionId, row: string) {
+    section = to
+    typed = ''
+    await tick()
+    const el = document.getElementById(row)
+    el?.scrollIntoView({ block: 'center' })
+    el?.querySelector<HTMLElement>('input, select, button')?.focus()
+  }
+
+  // Accounts: one open at a time, the first to start with.
+  let chosen = $state<string | null | undefined>(undefined)
+  const open = $derived(chosen === undefined ? (accounts[0]?.name ?? null) : chosen)
+  const KINDS: Record<string, string> = {
+    google: 'Gmail, signed in with Google',
+    microsoft: 'Microsoft 365 or Outlook.com',
+    imap: 'IMAP and SMTP, with an app password',
+  }
+
+  // Features that need a permission beyond the usual ones (ADR 0012, ADR 0013): turning one on
+  // signs the account in again, in the browser, asking for it too.
+  type Extra = 'people' | 'tasks' | 'labels' | 'filters'
+  const EXTRAS: { extra: Extra; label: string; hint: string }[] = [
+    {
+      extra: 'people',
+      label: 'Contacts and the directory',
+      hint: "Asks Google, in your browser, to let Inkling read this account's contacts and, for a work or school account, its directory. They are searched as you type an address, and nothing found is kept.",
+    },
+    {
+      extra: 'tasks',
+      label: 'Tasks',
+      hint: "Asks Google, in your browser, to let Inkling see and change this account's tasks. They are read from Google when shown, and nothing is kept.",
+    },
+    {
+      extra: 'labels',
+      label: 'Colour labels of events',
+      hint: "Events show Google's palette colours already. Custom colour labels are kept on each calendar, so this asks Google, in your browser, to let Inkling read the calendars' settings.",
+    },
+    {
+      extra: 'filters',
+      label: 'Gmail filters',
+      hint: "Asks Google, in your browser, to let Inkling see and change this account's basic Gmail settings, where its filters are kept.",
+    },
+  ]
+  let turning = $state<{ name: string; extra: Extra; call: CancellablePromise<Status> } | null>(null)
+  let turnFailed = $state<Record<string, string>>({})
+  // The box shows what came of it: the state is read again only after a moment.
+  async function turnExtra(a: Status, x: (typeof EXTRAS)[number], box: HTMLInputElement) {
+    const on = box.checked
+    const key = `${a.name} ${x.extra}`
+    turnFailed = { ...turnFailed, [key]: '' }
+    const { extra } = x
+    const call = extra === 'people' ? Accounts.SuggestFromGoogle(a.name, on) : extra === 'tasks' ? Accounts.UseTasks(a.name, on) : extra === 'labels' ? Accounts.ShowLabels(a.name, on) : Accounts.UseFilters(a.name, on)
+    turning = { name: a.name, extra, call }
+    try {
+      box.checked = (await call)[extra]
+      tell(`${x.label} turned ${box.checked ? 'on' : 'off'} for ${a.email}.`)
+    } catch (error) {
+      box.checked = !on
+      if (turning?.call === call) turnFailed = { ...turnFailed, [key]: reason(error) }
+    } finally {
+      if (turning?.call === call) turning = null
+      changed()
+    }
+  }
+  function stopTurning() {
+    const call = turning?.call
+    turning = null
+    void call?.cancel()
+  }
+
+  // Removing asks first: it signs the account out and deletes its mail here.
+  let removing = $state('')
+  let removeFailed = $state('')
+  async function remove(a: Status) {
+    removeFailed = ''
+    try {
+      await Accounts.Remove(a.name)
+      tell(`${a.email} removed from Inkling.`)
+    } catch (error) {
+      removeFailed = reason(error)
+    }
+    removing = ''
+    changed()
+  }
+
+  // What Google lets the sign-in do beyond reading mail, tried for real (#17).
+  let checking = $state('')
+  let checks = $state<Record<string, Check | string>>({})
+  async function check(name: string) {
+    checking = name
+    try {
+      checks[name] = await Accounts.CheckAccess(name)
+    } catch (error) {
+      checks[name] = reason(error)
+    }
+    checking = ''
+  }
+  async function checkNow(name: string) {
+    try {
+      await Accounts.Refresh(name)
+    } catch (error) {
+      checks[name] = reason(error)
+      return
+    }
+    setTimeout(changed, 1500)
+  }
+
+  /** The account's sync, in figures, for the line under "Up to date". */
+  function figures(a: Status): string {
+    const parts: string[] = []
+    if (a.checked) parts.push(`Checked ${when(a.checked)}`)
+    if (a.inboxMs) parts.push(`inbox in ${seconds(a.inboxMs)}`)
+    if (busy(a) || quotaShare(a.quota) > 0) parts.push(`quota ${quotaShare(a.quota)}% in the last minute`)
+    if (a.quota.average) parts.push(`average ${a.quota.average}% of the quota`)
+    if (a.headers) parts.push(`headers ${count(a.headersKept)} of ${count(a.headers)}`)
+    if (a.bodies) parts.push(`messages ${count(a.bodiesKept)} of ${count(a.bodies)}`)
+    return parts.join(' · ')
+  }
+
+
+  // Templates and the addresses that write plain text, made as messages are written; here they
+  // can be seen and let go of.
+  let templates = $state<Template[]>(loadTemplates())
+  function dropTemplate(t: Template) {
+    const was = templates
+    templates = templates.filter((x) => x !== t)
+    saveTemplates(templates)
+    tell(`Template “${t.name}” deleted.`, () => {
+      templates = was
+      saveTemplates(was)
+    })
+  }
+  const PLAIN = 'inkling.compose.plain'
+  const readPlain = (): string[] => {
+    try {
+      const list: unknown = JSON.parse(localStorage.getItem(PLAIN) ?? '[]')
+      return Array.isArray(list) ? list.filter((e): e is string => typeof e === 'string') : []
+    } catch {
+      return []
+    }
+  }
+  let plain = $state<string[]>(readPlain())
+  function dropPlain(email: string) {
+    const was = plain
+    plain = plain.filter((e) => e !== email)
+    localStorage.setItem(PLAIN, JSON.stringify(plain))
+    tell(`Mail to ${email} goes with formatting again.`, () => {
+      plain = was
+      localStorage.setItem(PLAIN, JSON.stringify(was))
+    })
+  }
+
+  const ZONES = Intl.supportedValuesOf('timeZone')
+  const VIEW_NAMES: Record<string, string> = { day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' }
+
+  // Whether Inkling is the system's default mail app, read as Settings opens; and asking to be
+  // it, which on some systems opens their own settings for the user to choose.
+  let defaultMail = $state<DefaultMailState | null>(null)
+  let defaultMailNote = $state('')
+  DefaultMail.State().then(
+    (st) => (defaultMail = st),
+    () => (defaultMail = null),
+  )
+  async function makeDefaultMail() {
+    try {
+      await DefaultMail.Make()
+      defaultMail = await DefaultMail.State()
+      defaultMailNote = defaultMail.is ? '' : defaultMail.how || 'Asked. It may take a moment to show here.'
+    } catch (error) {
+      defaultMailNote = reason(error)
+    }
+  }
+
+  // A settings file: this computer's settings saved to move to another, or another's read,
+  // shown, and kept only once the user says. Templates read are cleaned as pasted mail is.
+  let settingsNote = $state('')
+  let settingsRead = $state<{ file: string; changes: Change[]; skipped: number } | null>(null)
+  async function saveSettingsFile() {
+    settingsNote = ''
+    try {
+      const path = await Accounts.SaveSettings(settingsFile(localStorage))
+      if (path) settingsNote = `Saved to ${path}`
+    } catch (error) {
+      settingsNote = `Couldn't save the settings: ${reason(error)}`
+    }
+  }
+  async function readSettingsFile() {
+    settingsNote = ''
+    settingsRead = null
+    try {
+      const read = await Accounts.ReadSettings()
+      if (!read.file) return
+      settingsRead = { file: read.file, ...changesFrom(read.text, localStorage) }
+    } catch (error) {
+      settingsNote = `Couldn't read the settings: ${reason(error)}`
+    }
+  }
+  async function keepSettings() {
+    if (!settingsRead) return
+    const changes = await Promise.all(
+      settingsRead.changes.map(async (c) => {
+        if (c.key !== 'inkling.compose.templates') return c
+        const list = JSON.parse(c.value) as Template[]
+        const cleaned = await Promise.all(list.map(async (t) => ({ ...t, html: t.html ? await Accounts.CleanPaste(t.html) : '' })))
+        return { ...c, value: JSON.stringify(cleaned) }
+      }),
+    )
+    apply(changes, localStorage)
+    // Each part of the page reads its settings as it starts.
+    location.reload()
+  }
+
+  const google = $derived(accounts.filter((a) => a.kind === 'google'))
+  const ready = (a: Status) => a.stage === 'done' && !a.needsSignIn
+</script>
+
+<nav class="sections" aria-label="Settings sections">
+  <div class="find">
+    <Icon name="search" size={14} />
+    <input type="search" aria-label="Search settings" placeholder="Search settings" bind:value={typed} onkeydown={(e) => e.key === 'Escape' && (typed = '')} />
+  </div>
+  {#if typed.trim()}
+    {#if found.length === 0}
+      <p class="none">No setting is called that.</p>
+    {:else}
+      <ul class="found" aria-label="Settings found">
+        {#each found as e (e.section + e.name)}
+          <li>
+            <button class="row" onclick={() => void go(e.section, e.row)}
+              ><span class="label">{e.name}</span><span class="where">{SECTIONS.find((s) => s.id === e.section)?.label}</span></button
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {:else}
+    {#each SECTIONS as s (s.id)}
+      <button class="row" aria-current={s.id === section ? 'page' : undefined} onclick={() => (section = s.id)}><span class="label">{s.label}</span></button>
+    {/each}
+  {/if}
+</nav>
+
+<main class="settings" aria-label="Settings">
+  <div class="scroll">
+    <div class="page">
+      <header class="head">
+        <div class="titles">
+          <h1 id="settings-heading">{shown.label}</h1>
+          <span class="meta">{section === 'accounts' ? `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'} · ${shown.kept.toLowerCase()}` : shown.kept}</span>
+        </div>
+        <span class="hand">make it yours</span>
+      </header>
+
+      {#if section === 'accounts'}
+        <div id="set-accounts">
+          {#each accounts as a, i (a.name)}
+            {@const isOpen = open === a.name}
+            <div class="acc" role="group" aria-label={a.email}>
+              <button class="ach" aria-expanded={isOpen} onclick={() => (chosen = isOpen ? null : a.name)}>
+                <span class="badge" style:--of={INKS[i % INKS.length]} aria-hidden="true">{initial(a.email)}</span>
+                <span class="who">
+                  <span class="ellipsis strong">{a.email}</span>
+                  <span class="ellipsis hint">{KINDS[a.kind] ?? a.kind}</span>
+                </span>
+                <span class="chevron" aria-hidden="true"><Icon name="down" /></span>
+              </button>
+              {#if isOpen}
+                <div class="acb">
+                  {#if a.kind === 'google' && !a.needsSignIn}
+                    <div class="st">
+                      <span class="wh"><span class="nm">Also from Google</span><span class="hn">Read as you look. Inkling keeps none of it on this computer.</span></span>
+                      <div class="extras">
+                        {#each EXTRAS as x (x.extra)}
+                          {@const failure = turnFailed[`${a.name} ${x.extra}`]}
+                          <div class="extra">
+                            <label class="ck"><input type="checkbox" checked={a[x.extra]} disabled={turning !== null} onchange={(e) => void turnExtra(a, x, e.currentTarget)} /><span>{x.label}</span></label>
+                            {#if turning?.name === a.name && turning.extra === x.extra}
+                              <p class="hn" role="status">Waiting for your browser… <button class="link" onclick={stopTurning}>Stop waiting</button></p>
+                            {:else if failure}
+                              <p class="problem small" role="alert">{failure}</p>
+                            {:else if a[x.extra]}
+                              <p class="hn">Turning this off stops Inkling using them. To take the permission back, remove Inkling's access in your Google Account.</p>
+                            {:else}
+                              <p class="hn">{x.hint}</p>
+                            {/if}
+                          </div>
+                        {/each}
+                      </div>
+                    </div>
+                  {:else if a.kind !== 'google'}
+                    <div class="st">
+                      <span class="wh"><span class="nm">People and tasks</span><span class="hn">People come from its mail. Contacts and Tasks need a Google account.</span></span>
+                    </div>
+                  {/if}
+                  {#if checks[a.name]}
+                    {@const c = checks[a.name]}
+                    <div class="st check small" role="status" aria-label="What Google allows {a.email}">
+                      {#if typeof c === 'string'}
+                        <p class="problem">{c}</p>
+                      {:else}
+                        <p>
+                          {#if c.sendAs}<span class="problem">Can't read the addresses it sends as: {c.sendAs}</span>{:else}Sends as {(c.identities ?? []).length}
+                            {(c.identities ?? []).length === 1 ? 'address' : 'addresses'}: <span class="mono">{(c.identities ?? []).map((i) => i.email).join(', ')}</span>{/if}
+                        </p>
+                        <p>{#if c.label}<span class="problem">Can't make and delete a label: {c.label}</span>{:else}Made a label and deleted it again.{/if}</p>
+                        {#if c.left}<p class="problem">Please delete the label “{c.left}” in Gmail.</p>{/if}
+                      {/if}
+                    </div>
+                  {/if}
+                  <div class="st last">
+                    <span class="wh"
+                      ><span class="nm" class:problem={a.problem}>{stageText(a)}</span>
+                      {#if a.problem}<span class="hn problem">{a.problem}</span>{/if}
+                      <span class="hn mono">{figures(a)}</span></span
+                    >
+                    <div class="actions">
+                      {#if removing === a.name}
+                        <p class="small">
+                          Remove {a.email}? Inkling {{ imap: 'forgets its app password', microsoft: 'forgets its sign-in' }[a.kind] ?? 'signs it out with Google'} and deletes its mail from this computer.
+                        </p>
+                        <button class="quiet" onclick={() => void remove(a)}>Remove</button>
+                        <button class="quiet" onclick={() => (removing = '')}>Keep</button>
+                      {:else}
+                        {#if ready(a)}<button class="quiet" onclick={() => void checkNow(a.name)}>Check now</button>{/if}
+                        {#if !a.needsSignIn && a.kind === 'google'}
+                          <button
+                            class="plain"
+                            onclick={() => void check(a.name)}
+                            disabled={checking !== ''}
+                            title="Reads the addresses this account sends as, then makes a label named “Inkling check” and deletes it again">{checking === a.name ? 'Checking…' : 'Check access'}</button
+                          >
+                        {/if}
+                        <button class="link" onclick={() => (removing = a.name)}>Remove…</button>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        {#if removeFailed}<p class="problem small" role="alert">{removeFailed}</p>{/if}
+        <div class="st last" id="set-add">
+          <span class="wh"><span class="nm">Add an account</span><span class="hn">Its sign-in stays on this computer.</span></span>
+          <AddAccount
+            {hasClient}
+            {microsoft}
+            {changed}
+            added={(account) => {
+              chosen = account.name
+              tell(`${account.email} added.`)
+              added(account)
+            }}
+          />
+        </div>
+      {:else if section === 'mail'}
+        <div class="st" id="set-tabs">
+          <span class="wh"><span class="nm">Split the inbox into Gmail's tabs</span><span class="hn">Primary, Social, Promotions, Updates and Forums, for an account that sorts its mail into them in Gmail.</span></span>
+          <input type="checkbox" aria-label="Split the inbox into Gmail's tabs" checked={prefs.tabs} onchange={(e) => set('tabs', e.currentTarget.checked, `Gmail's tabs turned ${e.currentTarget.checked ? 'on' : 'off'}.`)} />
+        </div>
+        <div class="st" id="set-threads">
+          <span class="wh"><span class="nm">Group mail into conversations</span><span class="hn">Off, each message is a row of its own, opened, marked and moved alone. A search still finds conversations.</span></span>
+          <input
+            type="checkbox"
+            aria-label="Group mail into conversations"
+            checked={prefs.conversations}
+            onchange={(e) => set('conversations', e.currentTarget.checked, `Conversations turned ${e.currentTarget.checked ? 'on' : 'off'}.`)}
+          />
+        </div>
+      {:else if section === 'sending'}
+        <div class="st" id="set-hold">
+          <span class="wh"><label class="nm" for="hold">Hold a message before it goes</label><span class="hn">To take it back. A message held when Inkling closes stays in Drafts, unsent.</span></span>
+          <select id="hold" value={prefs.hold} onchange={(e) => set('hold', Number(e.currentTarget.value), `Messages are held ${Number(e.currentTarget.value) ? `${e.currentTarget.value} seconds` : 'no time'} before they go.`)}>
+            {#each HOLDS as n (n)}<option value={n}>{n ? `${n} seconds` : 'Off'}</option>{/each}
+          </select>
+        </div>
+        <div class="st" id="set-templates">
+          <span class="wh"
+            ><span class="nm">Templates</span><span class="hn">Messages you write often, to start a new one from. Save one from a message as you write it.</span>
+            {#if templates.length}
+              <ul class="list" aria-label="Templates">
+                {#each templates as t (t.name)}<li><span class="ellipsis">{t.name}</span><button class="link" onclick={() => dropTemplate(t)}>Delete<span class="visually-hidden"> {t.name}</span></button></li>{/each}
+              </ul>
+            {/if}</span
+          >
+          <span class="mono value">{templates.length === 1 ? '1 template' : `${templates.length || 'No'} templates`}</span>
+        </div>
+        <div class="st" id="set-plain">
+          <span class="wh"
+            ><span class="nm">Addresses that write plain text</span><span class="hn">Mail to them goes without formatting. Add one from a message as you write to them.</span>
+            {#if plain.length}
+              <ul class="list" aria-label="Addresses that write plain text">
+                {#each plain as email (email)}<li><span class="ellipsis mono">{email}</span><button class="link" onclick={() => dropPlain(email)}>Let go<span class="visually-hidden"> of {email}</span></button></li>{/each}
+              </ul>
+            {/if}</span
+          >
+          <span class="mono value">{plain.length || 'None'}</span>
+        </div>
+      {:else if section === 'labels'}
+        <div id="set-labels">
+          {#each accounts.filter(ready) as a (a.name)}
+            <div class="st column" role="group" aria-label="Labels and filters of {a.email}">
+              <LabelManager account={a.name} email={a.email} labels={(foldersOf[a.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([a.name])} />
+              {#if a.filters}
+                <FilterManager account={a.name} email={a.email} labels={(foldersOf[a.name] ?? []).filter((f) => !f.system)} from={filterFrom[a.name] ?? ''} />
+              {:else if a.kind === 'google'}
+                <p class="hn">To see and make its Gmail filters, turn on Gmail filters for it in <button class="link" onclick={() => ((section = 'accounts'), (chosen = a.name))}>Accounts</button>.</p>
+              {/if}
+            </div>
+          {:else}
+            <p class="hn">An account's labels show here once its mail is in.</p>
+          {/each}
+        </div>
+      {:else if section === 'calendar'}
+        <div class="st" id="set-view">
+          <span class="wh"><label class="nm" for="opens">Opens on</label><span class="hn">The view the calendar shows first. Choosing another in the calendar changes it too.</span></span>
+          <select id="opens" value={prefs.calendarView} onchange={(e) => set('calendarView', e.currentTarget.value, `The calendar opens on ${VIEW_NAMES[e.currentTarget.value]}.`)}>
+            {#each CALENDAR_VIEWS as v (v)}<option value={v}>{VIEW_NAMES[v]}</option>{/each}
+          </select>
+        </div>
+        <div class="st" id="set-zone">
+          <span class="wh"><label class="nm" for="zone">A second time zone beside the hours</label><span class="hn">In the week and the day.</span></span>
+          <select id="zone" value={prefs.zone} onchange={(e) => set('zone', e.currentTarget.value, e.currentTarget.value ? `${e.currentTarget.value.replaceAll('_', ' ')} shows beside the hours.` : 'No second time zone.')}>
+            <option value="">None</option>
+            {#each ZONES as z (z)}<option value={z}>{z.replaceAll('_', ' ')}</option>{/each}
+          </select>
+        </div>
+      {:else if section === 'people'}
+        <div class="st" id="set-people">
+          <span class="wh"
+            ><span class="nm">Suggest addresses as you type</span><span class="hn"
+              >From the mail kept on this computer, always. From Google Contacts and, for a work or school account, its directory, for each account with them turned on in Accounts.</span
+            ></span
+          >
+          <span class="mono value">{google.filter((a) => a.people).length} of {google.length} Google {google.length === 1 ? 'account' : 'accounts'}</span>
+        </div>
+        {#each google as a (a.name)}
+          <div class="st">
+            <span class="wh"><span class="nm mono">{a.email}</span><span class="hn">{a.people ? 'Contacts and the directory are on.' : 'Contacts and the directory are off.'}</span></span>
+            <button class="plain" onclick={() => ((section = 'accounts'), (chosen = a.name))}>Change in Accounts</button>
+          </div>
+        {/each}
+      {:else if section === 'tasks'}
+        <div class="st" id="set-tasks">
+          <span class="wh"><span class="nm">Google Tasks</span><span class="hn">For each account with them turned on in Accounts. They show beside the calendar.</span></span>
+          <span class="mono value">{google.filter((a) => a.tasks).length} of {google.length} Google {google.length === 1 ? 'account' : 'accounts'}</span>
+        </div>
+        {#each google as a (a.name)}
+          <div class="st">
+            <span class="wh"><span class="nm mono">{a.email}</span><span class="hn">{a.tasks ? 'Tasks are on.' : 'Tasks are off.'}</span></span>
+            <button class="plain" onclick={() => ((section = 'accounts'), (chosen = a.name))}>Change in Accounts</button>
+          </div>
+        {/each}
+      {:else if section === 'keyboard'}
+        <div class="st column" id="set-keys">
+          <span class="wh"><span class="nm">Keyboard shortcuts</span><span class="hn">Press ? anywhere to see them. Ctrl+K (Command+K on a Mac) finds any command.</span></span>
+          <dl class="keys">
+            {#each SHORTCUTS as [keys, what] (keys)}
+              <dt><kbd>{keys}</kbd></dt>
+              <dd>{what}</dd>
+            {/each}
+          </dl>
+        </div>
+      {:else if section === 'computer'}
+        <div class="st" id="set-default">
+          <span class="wh"
+            ><span class="nm">Default mail app</span><span class="hn"
+              >{defaultMail?.is
+                ? 'Inkling is the default mail app: an email link anywhere opens a new message here, from your first account.'
+                : 'Make Inkling the app an email link opens, anywhere on this computer: a new message here, from your first account.'}</span
+            >
+            {#if defaultMail?.how && !defaultMail.can && !defaultMail.is}<span class="hn">{defaultMail.how}</span>{/if}
+            {#if defaultMailNote}<span class="hn" role="status">{defaultMailNote}</span>{/if}</span
+          >
+          {#if defaultMail?.is}
+            <span class="mono value">Inkling</span>
+          {:else if defaultMail?.can}
+            <button class="quiet" onclick={makeDefaultMail}>Make Inkling the default mail app</button>
+          {/if}
+        </div>
+        <div class="st" id="set-client">
+          <span class="wh"><span class="nm">Google client</span><span class="hn">Inkling signs in to Google through a client of your own.</span></span>
+          <button class="quiet" onclick={editClient}>Change the Google client…</button>
+        </div>
+        <div class="st column" id="set-file" role="group" aria-label="Settings file">
+          <span class="wh"><span class="nm">Settings file</span><span class="hn">Move these settings and your templates to another computer. The file holds no account, no password and no mail.</span></span>
+          <div class="actions">
+            <button class="quiet" onclick={() => void saveSettingsFile()}>Save settings to a file…</button>
+            <button class="quiet" onclick={() => void readSettingsFile()}>Load settings from a file…</button>
+          </div>
+          {#if settingsRead}
+            {#if settingsRead.changes.length === 0}
+              <p class="small" role="status">{settingsRead.file} changes nothing here.</p>
+            {:else}
+              <p class="small">{settingsRead.file} would change:</p>
+              <ul class="small changes" aria-label="Settings it would change">
+                {#each settingsRead.changes as c (c.key)}<li><strong>{c.name}</strong>: {c.now} → {c.then}</li>{/each}
+              </ul>
+              <div class="actions">
+                <button class="quiet" onclick={() => void keepSettings()}>Use these settings</button>
+                <button class="link" onclick={() => (settingsRead = null)}>Cancel</button>
+              </div>
+            {/if}
+            {#if settingsRead.skipped > 0}<p class="small">{settingsRead.skipped} {settingsRead.skipped === 1 ? 'setting' : 'settings'} in it Inkling doesn't keep, left out.</p>{/if}
+          {/if}
+          {#if settingsNote}<p class="small" role="status">{settingsNote}</p>{/if}
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <div class="told">
+    <span class="ok"><Icon name="check" size={14} /></span>
+    <span role="status">{told.text || 'Changes are kept as you make them.'}</span>
+    {#if told.undo}<button class="link" onclick={undo}>Undo</button>{/if}
+  </div>
+</main>
+
+<style>
+  .sections {
+    flex: none;
+    width: 240px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    padding: 14px 10px;
+    background: var(--paper-warm);
+    border-right: 1px solid var(--edge);
+    color: var(--ink-soft);
+  }
+  .find {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: 0 2px 10px;
+    color: var(--ink-mute);
+  }
+  .find > :global(.icon) {
+    position: absolute;
+    left: 10px;
+  }
+  .find input {
+    width: 100%;
+    padding-left: 32px;
+  }
+  .sections .row {
+    min-height: 38px;
+    gap: 12px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+  .sections .row[aria-current='page'] {
+    background: var(--teal);
+    color: var(--paper);
+  }
+  .found {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .found .row {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 0;
+    padding: 6px 10px;
+    white-space: normal;
+  }
+  .where {
+    font-size: 12px;
+    color: var(--ink-mute);
+  }
+  .none {
+    margin: 4px 10px;
+    font-size: 13px;
+    color: var(--ink-mute);
+  }
+  .settings {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .scroll {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 40px 16px;
+  }
+  .page {
+    max-width: 860px;
+    display: flex;
+    flex-direction: column;
+  }
+  .head {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--edge);
+  }
+  .titles {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.1;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+  .hand {
+    margin-left: auto;
+    font-family: var(--hand);
+    font-size: 22px;
+    line-height: 1.1;
+    transform: rotate(-2deg);
+    color: var(--rose);
+  }
+  .st {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 24px;
+    padding: 12px 0;
+    border-bottom: 1px dashed var(--edge);
+  }
+  .st.column {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .st.last {
+    border-bottom: 0;
+  }
+  .wh {
+    flex: 1 1 260px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .nm {
+    font-size: 15px;
+  }
+  .hn {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--ink-mute);
+  }
+  .value {
+    color: var(--ink-soft);
+  }
+  .acc {
+    border-bottom: 1px dashed var(--edge);
+  }
+  .ach {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 12px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    text-align: left;
+  }
+  .ach:hover {
+    background: var(--rule);
+  }
+  .badge {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--of);
+    color: var(--paper);
+    font-size: 17px;
+    font-weight: 600;
+  }
+  .who {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .who .hint {
+    font-size: 13px;
+    color: var(--ink-mute);
+  }
+  .strong {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .chevron {
+    flex: none;
+    display: grid;
+    color: var(--ink-mute);
+  }
+  .ach[aria-expanded='true'] .chevron {
+    transform: rotate(180deg);
+  }
+  .acb {
+    padding: 0 0 8px 62px;
+  }
+  .extras {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 420px;
+  }
+  .extra .hn {
+    margin-left: 22px;
+  }
+  .ck {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .ck input {
+    margin-top: 3px;
+  }
+  input[type='checkbox'] {
+    accent-color: var(--teal);
+  }
+  .check p {
+    margin: 0 0 4px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .list {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    max-width: 420px;
+  }
+  .list li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 4px 0;
+    border-top: 1px dashed var(--rule);
+  }
+  .list .link {
+    margin-left: auto;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 16px;
+    margin: 0;
+  }
+  .keys dd {
+    margin: 0;
+  }
+  .small {
+    margin: 0;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  .changes {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .told {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 40px;
+    border-top: 1px solid var(--edge);
+    color: var(--ink-soft);
+  }
+  .told .ok {
+    display: flex;
+    color: #4d7c43;
+  }
+  .told .link {
+    font-size: 14px;
+  }
+</style>

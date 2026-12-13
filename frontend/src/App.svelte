@@ -47,8 +47,8 @@
     <ComposeWindow token={composeToken} />
   {:else if readToken}
     <ReadWindow token={readToken} />
-  {:else if known?.client && !editing && !failed}
-    <Mailbox {accounts} {version} changed={() => void refresh()} editClient={() => (editing = true)} />
+  {:else if (known?.client || accounts.length > 0) && !editing && !failed}
+    <Mailbox {accounts} {version} hasClient={!!known?.client} changed={() => void refresh()} editClient={() => (editing = true)} />
   {:else}
     <header>
       <Mark />
@@ -71,6 +71,10 @@
       <ClientSetup
         current={known.client}
         saved={() => {
+          editing = false
+          void refresh()
+        }}
+        added={() => {
           editing = false
           void refresh()
         }}

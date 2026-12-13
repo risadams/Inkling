@@ -59,6 +59,23 @@ func (s *Service) ServerFor(address string) Server {
 	return k
 }
 
+// OpenServerHelp opens, in the user's browser, the page where users of an address's provider
+// make an app password: only that page, from Inkling's own list, and nothing the page gives.
+func (s *Service) OpenServerHelp(address string) error {
+	k, _ := imap.Lookup(address)
+	return s.openHelp(k)
+}
+
+func (s *Service) openHelp(k imap.Known) error {
+	if k.Help == "" {
+		return errors.New("there is no page Inkling knows of for this provider's app passwords")
+	}
+	if s.o.Open == nil {
+		return errors.New("accounts: there is no browser to open")
+	}
+	return s.o.Open(k.Help)
+}
+
 // AddIMAP adds an account reached over IMAP: the address, an app password the provider made
 // for Inkling, and the IMAP server, reached over TLS on 993 (ADR 0015). The server is asked
 // to sign the account in before anything is kept, so a wrong password or server is said at

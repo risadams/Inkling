@@ -4,8 +4,12 @@
   import { Service as Accounts } from '../bindings/github.com/risadams/inkling/internal/accounts'
   import { untrack } from 'svelte'
   import { looksLikeClientID, reason } from './lib/accounts'
+  import ImapForm from './lib/ImapForm.svelte'
 
-  let { saved, current = '' }: { saved: () => void; current?: string } = $props()
+  let { saved, added, current = '' }: { saved: () => void; added?: () => void; current?: string } = $props()
+
+  // Mail at another provider needs no Google client: it is added over IMAP instead.
+  let imapOpen = $state(false)
 
   // The form starts from the client in use, and is the user's to change from there.
   let id = $state(untrack(() => current))
@@ -51,6 +55,15 @@
     {#if failed}<p class="problem" role="alert">{failed}</p>{/if}
     <button class="primary" type="submit" disabled={!ready}>{saving ? 'Saving…' : 'Save'}</button>
   </form>
+  {#if added}
+    <h2 class="other">Mail somewhere else</h2>
+    {#if imapOpen}
+      <ImapForm added={() => added?.()} cancel={() => (imapOpen = false)} />
+    {:else}
+      <p>For an account at iCloud, Fastmail, Yahoo or another provider, Inkling signs in over IMAP with an app password instead, and needs no Google client.</p>
+      <button class="quiet" onclick={() => (imapOpen = true)}>Other mail (IMAP)</button>
+    {/if}
+  {/if}
 </section>
 
 <style>
@@ -110,5 +123,10 @@
   }
   button {
     align-self: flex-start;
+  }
+  .other {
+    margin: 1rem 0 0;
+    font-size: 18px;
+    font-weight: 500;
   }
 </style>

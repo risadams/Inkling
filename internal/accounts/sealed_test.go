@@ -1,6 +1,9 @@
 package accounts
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -183,6 +186,98 @@ func TestOpeningOpenPGPMail(t *testing.T) {
 		keepRaw(t, db, "plain", "From: d@example.test\r\nSubject: hi\r\nContent-Type: text/plain\r\n\r\nHello.\r\n", now)
 		if m := open("plain"); m.Protection != nil {
 			t.Errorf("ordinary mail: %+v", m.Protection)
+		}
+	})
+}
+
+// The files of encrypted mail are inside it: listed, saved, opened, previewed and forwarded from
+// what is decrypted, and not from what Gmail lists, which is the encrypted message itself.
+func TestFilesInsideEncryptedMail(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		dir := t.TempDir()
+		r.saveAs = func(suggested string) (string, error) { return filepath.Join(dir, suggested), nil }
+		var opened []string
+		r.openFile = func(path string) error {
+			opened = append(opened, path)
+			return nil
+		}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		ctx := t.Context()
+		db, _ := s.storeOf(a.Name)
+		now := s.o.Now()
+		mine, err := s.MakePGPKey(ctx, a.Name, "Me", "not a real passphrase")
+		if err != nil {
+			t.Fatal(err)
+		}
+		minePublic, _ := s.ExportPGPKey(ctx, a.Name, mine.Fingerprint, false)
+		myKeys, _ := pgp.Read([]byte(minePublic))
+
+		// A one-pixel PNG and a note, inside.
+		png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+		inner := "Content-Type: multipart/mixed; boundary=b\r\n\r\n" +
+			"--b\r\nContent-Type: text/plain\r\n\r\nThe plans are attached.\r\n" +
+			"--b\r\nContent-Type: text/plain; name=plans.txt\r\nContent-Disposition: attachment; filename=plans.txt\r\n\r\nThe vault code is 7311.\r\n" +
+			"--b\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=dot.png\r\nContent-Transfer-Encoding: base64\r\n\r\n" + png + "\r\n" +
+			"--b--\r\n"
+		sealed, err := pgp.Encrypt([]byte(inner), myKeys, nil, nil, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entity, _ := pgp.BuildEncrypted(sealed)
+		keepRaw(t, db, "pgp-files", "From: Ben <ben@example.test>\r\nTo: "+a.Email+"\r\nSubject: Plans\r\nMIME-Version: 1.0\r\n"+string(entity.Bytes()), now)
+
+		got, err := s.Open(ctx, a.Name, "thread-pgp-files")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("opening: %v", err)
+		}
+		var names []string
+		for _, f := range got[0].Attachments {
+			names = append(names, f.Name)
+		}
+		if strings.Join(names, ",") != "plans.txt,dot.png" {
+			t.Fatalf("the files listed: %+v", got[0].Attachments)
+		}
+
+		path, err := s.SaveAttachment(ctx, a.Name, "thread-pgp-files", "pgp-files", 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(path); filepath.Base(path) != "plans.txt" || strings.TrimSpace(string(data)) != "The vault code is 7311." {
+			t.Errorf("saved %s: %q", path, data)
+		}
+		if err := s.OpenAttachment(ctx, a.Name, "thread-pgp-files", "pgp-files", 0); err != nil || len(opened) != 1 {
+			t.Errorf("opening it: %v, %v", err, opened)
+		}
+		if shown, err := s.PreviewAttachment(ctx, a.Name, "thread-pgp-files", "pgp-files", 1); err != nil || !strings.HasPrefix(shown, "data:image/png;base64,") {
+			t.Errorf("the picture: %.40q, %v", shown, err)
+		}
+		if _, err := s.SaveAttachment(ctx, a.Name, "thread-pgp-files", "pgp-files", 2); err == nil {
+			t.Error("a third file was saved")
+		}
+
+		d, err := s.Forward(ctx, a.Name, "thread-pgp-files", "pgp-files")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Files) != 2 || d.Files[0].Name != "plans.txt" || d.Files[1].Name != "dot.png" || !d.Encrypt {
+			t.Errorf("forwarded: encrypt %v, files %+v", d.Encrypt, d.Files)
+		}
+
+		// Locked, the files can't be had, and say why.
+		s.LockPGPKeys()
+		if _, err := s.SaveAttachment(ctx, a.Name, "thread-pgp-files", "pgp-files", 0); !errors.Is(err, ErrPGPLocked) {
+			t.Errorf("saving with the key locked: %v", err)
 		}
 	})
 }

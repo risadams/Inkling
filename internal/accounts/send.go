@@ -107,8 +107,7 @@ func (s *Service) Forward(ctx context.Context, name, threadID, messageID string)
 	if err != nil {
 		return compose.Draft{}, err
 	}
-	_, provider, err := s.connectedTo(name)
-	if err != nil {
+	if _, _, err := s.connectedTo(name); err != nil {
 		return compose.Draft{}, err
 	}
 	db, err := s.storeOf(name)
@@ -131,17 +130,22 @@ func (s *Service) Forward(ctx context.Context, name, threadID, messageID string)
 	d := compose.Forward(original, quotable(body))
 	d.Encrypt = encrypted
 	d.From = from(ids, append(append([]store.Address{}, original.To...), original.Cc...))
-	if d.Files, err = s.holdFilesOf(ctx, provider, original); err != nil {
+	if d.Files, err = s.holdFilesOf(ctx, name, original); err != nil {
 		return compose.Draft{}, err
 	}
 	return d, nil
 }
 
-// holdFilesOf fetches a message's files from Gmail (65 units each) and holds them to attach.
-func (s *Service) holdFilesOf(ctx context.Context, provider mail.Account, h store.Header) ([]compose.Attached, error) {
+// holdFilesOf fetches a message's files (65 units each from Gmail; from inside it, for
+// encrypted mail) and holds them to attach.
+func (s *Service) holdFilesOf(ctx context.Context, name string, h store.Header) ([]compose.Attached, error) {
+	list, fetch, err := s.filesOf(ctx, name, h.ThreadID, h.ID)
+	if err != nil {
+		return nil, err
+	}
 	var files []compose.Attached
-	for n := range h.Attachments {
-		a, data, err := provider.File(quota.WithPriority(ctx, quota.Foreground), h.ID, n)
+	for n, a := range list {
+		data, err := fetch(n)
 		if err != nil {
 			return nil, err
 		}
@@ -304,7 +308,7 @@ func (s *Service) EditDraft(ctx context.Context, name, threadID, messageID strin
 		}
 	}
 	// Its files come with it, or saving it again would drop them.
-	if d.Files, err = s.holdFilesOf(ctx, provider, h); err != nil {
+	if d.Files, err = s.holdFilesOf(ctx, name, h); err != nil {
 		return compose.Draft{}, err
 	}
 	return d, nil

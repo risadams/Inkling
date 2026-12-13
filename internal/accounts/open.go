@@ -153,7 +153,7 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 			if r.protection != nil && r.protection.Encrypted {
 				// The files of encrypted mail are inside what was encrypted: what Gmail or the
 				// server lists is the encrypted message itself.
-				m.Attachments = []store.Attachment{}
+				m.Attachments = nonNil(r.files)
 			}
 			if r.body != nil {
 				result := cleaned(r.body, r.images)

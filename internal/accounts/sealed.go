@@ -49,6 +49,10 @@ type revealed struct {
 	body       *store.Body // nil when nothing can be shown
 	images     map[string]clean.Image
 	protection *Protection
+	// files are the files inside an encrypted message, and inside is what was decrypted, to
+	// take one from: held while the call lasts, never kept.
+	files  []store.Attachment
+	inside []byte
 }
 
 // reveal makes a kept body ready to show: decrypting it, or checking its signature, when it
@@ -150,7 +154,7 @@ func (s *Service) unseal(ctx context.Context, y *syncing, db *store.Store, name 
 		return revealed{protection: p}
 	}
 	// What was decrypted is a MIME entity of its own: parsed here, shown, and not kept.
-	_, inner, err := message.Parse(opened.Data, "")
+	innerHeader, inner, err := message.Parse(opened.Data, "")
 	if err != nil {
 		p.Problem = "unreadable"
 		return revealed{protection: p}
@@ -169,7 +173,7 @@ func (s *Service) unseal(ctx context.Context, y *syncing, db *store.Store, name 
 		images[strings.ToLower(in.CID)] = clean.Image{Type: in.Type, Data: in.Data}
 	}
 	inner.Sealed, inner.Inline = nil, nil
-	return revealed{body: &inner, images: images, protection: p}
+	return revealed{body: &inner, images: images, protection: p, files: nonNil(innerHeader.Attachments), inside: opened.Data}
 }
 
 // unreadable is a PGP message whose whole couldn't be had or read: what was kept of it is shown

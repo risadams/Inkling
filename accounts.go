@@ -13,6 +13,7 @@ import (
 	"github.com/risadams/inkling/internal/caldav"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/keyserver"
 	"github.com/risadams/inkling/internal/notify"
 	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
@@ -59,6 +60,10 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		Calendars:       func() caldav.Client { return way.Calendars() },
 		CalendarServers: way.CalendarServers,
 		CalDAVServer:    way.CalDAVServer,
+		// A key the user looks up comes from keys.openpgp.org, through the door.
+		KeyServer: func(ctx context.Context, address string) ([]byte, error) {
+			return keyserver.Find(ctx, way.Client(), keyserver.Base, address)
+		},
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.
 		Notify: func(email string, arrived []store.Header) {

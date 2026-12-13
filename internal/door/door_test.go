@@ -213,10 +213,11 @@ func only(hosts ...string) func(string) bool {
 }
 
 // The list is short, and a change to it is a change to this test too: Google's hosts for
-// signing in, mail, calendars, contacts (ADR 0012) and tasks (ADR 0013), and GitHub's for
-// the update check (ADR 0008).
+// signing in, mail, calendars, contacts (ADR 0012) and tasks (ADR 0013), Microsoft's for
+// signing in (ADR 0015), GitHub's for the update check (ADR 0008), and keys.openpgp.org for
+// looking up a key (ADR 0017).
 func TestTheListIsTheOneTheDecisionNames(t *testing.T) {
-	want := []string{"oauth2.googleapis.com", "gmail.googleapis.com", "www.googleapis.com", "people.googleapis.com", "tasks.googleapis.com", "login.microsoftonline.com", "api.github.com"}
+	want := []string{"oauth2.googleapis.com", "gmail.googleapis.com", "www.googleapis.com", "people.googleapis.com", "tasks.googleapis.com", "login.microsoftonline.com", "api.github.com", "keys.openpgp.org"}
 	var got []string
 	for _, d := range destinations {
 		got = append(got, d.host)

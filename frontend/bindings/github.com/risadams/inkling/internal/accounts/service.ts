@@ -459,6 +459,15 @@ export function LockPGPKeys(): $CancellablePromise<void> {
 }
 
 /**
+ * LookUpPGPKey asks keys.openpgp.org for the key of one address, when the user asks, and keeps
+ * it as imported (ADR 0017). It is kept only if it is one public key, for that address, that
+ * mail can be encrypted to. keyserver.ErrNotFound says there is none.
+ */
+export function LookUpPGPKey(name: string, address: string): $CancellablePromise<$models.TheirPGPKey> {
+    return $Call.ByID(1789122607, name, address);
+}
+
+/**
  * MakePGPKey makes a key for the account's address, under passphrase, named who, and keeps it.
  * The key it makes is unlocked for the session. Losing it loses the mail encrypted to it: the
  * page says so, and offers to export it at once (ADR 0017).

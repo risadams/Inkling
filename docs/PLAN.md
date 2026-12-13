@@ -267,6 +267,16 @@ Planned on 2026-12-12. Each line is one issue in milestone 0.9.0. They are in fo
 13. **Other calendar providers over CalDAV.** Decided in [ADR 0016](adr/0016-calendars-over-caldav.md).
 14. **PGP and S/MIME**, including where keys live and how mail that can't be read is shown. Decided in [ADR 0017](adr/0017-pgp-and-smime.md).
 
+**5. The second design canvas.** Planned on 2026-12-13, from the canvas "Inkling shell: people, tasks, settings and themes". The owner asked for it before CalDAV and PGP. Each line is one issue.
+
+15. **Settings, a view of its own.** It takes the whole window, with its sections down the side: Look, Accounts, Mail, Sending, Labels and filters, Calendar, People, Tasks, Keyboard and This computer. A search box finds a setting by its name. Every change is kept at once, and a line along the bottom says what changed, with a way to undo it. The footer loses its tagline, as the canvas has it.
+16. **Four themes, each light and dark.** Ink, Corporate, Phosphor and High Contrast, as Git Revenge has them, with light, dark or the system's choice. Inter and Atkinson Hyperlegible Next are carried inside the app, as the other fonts are.
+17. **Zoom, interface text, the font, and message text.** Zoom scales everything. Interface text grows the letters and their rows alone. Message text sets the size mail is read at, unless a message sets its own.
+18. **An account's name and its icon in the rail.** A name shows wherever the account is named, in place of its address. The icon starts as its provider's, and can be its initial or one of six others.
+19. **A Tasks view.** Mail, Calendar, People and Tasks are along the top. Tasks shows every list, and Today, Next 7 days, Late, Everything open and Done across them. A task opens beside the list, with its due day, list, notes and steps, and the message it came from. It needs no new permission ([ADR 0013](adr/0013-google-tasks.md)).
+20. **A People view, read.** Everyone from the mail kept, and each account's Google Contacts and directory. A person opens beside the list, with their addresses, recent mail, events and tasks with them, files they sent, and whether their images show.
+21. **A People view, changed.** Add a person, change one, star them, put them in groups, write notes, save them as a `.vcf` file, and delete them. It asks for `contacts` in place of `contacts.readonly` ([ADR 0018](adr/0018-changing-google-contacts.md)).
+
 ### The five proofs
 
 | Proof | Passes when | If it fails |

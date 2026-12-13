@@ -11,6 +11,9 @@
 // and fails if another package tries to. A release build also shuts the client that every Go
 // program is given, which is the one a library uses when it makes a request on the quiet.
 //
+// The servers of mail accounts that aren't Google's are reached here too, over TLS, and only
+// those of accounts the user added (Mail, ADR 0015).
+//
 // The one thing Inkling listens for is here too: the user's browser coming back from signing
 // in to Google, on 127.0.0.1 alone (Loopback).
 //
@@ -28,6 +31,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -79,6 +83,12 @@ type Door struct {
 	listed *http.Transport // reaches the hosts on the list
 	images *http.Transport // reaches the open internet, for pictures
 	most   int64           // the most bytes a picture may have
+
+	roots    *x509.CertPool // the authorities a mail server's certificate is checked by; nil for the system's
+	mailDial dialer         // opens a connection to a mail server
+
+	mu      sync.Mutex
+	servers []string // the mail servers of the accounts the user added (Servers)
 }
 
 // New makes a Door. All that a request through it says about who is asking is Inkling's name
@@ -91,16 +101,19 @@ type dialer func(ctx context.Context, network, address string) (net.Conn, error)
 // open makes a Door. The tests give it certificate authorities and a network of their own.
 // Left to itself it trusts the system's authorities and uses the real network.
 func open(roots *x509.CertPool, dial dialer) *Door {
-	listed, images := dial, dial
+	listed, images, mail := dial, dial, dial
 	if dial == nil {
+		mail = mailDialer()
 		listed = (&net.Dialer{Timeout: connectTime, KeepAlive: 30 * time.Second, Control: usualPort}).DialContext
 		images = (&net.Dialer{Timeout: connectTime, KeepAlive: 30 * time.Second, Control: publicOnly}).DialContext
 	}
 	return &Door{
-		agent:  about.Name + "/" + version.Version,
-		listed: transport(roots, listed),
-		images: transport(roots, images),
-		most:   imageBytes,
+		agent:    about.Name + "/" + version.Version,
+		listed:   transport(roots, listed),
+		images:   transport(roots, images),
+		most:     imageBytes,
+		roots:    roots,
+		mailDial: mail,
 	}
 }
 

@@ -54,9 +54,15 @@ type Config struct {
 
 // Provider is one account's calendars.
 type Provider struct {
-	cfg  Config
-	home *url.URL
-	c    *caldav.Client
+	cfg    Config
+	home   *url.URL
+	c      *caldav.Client
+	signed signedIn
+
+	mu   sync.Mutex
+	held map[string]*held // what is kept of each calendar, by its ID, to read only what changed
+	// Whether the server sends invitations itself, once it was asked.
+	scheduleKnown, scheduling bool
 }
 
 // New makes the provider for one account's calendars.
@@ -73,7 +79,7 @@ func New(cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Provider{cfg: cfg, home: home, c: c}, nil
+	return &Provider{cfg: cfg, home: home, c: c, signed: signed, held: map[string]*held{}}, nil
 }
 
 // signedIn signs every request in, with the account's address and app password.
@@ -141,22 +147,14 @@ func (p *Provider) Calendars(ctx context.Context) ([]calendar.Calendar, error) {
 
 // Events reads the events of one calendar that are on between from and to, each time a
 // repeating event happens as an event of its own, on loc's clock where an event gives none.
+//
+// Only what changed since it was last read is asked for: by the calendar's sync-token
+// (RFC 6578) where the server gives one, or else by the ETags of the events between from and
+// to.
 func (p *Provider) Events(ctx context.Context, calendarID string, from, to time.Time, loc *time.Location) ([]calendar.Event, error) {
-	found, err := p.c.QueryCalendar(ctx, calendarID, &caldav.CalendarQuery{
-		CompRequest: caldav.CalendarCompRequest{Name: ical.CompCalendar, AllProps: true, AllComps: true},
-		CompFilter: caldav.CompFilter{
-			Name:  ical.CompCalendar,
-			Comps: []caldav.CompFilter{{Name: ical.CompEvent, Start: from.UTC(), End: to.UTC()}},
-		},
-	})
+	objects, err := p.objects(ctx, calendarID, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("caldav: reading %s: %w", calendarID, err)
-	}
-	objects := make([]object, 0, len(found))
-	for _, o := range found {
-		if o.Data != nil {
-			objects = append(objects, object{name: path.Base(o.Path), data: o.Data})
-		}
 	}
 	return eventsOf(calendarID, objects, from, to, p.cfg.Address, loc), nil
 }

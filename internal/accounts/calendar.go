@@ -188,14 +188,14 @@ func readCalendars(ctx context.Context, p *calendar.Provider, from, to time.Time
 // followCalendars keeps the account's calendars in the store: read at once, then again every
 // so often, and at once when the user asks. A read that fails is tried again sooner, and what
 // was kept stays until one works.
-func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, every time.Duration) {
+func (s *Service) followCalendars(ctx context.Context, y *syncing, db *store.Store, every func() time.Duration) {
 	for {
 		err := s.keepCalendars(ctx, y, db)
 		if ctx.Err() != nil || errors.Is(err, signin.ErrRevoked) {
 			return // the mail's sync says so
 		}
 		problem := ""
-		wait := every
+		wait := every()
 		if err != nil {
 			problem, wait = err.Error(), s.o.Retry
 		}
@@ -514,7 +514,7 @@ func (y *syncing) writer() (calendarWriter, error) {
 	case y.calendar != nil:
 		return y.calendar, nil
 	case y.dav != nil:
-		return davWriter{y.dav}, nil
+		return davWriter{p: y.dav, changed: func() { kick(y) }}, nil
 	}
 	return nil, errors.New("the account isn't connected yet")
 }

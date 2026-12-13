@@ -131,6 +131,14 @@ export function CalDAVStart(address: string): $CancellablePromise<string> {
 }
 
 /**
+ * CalendarShown tells the accounts the calendar view is open, or closed again. While it is,
+ * calendars over CalDAV are read every minute, and on opening at once (ADR 0016).
+ */
+export function CalendarShown(shown: boolean): $CancellablePromise<void> {
+    return $Call.ByID(3193278338, shown);
+}
+
+/**
  * ChangeContact changes a contact as it was read: etag is the version read. One changed
  * elsewhere since is changed no further, and people.ErrChanged says so.
  */

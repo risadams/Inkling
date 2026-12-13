@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/risadams/inkling/internal/caldav"
 	"github.com/risadams/inkling/internal/caldavtest"
 	"github.com/risadams/inkling/internal/calendar"
 	"github.com/risadams/inkling/internal/door"
@@ -236,5 +237,31 @@ func TestCalendarsThatCantBeReachedArentAdded(t *testing.T) {
 	}
 	if got := s.State().Accounts[0]; got.CalDAV != "" {
 		t.Errorf("after failing, %+v", got)
+	}
+}
+
+func TestCalendarsOverCalDAVAreReadOftenerWhileShown(t *testing.T) {
+	s := New(Options{Folder: t.TempDir(), Keys: keychain.NewMemory()})
+	if got := s.calDAVEvery(); got != 5*time.Minute {
+		t.Errorf("with the calendar closed, every %v", got)
+	}
+	s.CalendarShown(true)
+	if got := s.calDAVEvery(); got != time.Minute {
+		t.Errorf("with the calendar open, every %v", got)
+	}
+	s.CalendarShown(false)
+	if got := s.calDAVEvery(); got != 5*time.Minute {
+		t.Errorf("with the calendar closed again, every %v", got)
+	}
+}
+
+func TestAChangeMadeElsewhereHasTheCalendarsReadAgain(t *testing.T) {
+	read := 0
+	w := davWriter{changed: func() { read++ }}
+	if err := w.said(fmt.Errorf("writing: %w", caldav.ErrChanged)); err == nil || !strings.Contains(err.Error(), "changed somewhere else") || read != 1 {
+		t.Errorf("%v, read again %d times", err, read)
+	}
+	if err := w.said(caldav.ErrNoScheduling); err == nil || !strings.Contains(err.Error(), "doesn't send invitations") || read != 1 {
+		t.Errorf("%v, read again %d times", err, read)
 	}
 }

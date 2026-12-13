@@ -126,6 +126,14 @@ export function CloseView(view: string): $CancellablePromise<void> {
 }
 
 /**
+ * Contacts reads the account's Google Contacts, as People shows them. It asks Google each
+ * time, and keeps nothing (ADR 0018).
+ */
+export function Contacts(name: string): $CancellablePromise<$models.Book> {
+    return $Call.ByID(3170451682, name);
+}
+
+/**
  * CreateEvent makes an event in one of the account's calendars, one the user may write to.
  * Google invites the guests; the event is kept at once, and the calendars read again.
  */
@@ -207,6 +215,14 @@ export function DontSend(name: string, draftID: string): $CancellablePromise<voi
  */
 export function EditDraft(name: string, threadID: string, messageID: string): $CancellablePromise<compose$0.Draft> {
     return $Call.ByID(4206033114, name, threadID, messageID);
+}
+
+/**
+ * Everyone lists everybody the account has written to or heard from, in the mail kept on this
+ * computer, those met most lately first. It asks no provider anything.
+ */
+export function Everyone(name: string): $CancellablePromise<store$0.Met[] | null> {
+    return $Call.ByID(3954988254, name);
 }
 
 /**
@@ -754,4 +770,12 @@ export function UseFilters(name: string, on: boolean): $CancellablePromise<$mode
  */
 export function UseTasks(name: string, on: boolean): $CancellablePromise<$models.Status> {
     return $Call.ByID(444318740, name, on);
+}
+
+/**
+ * With gives the conversations an account has had with one person, and the files they sent,
+ * newest first, from the mail kept on this computer.
+ */
+export function With(name: string, email: string): $CancellablePromise<$models.MailWith> {
+    return $Call.ByID(1018045915, name, email);
 }

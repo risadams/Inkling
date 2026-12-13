@@ -15,6 +15,7 @@
   import Calendar from './Calendar.svelte'
   import Settings from './Settings.svelte'
   import Tasks from './Tasks.svelte'
+  import People from './People.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { INKS, busy, count, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
@@ -494,9 +495,10 @@
   }
 
   // The view shown along the top: the mail, the calendar or the tasks; and the accounts' workings.
-  let view = $state<'mail' | 'calendar' | 'tasks'>('mail')
+  let view = $state<'mail' | 'calendar' | 'people' | 'tasks'>('mail')
   const calendarOpen = $derived(view === 'calendar')
   let tasksQuery = $state('')
+  let peopleQuery = $state('')
   let settingsOpen = $state(false)
   let section = $state<SectionId>('look')
   function openSettings(at: SectionId) {
@@ -508,6 +510,19 @@
   function showMail() {
     view = 'mail'
     settingsOpen = false
+  }
+  function openPeople() {
+    view = 'people'
+    settingsOpen = false
+  }
+  // From People: a message to someone, or all the mail with them.
+  function writeTo(name: string, email: string) {
+    showMail()
+    startCompose({ ...blank(), to: [{ name, email }] })
+  }
+  function mailWith(account: string, email: string) {
+    pick(account)
+    query = email
   }
   function openTasks() {
     view = 'tasks'
@@ -622,6 +637,7 @@
     if (reading) list.push({ label: 'Close the conversation', keys: 'u', run: () => (reading = '') })
     if (view !== 'mail') list.push({ label: 'Show mail', run: showMail })
     if (view !== 'calendar') list.push({ label: 'Show the calendar', run: openCalendar })
+    if (view !== 'people') list.push({ label: 'Show people', run: openPeople })
     if (view !== 'tasks') list.push({ label: 'Show tasks', run: openTasks })
     if (!selected.needsSignIn && selected.stage === 'done') list.push({ label: 'Check for new mail', run: () => void checkNow(selected.name) })
     list.push(
@@ -655,9 +671,15 @@
     <nav class="views" aria-label="Views">
       <button aria-current={view === 'mail' && !settingsOpen ? 'page' : undefined} onclick={showMail}><Icon name="mail" />Mail</button>
       <button aria-current={view === 'calendar' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
+      <button aria-current={view === 'people' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openPeople}><Icon name="people" />People</button>
       <button aria-current={view === 'tasks' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openTasks}><Icon name="tasks" />Tasks</button>
     </nav>
-    {#if selected && view === 'tasks' && !settingsOpen}
+    {#if selected && view === 'people' && !settingsOpen}
+      <div class="search">
+        <Icon name="search" />
+        <input type="search" aria-label="Search people" placeholder="Search people" bind:value={peopleQuery} />
+      </div>
+    {:else if selected && view === 'tasks' && !settingsOpen}
       <div class="search">
         <Icon name="search" />
         <input type="search" aria-label="Search tasks" placeholder="Search tasks" bind:value={tasksQuery} />
@@ -709,6 +731,8 @@
       />
     {:else if selected && calendarOpen}
       {#key selected.name}<Calendar account={selected.name} {accounts} />{/key}
+    {:else if selected && view === 'people'}
+      <People {accounts} query={peopleQuery} openSettings={() => openSettings('accounts')} openMessage={openThread} write={writeTo} {mailWith} />
     {:else if selected && view === 'tasks'}
       <Tasks {accounts} query={tasksQuery} openSettings={() => openSettings('accounts')} openMessage={openThread} />
     {:else}

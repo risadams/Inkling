@@ -68,6 +68,29 @@ export interface Conversation {
 }
 
 /**
+ * Exchange is a conversation the account has had with someone: its latest message with them.
+ */
+export interface Exchange {
+    "threadID": string;
+    "subject": string;
+    "received": number;
+    "unread": boolean;
+}
+
+/**
+ * Met is someone in the mail kept: the name they came with last, how many messages the
+ * account has had with them, and when the latest was, in milliseconds since 1970. Wrote says
+ * the account has written to them.
+ */
+export interface Met {
+    "name": string;
+    "email": string;
+    "messages": number;
+    "last": number;
+    "wrote": boolean;
+}
+
+/**
  * Person is someone to write to, as the mail kept knows them: the address, the name they
  * last came with, and how often and how lately they were written to or heard from.
  */
@@ -89,4 +112,15 @@ export interface Scheduled {
      * user to say whether it still goes.
      */
     "missed": boolean;
+}
+
+/**
+ * Sent is a file someone sent, and the conversation it came in.
+ */
+export interface Sent {
+    "name": string;
+    "type": string;
+    "size": number;
+    "received": number;
+    "threadID": string;
 }

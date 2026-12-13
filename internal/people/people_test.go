@@ -99,3 +99,39 @@ func TestATurnDownSaysWhy(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTheWholeBookIsRead(t *testing.T) {
+	maya := peopletest.Person{
+		Name: "Maya Okafor", Emails: []string{"maya@example.com"}, Phones: []string{"+44 20 7946 0000"},
+		Company: "Harbour Books", Title: "Production editor", Notes: "Friday means Friday.",
+		Groups: []string{"contactGroups/clients", people.Starred, "contactGroups/myContacts"},
+	}
+	noAddress := peopletest.Person{Name: "Only a phone", Phones: []string{"+1 555 0100"}}
+	g := peopletest.New(ada, maya, noAddress).WithGroups(
+		peopletest.Group{ResourceName: "contactGroups/clients", Name: "Clients"},
+		peopletest.Group{ResourceName: people.Starred, Name: "Starred", System: true},
+	)
+	p := people.New(g)
+	book, err := p.Book(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(book) != 3 {
+		t.Fatalf("%d contacts: %+v", len(book), book)
+	}
+	if a := book[0]; a.Name != "Ada Lovelace" || !slices.Equal(a.Emails, ada.Emails) || a.Starred || len(a.Groups) != 0 || a.ResourceName == "" || a.Etag == "" {
+		t.Errorf("Ada: %+v", a)
+	}
+	m := book[1]
+	if m.Company != "Harbour Books" || m.Title != "Production editor" || m.Notes != "Friday means Friday." || !m.Starred ||
+		!slices.Equal(m.Groups, []string{"contactGroups/clients"}) || !slices.Equal(m.Phones, maya.Phones) {
+		t.Errorf("Maya: %+v", m)
+	}
+	if o := book[2]; o.Name != "Only a phone" || len(o.Emails) != 0 {
+		t.Errorf("one with no address: %+v", o)
+	}
+	groups, err := p.Groups(t.Context())
+	if err != nil || !slices.Equal(groups, []people.Group{{ResourceName: "contactGroups/clients", Name: "Clients", Members: 1}}) {
+		t.Errorf("groups %+v, %v", groups, err)
+	}
+}

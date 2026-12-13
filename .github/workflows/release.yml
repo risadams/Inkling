@@ -2,7 +2,8 @@ name: Release
 
 # A tag like v0.7.0 builds Inkling for Windows and macOS and makes a draft release of the
 # builds, which a person reads over and publishes. Run by hand, the same builds are made and
-# kept as the run's artifacts, with no release: a dry run.
+# kept as the run's artifacts, with no release: a dry run. A run by hand also makes Linux
+# packages to try, which no release carries until Linux is promised (ADR 0010).
 #
 # macOS builds are signed from the first one, because the keychain ties access to the app's
 # signature (ADR 0005), and notarised, so Gatekeeper opens them. A tag's build fails rather
@@ -199,6 +200,60 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: inkling-${{ runner.os }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Linux isn't promised yet (ADR 0010, #305): its packages are made by hand, as a dry run's
+  # artifacts, to be tried, and never go into a release.
+  linux:
+    name: Linux packages (not released)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      # Wails v3 draws its window with GTK 4 and WebKitGTK 6.0 on Linux, and the wails3 command
+      # is built against them too.
+      - name: Install GTK and WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
+      - name: Install the wails3 command
+        run: go install "github.com/wailsapp/wails/v3/cmd/wails3@$(go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3)"
+      - name: The app, a .deb and an .rpm
+        run: |
+          wails3 task linux:build
+          wails3 task linux:create:deb
+          wails3 task linux:create:rpm
+          mkdir -p out && cp bin/*.deb bin/*.rpm out/
+      # An AppImage carries WebKitGTK with it, which is the part most likely to go wrong: it is
+      # tried, and its failure doesn't hide the packages that were made.
+      - name: An AppImage
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2
+          wails3 task linux:create:appimage
+          cp bin/*.AppImage out/
+      # The .deb installs on a clean system, with what it says it needs.
+      - name: Install the .deb in a clean Ubuntu
+        run: |
+          docker run --rm -v "$PWD/out:/out:ro" ubuntu:24.04 sh -c '
+            apt-get update -qq &&
+            apt-get install -y -qq /out/*.deb > /dev/null &&
+            test -x /usr/local/bin/inkling &&
+            ldd /usr/local/bin/inkling | grep -q "not found" && { ldd /usr/local/bin/inkling | grep "not found"; exit 1; } || echo "Installed, and every library is found."'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: inkling-Linux-not-released
           path: out/
           if-no-files-found: error
           retention-days: 14

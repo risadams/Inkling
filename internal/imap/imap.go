@@ -34,6 +34,9 @@ type Config struct {
 	Trusted string
 	// Address and Name are who the account sends as.
 	Address, Name string
+	// Send sends a whole message from Address, over the account's SMTP server: internal/smtp's
+	// Send. Nil for an account that can't send.
+	Send func(ctx context.Context, from string, raw []byte) error
 }
 
 // Provider is one account over IMAP. It holds one connection, opened when first needed and

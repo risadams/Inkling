@@ -2,14 +2,15 @@ import { CLIENT, account, listing } from './helpers'
 import { expect, test } from './support'
 
 // A provider Inkling knows, as Go's ServerFor gives it. Made up, and plainly so.
-const KNOWN = { provider: 'Example Mail', host: 'imap.mail.example', help: 'https://help.mail.example/app-passwords', elsewhere: '' }
+const KNOWN = { provider: 'Example Mail', host: 'imap.mail.example', smtp: 'smtp.mail.example', smtpPort: 587, help: 'https://help.mail.example/app-passwords', elsewhere: '' }
+const UNKNOWN = { provider: '', host: '', smtp: '', smtpPort: 0, help: '', elsewhere: '' }
 const imap = (over = {}) => account({ name: 'a9876543210', email: 'someone@mail.example', kind: 'imap', quota: { background: 0, foreground: 0, limit: 0, average: 0 }, ...over })
 
 test('adds mail at another provider over IMAP, with no Google client', async ({ page, open, errors, outside }) => {
   let accounts: unknown[] = []
   const backend = await open({
     'accounts.State': () => ({ client: '', accounts }),
-    'accounts.ServerFor': (address: unknown) => (String(address).endsWith('@mail.example') ? KNOWN : { provider: '', host: '', help: '', elsewhere: '' }),
+    'accounts.ServerFor': (address: unknown) => (String(address).endsWith('@mail.example') ? KNOWN : UNKNOWN),
     'accounts.OpenServerHelp': () => undefined,
     'accounts.AddIMAP': () => {
       accounts = [imap({ stage: 'done' })]
@@ -26,13 +27,15 @@ test('adds mail at another provider over IMAP, with no Google client', async ({ 
   await form.getByLabel('Email address').fill('someone@mail.example')
   await form.getByLabel('Email address').blur()
   await expect(form.getByLabel('IMAP server')).toHaveValue('imap.mail.example')
+  await expect(form.getByLabel('Sending (SMTP) server')).toHaveValue('smtp.mail.example')
+  await expect(form.getByLabel('Port')).toHaveValue('587')
   await expect(form).toContainText('in your Example Mail account settings')
   await form.getByRole('button', { name: 'How to make one' }).click()
   expect(backend.calls).toContainEqual(['accounts.OpenServerHelp', 'someone@mail.example'])
 
   await form.getByLabel('App password').fill('fake-app-password')
   await add.click()
-  expect(backend.calls).toContainEqual(['accounts.AddIMAP', 'someone@mail.example', 'fake-app-password', 'imap.mail.example'])
+  expect(backend.calls).toContainEqual(['accounts.AddIMAP', 'someone@mail.example', 'fake-app-password', 'imap.mail.example', 'smtp.mail.example', 587])
   // Added, the mailbox shows it.
   await expect(page.getByRole('heading', { name: 'someone@mail.example' })).toBeVisible()
   expect(errors).toEqual([])
@@ -45,8 +48,8 @@ test('says why an address is added another way, and what the server said', async
     'accounts.List': () => listing([]),
     'accounts.ServerFor': (address: unknown) =>
       String(address).endsWith('@elsewhere.example')
-        ? { provider: 'Elsewhere', host: '', help: '', elsewhere: 'Add an Elsewhere account with its own sign-in.' }
-        : { provider: '', host: '', help: '', elsewhere: '' },
+        ? { ...UNKNOWN, provider: 'Elsewhere', elsewhere: 'Add an Elsewhere account with its own sign-in.' }
+        : UNKNOWN,
     'accounts.AddIMAP': () => {
       throw new Error("the server didn't accept that address and app password")
     },
@@ -68,6 +71,9 @@ test('says why an address is added another way, and what the server said', async
   await expect(form.getByRole('button', { name: 'How to make one' })).toHaveCount(0)
   await form.getByLabel('App password').fill('wrong')
   await form.getByLabel('IMAP server').fill('imap.example.org')
+  await expect(form.getByRole('button', { name: 'Add the account' })).toBeDisabled() // no sending server yet
+  await form.getByLabel('Sending (SMTP) server').fill('smtp.example.org')
+  await expect(form.getByLabel('Port')).toHaveValue('465')
   await form.getByRole('button', { name: 'Add the account' }).click()
   await expect(form.getByRole('alert')).toContainText("the server didn't accept that address and app password")
 

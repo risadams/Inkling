@@ -3,11 +3,20 @@ package accounts
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
+	"io"
+	"math/big"
 	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -17,10 +26,14 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+	"github.com/emersion/go-sasl"
+	"github.com/emersion/go-smtp"
 
+	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/store"
 )
 
 // The IMAP account the tests add, and its app password: plainly made up.
@@ -28,15 +41,96 @@ const (
 	imapUser     = "someone@example.org"
 	imapPassword = "fake-app-password"
 	imapServer   = "imap.example.org"
+	smtpServer   = "smtp.example.org"
 )
 
-// mailServer is an IMAP server on this machine for the tests, with one account, and what the
-// service asked of the door.
+// mailServer is an IMAP server and an SMTP server on this machine for the tests, with one
+// account, and what the service asked of the door.
 type mailServer struct {
-	address string
+	address string // the IMAP server's
+	smtp    string // the SMTP server's, which starts TLS when asked
+	trusted *x509.CertPool
 	mu      sync.Mutex
 	dialed  []string   // the host:port each connection was opened to
 	allowed [][]string // each set of servers the door was told of
+	sent    []string   // what the SMTP server was given, as "from to,to: data"
+}
+
+// smtpSession is the test SMTP server's side of one connection.
+type smtpSession struct {
+	m          *mailServer
+	signedIn   bool
+	from       string
+	recipients []string
+}
+
+func (x *smtpSession) AuthMechanisms() []string { return []string{sasl.Plain} }
+func (x *smtpSession) Auth(string) (sasl.Server, error) {
+	return sasl.NewPlainServer(func(_, name, pass string) error {
+		if name != imapUser || pass != imapPassword {
+			return smtp.ErrAuthFailed
+		}
+		x.signedIn = true
+		return nil
+	}), nil
+}
+func (x *smtpSession) Mail(from string, _ *smtp.MailOptions) error {
+	if !x.signedIn {
+		return smtp.ErrAuthRequired
+	}
+	x.from = from
+	return nil
+}
+func (x *smtpSession) Rcpt(to string, _ *smtp.RcptOptions) error {
+	x.recipients = append(x.recipients, to)
+	return nil
+}
+func (x *smtpSession) Data(r io.Reader) error {
+	data, err := io.ReadAll(r)
+	x.m.mu.Lock()
+	x.m.sent = append(x.m.sent, x.from+" "+strings.Join(x.recipients, ",")+": "+string(data))
+	x.m.mu.Unlock()
+	return err
+}
+func (x *smtpSession) Reset()        { x.from, x.recipients = "", nil }
+func (x *smtpSession) Logout() error { return nil }
+
+// smtpServerFor starts the SMTP server, with a certificate for smtpServer.
+func (m *mailServer) startSMTP(t *testing.T) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: smtpServer}, DNSNames: []string{smtpServer},
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, _ := x509.ParseCertificate(der)
+	m.trusted = x509.NewCertPool()
+	m.trusted.AddCert(leaf)
+	server := smtp.NewServer(smtp.BackendFunc(func(*smtp.Conn) (smtp.Session, error) { return &smtpSession{m: m}, nil }))
+	server.Domain = smtpServer
+	server.TLSConfig = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = server.Serve(l) }()
+	t.Cleanup(func() { _ = server.Close() })
+	m.smtp = l.Addr().String()
+}
+
+func (m *mailServer) sentMail() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.sent)
 }
 
 func newMailServer(t *testing.T) *mailServer {
@@ -57,6 +151,7 @@ func newMailServer(t *testing.T) *mailServer {
 	go func() { _ = server.Serve(l) }()
 	t.Cleanup(func() { _ = server.Close() })
 	m := &mailServer{address: l.Addr().String()}
+	m.startSMTP(t)
 
 	conn, err := net.Dial("tcp", m.address)
 	if err != nil {
@@ -100,13 +195,17 @@ func (m *mailServer) imapService(t *testing.T, folder string, keys keychain.Keyc
 		Retry:     50 * time.Millisecond,
 		Mail: func(ctx context.Context, host string, port int) (door.Conn, error) {
 			m.mu.Lock()
-			m.dialed = append(m.dialed, net.JoinHostPort(host, "993"))
-			ok := slices.Contains(allowed, host) && port == door.IMAPS
+			m.dialed = append(m.dialed, net.JoinHostPort(host, strconv.Itoa(port)))
+			ok := slices.Contains(allowed, host)
 			m.mu.Unlock()
-			if !ok {
+			to := map[int]string{door.IMAPS: m.address, door.StartTLS: m.smtp}[port]
+			if !ok || to == "" {
 				return nil, &door.Refused{Host: host, Why: "not allowed"}
 			}
-			return (&net.Dialer{}).DialContext(ctx, "tcp", m.address)
+			return (&net.Dialer{}).DialContext(ctx, "tcp", to)
+		},
+		MailTLS: func(host string) *door.TLSConfig {
+			return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: m.trusted, ServerName: host}
 		},
 		Servers: func(hosts ...string) {
 			m.mu.Lock()
@@ -153,20 +252,39 @@ func TestAddingAnIMAPAccount(t *testing.T) {
 	s := m.imapService(t, folder, keys)
 	ctx := t.Context()
 
-	a, err := s.AddIMAP(ctx, " "+imapUser+" ", imapPassword, " IMAP.example.org ")
+	a, err := s.AddIMAP(ctx, " "+imapUser+" ", imapPassword, " IMAP.example.org ", "SMTP.example.org", door.StartTLS)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.Email != imapUser || a.Kind != KindIMAP || a.Quota.Limit != 0 || a.Problem != "" {
 		t.Errorf("added %+v", a)
 	}
-	if got := m.lastAllowed(); !slices.Equal(got, []string{imapServer}) {
+	if got := m.lastAllowed(); !slices.Equal(got, []string{imapServer, smtpServer}) {
 		t.Errorf("the door may reach %v", got)
 	}
 	done(t, s, a.Name)
 	inbox, err := s.Inbox(ctx, a.Name, 10)
 	if err != nil || len(inbox) != 2 || inbox[0].Subject != "A second word" {
 		t.Errorf("the inbox: %+v %v", inbox, err)
+	}
+
+	// It sends through its SMTP server, and keeps a copy in Sent.
+	if err := s.Send(ctx, a.Name, compose.Draft{From: store.Address{Email: imapUser}, To: []store.Address{{Email: "ann@example.net"}}, Bcc: []store.Address{{Email: "bob@example.net"}}, Subject: "Hello back", Text: "Hi."}); err != nil {
+		t.Fatal(err)
+	}
+	if sent := m.sentMail(); len(sent) != 1 || !strings.HasPrefix(sent[0], imapUser+" ann@example.net,bob@example.net: ") || strings.Contains(sent[0], "Bcc") || !strings.Contains(sent[0], "Subject: Hello back") {
+		t.Errorf("sent %q", sent)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		found, err := s.List(ctx, a.Name, "SENT", "", 10)
+		if err == nil && len(found.Conversations) == 1 && found.Conversations[0].Subject == "Hello back" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the copy in Sent: %+v %v", found, err)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 
 	// The password is in the keychain, and the list of accounts names the server but holds
@@ -182,7 +300,7 @@ func TestAddingAnIMAPAccount(t *testing.T) {
 	// At the next launch the account comes back, and the door is told of its server first.
 	s.stop()
 	again := m.imapService(t, folder, keys)
-	if got := m.lastAllowed(); !slices.Equal(got, []string{imapServer}) {
+	if got := m.lastAllowed(); !slices.Equal(got, []string{imapServer, smtpServer}) {
 		t.Errorf("at the next launch the door may reach %v", got)
 	}
 	done(t, again, a.Name)
@@ -203,7 +321,7 @@ func TestAnIMAPAccountThatCantSignInIsntAdded(t *testing.T) {
 	m := newMailServer(t)
 	folder, keys := t.TempDir(), keychain.NewMemory()
 	s := m.imapService(t, folder, keys)
-	_, err := s.AddIMAP(t.Context(), imapUser, "wrong", imapServer)
+	_, err := s.AddIMAP(t.Context(), imapUser, "wrong", imapServer, smtpServer, door.StartTLS)
 	if err == nil || !strings.Contains(err.Error(), "didn't accept") {
 		t.Errorf("a wrong password: %v", err)
 	}
@@ -222,13 +340,19 @@ func TestWhatAddingOverIMAPRefuses(t *testing.T) {
 	m := newMailServer(t)
 	s := m.imapService(t, t.TempDir(), keychain.NewMemory())
 	ctx := t.Context()
-	for _, c := range []struct{ address, password, server, says string }{
-		{"not an address", imapPassword, imapServer, "isn't an email address"},
-		{imapUser, imapPassword, "imap example org", "isn't the name of a server"},
-		{imapUser, imapPassword, "imap.exämple.org", "isn't the name of a server"},
-		{imapUser, "", imapServer, "app password is empty"},
+	for _, c := range []struct {
+		address, password, server, smtp string
+		port                            int
+		says                            string
+	}{
+		{"not an address", imapPassword, imapServer, smtpServer, door.StartTLS, "isn't an email address"},
+		{imapUser, imapPassword, "imap example org", smtpServer, door.StartTLS, "isn't the name of a server"},
+		{imapUser, imapPassword, "imap.exämple.org", smtpServer, door.StartTLS, "isn't the name of a server"},
+		{imapUser, imapPassword, imapServer, "", door.StartTLS, "isn't the name of a sending server"},
+		{imapUser, imapPassword, imapServer, smtpServer, 25, "465 or 587"},
+		{imapUser, "", imapServer, smtpServer, door.StartTLS, "app password is empty"},
 	} {
-		if _, err := s.AddIMAP(ctx, c.address, c.password, c.server); err == nil || !strings.Contains(err.Error(), c.says) {
+		if _, err := s.AddIMAP(ctx, c.address, c.password, c.server, c.smtp, c.port); err == nil || !strings.Contains(err.Error(), c.says) {
 			t.Errorf("%s at %s: %v, want it to say %q", c.address, c.server, err, c.says)
 		}
 	}

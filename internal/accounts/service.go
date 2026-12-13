@@ -60,6 +60,8 @@ type Options struct {
 	// says which servers it may reach: internal/door's Servers. Both are needed for IMAP.
 	Mail    func(ctx context.Context, host string, port int) (door.Conn, error)
 	Servers func(hosts ...string)
+	// MailTLS is the TLS to start on a connection Mail opened on 587: internal/door's MailTLS.
+	MailTLS func(host string) *door.TLSConfig
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)

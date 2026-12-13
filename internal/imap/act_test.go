@@ -1,6 +1,7 @@
 package imap
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sort"
@@ -220,7 +221,60 @@ func TestDrafts(t *testing.T) {
 		t.Errorf("deleted: %q", got)
 	}
 	if _, _, err := p.Send(ctx, draft, ""); !errors.Is(err, ErrNoSending) {
-		t.Errorf("sending: %v", err)
+		t.Errorf("sending with no server to send through: %v", err)
+	}
+}
+
+func TestSending(t *testing.T) {
+	w := account(t)
+	p := w.provider(password)
+	var sent [][]byte
+	var refuse error
+	p.cfg.Address = user
+	p.cfg.Send = func(_ context.Context, from string, raw []byte) error {
+		if from != user {
+			t.Errorf("sent from %q", from)
+		}
+		if refuse != nil {
+			return refuse
+		}
+		sent = append(sent, raw)
+		return nil
+	}
+	ctx := t.Context()
+	reply := []byte("From: user@example.com\r\nTo: ann@example.org\r\nSubject: Re: Lunch?\r\nMessage-ID: <r2@example.com>\r\nIn-Reply-To: <c@example.org>\r\nReferences: <a@example.org> <b@example.com> <c@example.org>\r\n\r\nYes.\r\n")
+	id, thread, err := p.Send(ctx, reply, "")
+	if err != nil || len(sent) != 1 || id == "" {
+		t.Fatalf("sent %d: %q %v", len(sent), id, err)
+	}
+	// The copy is in Sent, read, in the conversation it answers.
+	if got := w.where(); len(slices.DeleteFunc(got, func(s string) bool { return s != "Sent Items: Re: Lunch? " })) != 2 {
+		t.Errorf("the account holds %q", got)
+	}
+	if thread != inboxRef(t, p).ThreadID {
+		t.Errorf("thread %q, want the conversation it answers", thread)
+	}
+
+	// A draft sent is sent as it is, and leaves Drafts.
+	draft, err := p.SaveDraft(ctx, "", []byte("From: user@example.com\r\nTo: ann@example.org\r\nSubject: Plans\r\nMessage-ID: <d9@example.com>\r\n\r\nSoon.\r\n"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SendDraft(ctx, draft); err != nil {
+		t.Fatal(err)
+	}
+	got := w.where()
+	if len(sent) != 2 || !strings.Contains(string(sent[1]), "Subject: Plans") || !slices.Contains(got, "Sent Items: Plans ") || slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "Drafts:") }) {
+		t.Errorf("sent %d, the account holds %q", len(sent), got)
+	}
+
+	// Refused by the server, nothing is kept as sent.
+	refuse = errors.New("refused")
+	if _, _, err := p.Send(ctx, []byte("To: ann@example.org\r\nSubject: No\r\n\r\n.\r\n"), ""); !errors.Is(err, refuse) {
+		t.Errorf("refused: %v", err)
+	}
+	if slices.Contains(w.where(), "Sent Items: No ") {
+		t.Error("kept what wasn't sent")
 	}
 }
 

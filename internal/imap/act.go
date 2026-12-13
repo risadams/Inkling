@@ -17,9 +17,8 @@ import (
 	"github.com/risadams/inkling/internal/store"
 )
 
-// ErrNoSending is the error for sending, which comes over SMTP, from an account that can't
-// send yet.
-var ErrNoSending = errors.New("imap: this account can't send mail yet")
+// ErrNoSending is the error for sending from an account with no SMTP server.
+var ErrNoSending = errors.New("imap: this account has no server to send mail through")
 
 // ErrNoFolder is the error for a label that is no folder of the account.
 var ErrNoFolder = errors.New("imap: the account has no such folder")
@@ -447,13 +446,79 @@ func (p *Provider) Raw(ctx context.Context, messageID string) ([]byte, error) {
 	return p.at(ctx, messageID, false)
 }
 
-// Send can't send yet: that comes over SMTP.
-func (p *Provider) Send(context.Context, []byte, string) (string, string, error) {
-	return "", "", ErrNoSending
+// Send sends a message over SMTP, and keeps a copy in the sent folder, made if the account
+// has none. It gives the copy and its conversation. A copy that can't be kept is no error, as
+// the message has gone: its ID is then empty.
+func (p *Provider) Send(ctx context.Context, raw []byte, _ string) (string, string, error) {
+	if p.cfg.Send == nil {
+		return "", "", ErrNoSending
+	}
+	if err := p.cfg.Send(ctx, p.cfg.Address, raw); err != nil {
+		return "", "", err
+	}
+	var kept string
+	_ = p.with(ctx, func(c *imapclient.Client) error {
+		f, err := p.sentFolder(c)
+		if err != nil {
+			return err
+		}
+		kept, err = p.put(c, f, raw, []imap.Flag{imap.FlagSeen})
+		return err
+	})
+	h, _, _ := message.Parse(raw, "")
+	thread := ""
+	if i, ok := parseID(kept); ok {
+		thread = threadOf(h.MessageID, h.InReplyTo, h.References, i)
+	}
+	return kept, thread, nil
 }
 
-// SendDraft can't send yet: that comes over SMTP.
-func (p *Provider) SendDraft(context.Context, string) error { return ErrNoSending }
+// SendDraft sends a draft as it is in the drafts folder, and deletes it there once sent.
+func (p *Provider) SendDraft(ctx context.Context, draftID string) error {
+	if p.cfg.Send == nil {
+		return ErrNoSending
+	}
+	raw, err := p.at(ctx, draftID, false)
+	if err != nil {
+		return err
+	}
+	if _, _, err := p.Send(ctx, raw, ""); err != nil {
+		return err
+	}
+	_ = p.DeleteDraft(ctx, draftID) // sent, a draft left behind is only clutter
+	return nil
+}
+
+// sentFolder is where what was sent is kept, made if the account has none.
+func (p *Provider) sentFolder(c *imapclient.Client) (*folder, error) {
+	folders, err := p.known(c)
+	if err != nil {
+		return nil, err
+	}
+	if f := byLabel(folders, sent); f != nil {
+		return f, nil
+	}
+	return p.make(c, "Sent", sent)
+}
+
+// put appends a message to a folder, and gives the message it is there.
+func (p *Provider) put(c *imapclient.Client, f *folder, raw []byte, flags []imap.Flag) (string, error) {
+	cmd := c.Append(f.name, int64(len(raw)), &imap.AppendOptions{Flags: flags, Time: p.now()})
+	if _, err := cmd.Write(raw); err != nil {
+		return "", err
+	}
+	if err := cmd.Close(); err != nil {
+		return "", err
+	}
+	appended, err := cmd.Wait()
+	if err != nil {
+		return "", fmt.Errorf("imap: saving to %s: %w", f.name, err)
+	}
+	if appended.UID != 0 && appended.UIDValidity != 0 {
+		return id{f.name, appended.UIDValidity, appended.UID}.String(), nil
+	}
+	return p.byMessageID(c, f, raw)
+}
 
 // SaveDraft keeps a draft in the drafts folder, made if the account has none, and gives the
 // message it is there. A draft is replaced by saving it anew and deleting the old one: IMAP
@@ -465,20 +530,7 @@ func (p *Provider) SaveDraft(ctx context.Context, draftID string, raw []byte, _ 
 		if err != nil {
 			return err
 		}
-		cmd := c.Append(f.name, int64(len(raw)), &imap.AppendOptions{Flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}, Time: p.now()})
-		if _, err := cmd.Write(raw); err != nil {
-			return err
-		}
-		if err := cmd.Close(); err != nil {
-			return err
-		}
-		appended, err := cmd.Wait()
-		if err != nil {
-			return fmt.Errorf("imap: saving the draft: %w", err)
-		}
-		if appended.UID != 0 && appended.UIDValidity != 0 {
-			saved = id{f.name, appended.UIDValidity, appended.UID}.String()
-		} else if saved, err = p.byMessageID(c, f, raw); err != nil {
+		if saved, err = p.put(c, f, raw, []imap.Flag{imap.FlagDraft, imap.FlagSeen}); err != nil {
 			return err
 		}
 		if draftID != "" && draftID != saved {
@@ -493,7 +545,7 @@ func (p *Provider) SaveDraft(ctx context.Context, draftID string, raw []byte, _ 
 func (p *Provider) byMessageID(c *imapclient.Client, f *folder, raw []byte) (string, error) {
 	h, _, _ := message.Parse(raw, "")
 	if h.MessageID == "" {
-		return "", errors.New("imap: a draft with no Message-ID can't be found again")
+		return "", errors.New("imap: a message with no Message-ID can't be found again")
 	}
 	selected, err := p.examine(c, f.name)
 	if err != nil {

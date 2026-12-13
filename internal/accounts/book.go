@@ -51,6 +51,9 @@ type account struct {
 	Kind string `json:"kind,omitempty"`
 	// Server is the IMAP server of an IMAP account, reached on 993.
 	Server string `json:"server,omitempty"`
+	// SMTP is the server an IMAP account sends through, on SMTPPort: 465, or 587.
+	SMTP     string `json:"smtp,omitempty"`
+	SMTPPort int    `json:"smtpPort,omitempty"`
 }
 
 // KindIMAP is the kind of an account reached over IMAP.

@@ -179,10 +179,12 @@ func (s *Service) Send(ctx context.Context, name string, d compose.Draft) error 
 	user := quota.WithPriority(ctx, quota.Foreground)
 	if d.DraftID != "" {
 		// A saved draft is sent as it is now, and leaves Drafts.
-		if _, err := provider.SaveDraft(user, d.DraftID, raw, d.ThreadID); err != nil {
+		// Over IMAP the draft saved anew is a new message, and the old one is gone.
+		saved, err := provider.SaveDraft(user, d.DraftID, raw, d.ThreadID)
+		if err != nil {
 			return err
 		}
-		if err := provider.SendDraft(user, d.DraftID); err != nil {
+		if err := provider.SendDraft(user, saved); err != nil {
 			return err
 		}
 	} else if _, _, err := provider.Send(user, raw, d.ThreadID); err != nil {

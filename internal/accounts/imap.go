@@ -14,6 +14,7 @@ import (
 	"github.com/risadams/inkling/internal/mailsync"
 	"github.com/risadams/inkling/internal/quota"
 	"github.com/risadams/inkling/internal/signin"
+	"github.com/risadams/inkling/internal/smtp"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -42,7 +43,7 @@ func (s *Service) tellServers() {
 	var hosts []string
 	for _, a := range s.book.Accounts {
 		if a.Kind == KindIMAP {
-			hosts = append(hosts, a.Server)
+			hosts = append(hosts, a.Server, a.SMTP)
 		}
 	}
 	s.o.Servers(hosts...)
@@ -77,12 +78,13 @@ func (s *Service) openHelp(k imap.Known) error {
 }
 
 // AddIMAP adds an account reached over IMAP: the address, an app password the provider made
-// for Inkling, and the IMAP server, reached over TLS on 993 (ADR 0015). The server is asked
-// to sign the account in before anything is kept, so a wrong password or server is said at
-// once. The password is kept in the keychain, and the account's mail is synced as Google's
-// is. Adding an address that is there already replaces its password and server.
-func (s *Service) AddIMAP(ctx context.Context, address, password, server string) (Status, error) {
-	if s.o.Mail == nil || s.o.Servers == nil {
+// for Inkling, the IMAP server, reached over TLS on 993, and the SMTP server it sends through,
+// on 465 or 587 (ADR 0015). Both servers are asked to sign the account in before anything is
+// kept, so a wrong password or server is said at once. The password is kept in the keychain,
+// and the account's mail is synced as Google's is. Adding an address that is there already
+// replaces its password and servers.
+func (s *Service) AddIMAP(ctx context.Context, address, password, server, smtpServer string, smtpPort int) (Status, error) {
+	if s.o.Mail == nil || s.o.Servers == nil || s.o.MailTLS == nil {
 		return Status{}, ErrNoIMAP
 	}
 	parsed, err := mail.ParseAddress(strings.TrimSpace(address))
@@ -97,6 +99,13 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server string)
 	if !aHost(server) {
 		return Status{}, errors.New("that isn't the name of a server, such as imap.example.com")
 	}
+	smtpServer = strings.ToLower(strings.TrimSpace(smtpServer))
+	if !aHost(smtpServer) {
+		return Status{}, errors.New("that isn't the name of a sending server, such as smtp.example.com")
+	}
+	if smtpPort != door.Submission && smtpPort != door.StartTLS {
+		return Status{}, errors.New("a sending server is reached on 465 or 587")
+	}
 	if password == "" {
 		return Status{}, errors.New("the app password is empty")
 	}
@@ -109,10 +118,10 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server string)
 	}
 	// The door is told of the server first, to try it; if the account isn't added, it is
 	// told of the accounts' servers again.
-	hosts := []string{server}
+	hosts := []string{server, smtpServer}
 	for _, a := range s.book.Accounts {
 		if a.Kind == KindIMAP {
-			hosts = append(hosts, a.Server)
+			hosts = append(hosts, a.Server, a.SMTP)
 		}
 	}
 	s.o.Servers(hosts...)
@@ -128,7 +137,8 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server string)
 
 	trying, cancel := context.WithTimeout(ctx, addingTime)
 	defer cancel()
-	probe := s.imapProvider(account{Email: address, Server: server}, password)
+	trial := account{Email: address, Server: server, SMTP: smtpServer, SMTPPort: smtpPort}
+	probe := s.imapProvider(trial, password)
 	_, err = probe.Labels(trying)
 	_ = probe.Close()
 	switch {
@@ -136,6 +146,13 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server string)
 		return Status{}, errors.New("the server didn't accept that address and app password")
 	case err != nil:
 		return Status{}, fmt.Errorf("the server couldn't be reached: %w", err)
+	}
+	err = smtp.Check(trying, s.smtpConfig(trial, password))
+	switch {
+	case errors.Is(err, smtp.ErrSignIn):
+		return Status{}, errors.New("the sending server didn't accept that address and app password")
+	case err != nil:
+		return Status{}, fmt.Errorf("the sending server couldn't be reached: %w", err)
 	}
 
 	s.mu.Lock()
@@ -148,7 +165,7 @@ func (s *Service) AddIMAP(ctx context.Context, address, password, server string)
 		}
 		a.Email, a.Added, a.Kind = address, time.Now().UTC(), KindIMAP
 	}
-	a.Server = server
+	a.Server, a.SMTP, a.SMTPPort = server, smtpServer, smtpPort
 	if err := s.vault.PutPassword(a.Name, password); err != nil {
 		s.mu.Unlock()
 		return Status{}, err
@@ -224,7 +241,23 @@ func (s *Service) imapProvider(a account, password string) *imap.Provider {
 		Password: password,
 		Window:   mailsync.DefaultWindow.Headers,
 		Address:  a.Email,
+		Send: func(ctx context.Context, from string, raw []byte) error {
+			return smtp.Send(ctx, s.smtpConfig(a, password), from, raw)
+		},
 	})
+}
+
+// smtpConfig is how an account reaches its sending server.
+func (s *Service) smtpConfig(a account, password string) smtp.Config {
+	cfg := smtp.Config{
+		Dial:     func(ctx context.Context) (door.Conn, error) { return s.o.Mail(ctx, a.SMTP, a.SMTPPort) },
+		User:     a.Email,
+		Password: password,
+	}
+	if a.SMTPPort == door.StartTLS {
+		cfg.StartTLS = s.o.MailTLS(a.SMTP)
+	}
+	return cfg
 }
 
 // syncIMAP is an IMAP account's sync: its mail alone, as there are no calendars with it.

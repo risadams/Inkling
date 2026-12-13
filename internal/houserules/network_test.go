@@ -52,6 +52,8 @@ var backDoors = map[string][]string{
 	"net/textproto": {"Dial"}, // the rest is how the headers of mail are read and written
 	// The rest speaks IMAP over a connection it is given, as internal/imap gives it the door's.
 	"github.com/emersion/go-imap/v2/imapclient": {"DialInsecure", "DialTLS", "DialStartTLS"},
+	// And SMTP, as internal/smtp gives it the door's connection and TLS.
+	"github.com/emersion/go-smtp": {"Dial", "DialTLS", "DialStartTLS", "SendMail", "SendMailTLS"},
 }
 
 // What of net/http may be used outside internal/door: the names that describe a request or
@@ -98,7 +100,9 @@ func reaches(filename string, source any) ([]string, error) {
 		if _, some := backDoors[imported]; !some && imported != "net/http" {
 			continue
 		}
-		name := path.Base(imported)
+		// A package is named for the last part of its path, without the "go-" a repository's
+		// name often has: github.com/emersion/go-smtp is smtp.
+		name := strings.TrimPrefix(path.Base(imported), "go-")
 		if spec.Name != nil {
 			name = spec.Name.Name
 		}
@@ -234,6 +238,12 @@ func TestTheNetworkRuleFindsWhatItShould(t *testing.T) {
 		func open() { imapclient.DialTLS("imap.example:993", nil) }`: 1,
 		`import "github.com/emersion/go-imap/v2/imapclient"
 		func speak(c door.Conn) { imapclient.New(c, nil) }`: 0,
+		`import "github.com/emersion/go-smtp"
+		func open() { smtp.DialStartTLS("smtp.example:587", nil) }`: 1,
+		`import "github.com/emersion/go-smtp"
+		func send() { smtp.SendMail("smtp.example:587", nil, "", nil, nil) }`: 1,
+		`import "github.com/emersion/go-smtp"
+		func speak(c door.Conn) { smtp.NewClient(c) }`: 0,
 		`import . "net/textproto"
 		func open() { Dial("tcp", "smtp.example:25") }`: 1,
 		`import "net/http/httptest"`:             1,

@@ -387,3 +387,26 @@ func TestIDsAndThreads(t *testing.T) {
 		t.Error("a message with no Message-ID is a conversation of its own")
 	}
 }
+
+func TestKnownProviders(t *testing.T) {
+	if k, ok := ForDomain("ICloud.com"); !ok || k.Host != "imap.mail.me.com" || k.Elsewhere != "" || k.Help == "" {
+		t.Errorf("iCloud: %+v %v", k, ok)
+	}
+	if k, ok := ForDomain("gmail.com"); !ok || k.Elsewhere == "" || k.Host != "" {
+		t.Errorf("Gmail is added another way: %+v", k)
+	}
+	if k, ok := ForDomain("outlook.com"); !ok || k.Elsewhere == "" {
+		t.Errorf("Microsoft is added another way: %+v", k)
+	}
+	known["mail.example"] = Known{Provider: "Example", Host: "imap.mail.example"}
+	defer delete(known, "mail.example")
+	if k, ok := Lookup(" someone@MAIL.example "); !ok || k.Host != "imap.mail.example" {
+		t.Errorf("by address: %+v %v", k, ok)
+	}
+	if _, ok := Lookup("someone@example.org"); ok {
+		t.Error("a domain Inkling doesn't know")
+	}
+	if _, ok := Lookup("no address"); ok {
+		t.Error("not an address")
+	}
+}

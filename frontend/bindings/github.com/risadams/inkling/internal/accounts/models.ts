@@ -6,6 +6,9 @@
 import * as calendar$0 from "../calendar/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as imap$0 from "../imap/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as mail$0 from "../mail/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -225,6 +228,11 @@ export interface Quota {
 }
 
 /**
+ * Server is what Inkling suggests for adding an address over IMAP.
+ */
+export type Server = imap$0.Known;
+
+/**
  * SettingsRead is a settings file the user chose, for the page to read and show before
  * anything changes.
  */
@@ -321,6 +329,12 @@ export interface Status {
      * Filters says whether the account's Gmail filters can be seen and changed here.
      */
     "filters": boolean;
+
+    /**
+     * Kind is how the account is reached: "google", or "imap" (ADR 0015). What only Google
+     * offers isn't offered for an IMAP account.
+     */
+    "kind": string;
 }
 
 /**

@@ -51,6 +51,17 @@ export function ActOnMessage(name: string, threadID: string, messageID: string, 
 }
 
 /**
+ * AddIMAP adds an account reached over IMAP: the address, an app password the provider made
+ * for Inkling, and the IMAP server, reached over TLS on 993 (ADR 0015). The server is asked
+ * to sign the account in before anything is kept, so a wrong password or server is said at
+ * once. The password is kept in the keychain, and the account's mail is synced as Google's
+ * is. Adding an address that is there already replaces its password and server.
+ */
+export function AddIMAP(address: string, password: string, server: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2292968281, address, password, server);
+}
+
+/**
  * AddTask makes a task at the top of a list: the account's first list when list is "".
  */
 export function AddTask(name: string, list: string, d: tasks$0.Draft): $CancellablePromise<tasks$0.Task> {
@@ -548,6 +559,15 @@ export function SendLater(name: string, d: compose$0.Draft, at: string): $Cancel
  */
 export function SendNow(name: string, draftID: string): $CancellablePromise<void> {
     return $Call.ByID(3661139607, name, draftID);
+}
+
+/**
+ * ServerFor says what Inkling knows of an address's provider, for adding it over IMAP: its
+ * server, where its users make an app password, or why it is added another way. It is empty
+ * for a provider Inkling doesn't know: the user gives the server.
+ */
+export function ServerFor(address: string): $CancellablePromise<$models.Server> {
+    return $Call.ByID(3004950655, address);
 }
 
 /**

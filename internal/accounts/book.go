@@ -46,7 +46,15 @@ type account struct {
 	// Filters says whether the account's Gmail filters can be seen and changed here: the user
 	// turned them on, and Google granted it.
 	Filters bool `json:"filters,omitempty"`
+	// Kind is how the account is reached: "" for Google, KindIMAP for an IMAP server, where
+	// it signs in with an app password kept in the keychain (ADR 0015).
+	Kind string `json:"kind,omitempty"`
+	// Server is the IMAP server of an IMAP account, reached on 993.
+	Server string `json:"server,omitempty"`
 }
+
+// KindIMAP is the kind of an account reached over IMAP.
+const KindIMAP = "imap"
 
 func readBook(folder string) (book, error) {
 	data, err := os.ReadFile(filepath.Join(folder, bookFile))

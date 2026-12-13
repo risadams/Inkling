@@ -54,6 +54,11 @@ var backDoors = map[string][]string{
 	"github.com/emersion/go-imap/v2/imapclient": {"DialInsecure", "DialTLS", "DialStartTLS"},
 	// And SMTP, as internal/smtp gives it the door's connection and TLS.
 	"github.com/emersion/go-smtp": {"Dial", "DialTLS", "DialStartTLS", "SendMail", "SendMailTLS"},
+	// And CalDAV over the door's client, as internal/caldav gives it one (ADR 0016): but for
+	// looking a domain's server up, which internal/door does instead, and a client of Go's own
+	// that a missing one falls back on.
+	"github.com/emersion/go-webdav":        {"HTTPClientWithBasicAuth"},
+	"github.com/emersion/go-webdav/caldav": {"DiscoverContextURL"},
 }
 
 // What of net/http may be used outside internal/door: the names that describe a request or

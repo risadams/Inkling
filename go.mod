@@ -6,12 +6,15 @@ ignore ./frontend/node_modules
 
 require (
 	github.com/danieljoos/wincred v1.2.3
+	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
 	github.com/emersion/go-imap/v2 v2.0.0-beta.10
 	github.com/emersion/go-sasl v0.0.0-20241020182733-b788ff22d5a6
 	github.com/emersion/go-smtp v0.26.0
+	github.com/emersion/go-webdav v0.8.1
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/tdewolff/parse/v2 v2.25.0
+	github.com/teambition/rrule-go v1.8.2
 	github.com/wailsapp/wails/v3 v3.1.0
 	github.com/zalando/go-keyring v0.2.8
 	golang.org/x/net v0.63.0

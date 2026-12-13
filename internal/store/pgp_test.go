@@ -128,3 +128,77 @@ func TestTheirKeys(t *testing.T) {
 		t.Errorf("after forgetting Ben's: %+v", all)
 	}
 }
+
+func TestPGPMailIsKeptWhole(t *testing.T) {
+	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
+	ctx := t.Context()
+	if err := s.PutHeaders(ctx, []Header{{ID: "p", ThreadID: "t"}, {ID: "q", ThreadID: "t"}}); err != nil {
+		t.Fatal(err)
+	}
+	put := func(b Body) {
+		t.Helper()
+		if err := s.PutBodies(ctx, []Body{b}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(Body{ID: "p", PGP: true})
+	if _, ok, err := s.Sealed(ctx, "p"); ok || err != nil {
+		t.Errorf("kept before it was fetched: %v, %v", ok, err)
+	}
+	if err := s.KeepSealed(ctx, "p", []byte("the message as it came")); err != nil {
+		t.Fatal(err)
+	}
+	// Kept again without it, as a sync of its labels would, it stays.
+	put(Body{ID: "p", PGP: true})
+	if raw, ok, err := s.Sealed(ctx, "p"); !ok || err != nil || string(raw) != "the message as it came" {
+		t.Errorf("after keeping the body again: %q, %v, %v", raw, ok, err)
+	}
+	_, bodies, err := s.Conversation(ctx, "t")
+	if err != nil || len(bodies) != 2 || bodies[0] == nil || !bodies[0].PGP || bodies[0].Sealed != nil {
+		t.Errorf("the conversation: %+v, %v", bodies, err)
+	}
+	// A message that isn't PGP keeps nothing whole.
+	put(Body{ID: "q", Text: "hi", Sealed: []byte("not kept")})
+	if err := s.KeepSealed(ctx, "q", []byte("not kept either")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Sealed(ctx, "q"); ok {
+		t.Error("a message that isn't PGP was kept whole")
+	}
+	// A parser that had the message whole keeps it with the body.
+	put(Body{ID: "q", PGP: true, Sealed: []byte("whole")})
+	if raw, ok, _ := s.Sealed(ctx, "q"); !ok || string(raw) != "whole" {
+		t.Errorf("kept with the body: %q, %v", raw, ok)
+	}
+}
+
+// PGP mail kept before version 14 is read again, to be marked.
+func TestPGPMailFromVersionThirteenIsReadAgain(t *testing.T) {
+	ctx := t.Context()
+	folder, keys := t.TempDir(), keychain.NewMemory()
+	s := openFor(t, folder, "1", keys, Adiantum)
+	if err := s.PutHeaders(ctx, []Header{
+		{ID: "signed", ThreadID: "t", Attachments: []Attachment{{Name: "signature.asc", Type: "application/pgp-signature"}}},
+		{ID: "encrypted", ThreadID: "t", Attachments: []Attachment{{Name: "encrypted.asc", Type: "application/octet-stream"}}},
+		{ID: "plain", ThreadID: "t", Attachments: []Attachment{{Name: "notes.txt", Type: "text/plain"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutBodies(ctx, []Body{{ID: "signed"}, {ID: "encrypted"}, {ID: "plain"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB().Exec(`ALTER TABLE bodies DROP COLUMN sealed; ALTER TABLE bodies DROP COLUMN pgp; PRAGMA user_version = 13`); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s = openFor(t, folder, "1", keys, Adiantum)
+	headers, bodies, err := s.Conversation(ctx, "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range headers {
+		if want := h.ID != "plain"; bodies[i].PartsKnown == want {
+			t.Errorf("%s: parts known %v", h.ID, bodies[i].PartsKnown)
+		}
+	}
+}

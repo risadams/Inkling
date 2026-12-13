@@ -23,6 +23,7 @@
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
   import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
+  import { protectionSaid, shortKey } from './lib/protection'
 
   // opened is called once the conversation is open: Go has marked it read.
   // acted is called once the user has archived, starred or binned the conversation; reply
@@ -435,6 +436,27 @@
   let failed = $state('')
   let loading = $state(true)
   let open = $state('')
+  // reloads opens the conversation again, once a key it needs is unlocked.
+  let reloads = $state(0)
+
+  // A passphrase for the key an encrypted message is for (ADR 0017): Go holds the unlocked
+  // key for the session, and the page forgets what was typed.
+  let passphrase = $state('')
+  let unlocking = $state(false)
+  let unlockFailed = $state('')
+  async function unlock(key: string) {
+    unlocking = true
+    unlockFailed = ''
+    try {
+      await Accounts.UnlockPGPKey(account, key, passphrase)
+      passphrase = ''
+      reloads++
+    } catch (error) {
+      unlockFailed = reason(error)
+    } finally {
+      unlocking = false
+    }
+  }
 
   // The conversation is opened again only when these change by value: the app's state is read
   // again once it opens, and that must not open it again.
@@ -442,7 +464,7 @@
   const thread = $derived(threadID)
   const only = $derived(messageID)
   $effect(() => {
-    const opening = { name, thread, only }
+    const opening = { name, thread, only, again: reloads }
     let current = true
     loading = true
     failed = ''
@@ -700,6 +722,37 @@
                 </div>
               </div>
             {/if}
+            {#if m.protection}
+              {@const said = protectionSaid(m.protection, m.from.email)}
+              <div class="protection" class:warn={said.warn} role="note" aria-label="Encryption and signature">
+                <Icon name="keys" />
+                <div>
+                  {#each said.lines as line (line)}<p>{line}</p>{/each}
+                  {#if said.unlock}
+                    <form
+                      class="unlock"
+                      onsubmit={(e) => {
+                        e.preventDefault()
+                        void unlock(said.unlock)
+                      }}
+                    >
+                      <label
+                        >Passphrase for key <span class="mono">{shortKey(said.unlock)}</span>
+                        <input type="password" autocomplete="off" bind:value={passphrase} /></label
+                      >
+                      <button class="quiet" disabled={unlocking || !passphrase}>Unlock</button>
+                    </form>
+                    {#if unlockFailed}<p class="problem" role="alert">{unlockFailed}</p>{/if}
+                  {/if}
+                </div>
+              </div>
+              {#if m.protection.unprotected}
+                <section class="unprotected" aria-label="Not protected">
+                  <p class="meta">Around it, and not covered by it:</p>
+                  <pre>{m.protection.unprotected}</pre>
+                </section>
+              {/if}
+            {/if}
             {#if m.blocked}
               <div class="blocked" role="note">
                 <Icon name="image" />
@@ -788,7 +841,7 @@
           </div>
           {#if m.frame}
             <div class="body"><MessageFrame address={m.frame} title={`Message from ${person(m.from)}`} /></div>
-          {:else}
+          {:else if !m.protection}
             <p class="empty">Gmail gave no body for this message.</p>
           {/if}
         {/if}
@@ -1059,6 +1112,55 @@
   }
   .sender-check p {
     margin: 0;
+  }
+  .protection {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 14px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--paper-edge);
+    color: var(--ink);
+    font-size: calc(14px * var(--ui));
+  }
+  .protection.warn {
+    border-color: var(--accent);
+  }
+  .protection :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .protection.warn :global(svg) {
+    color: var(--accent);
+  }
+  .protection p {
+    margin: 0;
+  }
+  .unlock {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .unlock label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .unprotected {
+    padding: 8px 14px;
+    border: 1px dashed var(--paper-edge);
+    border-radius: var(--r-md);
+  }
+  .unprotected .meta {
+    margin: 0 0 4px;
+  }
+  .unprotected pre {
+    margin: 0;
+    white-space: pre-wrap;
+    font: inherit;
   }
   .flag {
     display: inline-flex;

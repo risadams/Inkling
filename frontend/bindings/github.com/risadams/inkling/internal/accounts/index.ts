@@ -19,6 +19,7 @@ export type {
     Message,
     OwnPGPKey,
     PGPKeys,
+    Protection,
     Quota,
     Server,
     SettingsRead,

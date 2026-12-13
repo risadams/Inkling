@@ -232,6 +232,12 @@ export interface Message {
      * way to, or the user sent it.
      */
     "unsubscribe": Unsubscribing | null;
+
+    /**
+     * Protection is what OpenPGP says of it, or nil for mail that carries none (ADR 0017).
+     * An encrypted message that can't be opened has no Frame, and Protection says why.
+     */
+    "protection": Protection | null;
 }
 
 /**
@@ -268,6 +274,55 @@ export interface OwnPGPKey {
 export interface PGPKeys {
     "own": OwnPGPKey[] | null;
     "theirs": TheirPGPKey[] | null;
+}
+
+/**
+ * Protection is what OpenPGP says of a message, as the page shows it.
+ */
+export interface Protection {
+    /**
+     * Encrypted says it came encrypted.
+     */
+    "encrypted": boolean;
+
+    /**
+     * Problem is why an encrypted message isn't shown, or why a signature couldn't be checked:
+     * "locked" (Locked names the account's keys to unlock), "notForMe", "tampered",
+     * "unprotected" (no integrity check), or "unreadable". "" when nothing went wrong.
+     */
+    "problem": string;
+    "locked": string[] | null;
+
+    /**
+     * Signature is "good", "bad" or "unknown" (made by a key not held), or "" for none.
+     */
+    "signature": string;
+
+    /**
+     * Signer is the address the key that made a good or bad signature is held for: the
+     * message's From, when the key is held for it.
+     */
+    "signer": string;
+
+    /**
+     * Key is the fingerprint of the key that signed, or, for one not held, the ID it gives.
+     */
+    "key": string;
+
+    /**
+     * Trust is how far that key is trusted: "own", "verified", "imported" or "seen".
+     */
+    "trust": string;
+
+    /**
+     * Partial says the encryption or signature covers only part of the message.
+     */
+    "partial": boolean;
+
+    /**
+     * Unprotected is the text around an inline PGP block, which the block doesn't cover.
+     */
+    "unprotected": string;
 }
 
 /**

@@ -215,3 +215,24 @@ func TestLinesReadsTheHeaderInOrder(t *testing.T) {
 		}
 	}
 }
+
+// A message with PGP/MIME is kept whole, to be opened through internal/pgp (ADR 0017).
+func TestPGPMIMEIsKeptWhole(t *testing.T) {
+	signed := "From: a@example.test\r\nContent-Type: multipart/signed; micalg=pgp-sha256; protocol=\"application/pgp-signature\"; boundary=b\r\n\r\n" +
+		"--b\r\nContent-Type: text/plain\r\n\r\nSigned.\r\n--b\r\nContent-Type: application/pgp-signature\r\n\r\n-----BEGIN PGP SIGNATURE-----\r\n--b--\r\n"
+	_, b, err := Parse([]byte(signed), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.PGP || string(b.Sealed) != signed || b.Text != "Signed." {
+		t.Errorf("a signed message: pgp %v, kept %d bytes, text %q", b.PGP, len(b.Sealed), b.Text)
+	}
+	broken := "From: a@example.test\r\nContent-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n--b\r\n\r\nnever closed"
+	if _, b, _ := Parse([]byte(broken), ""); !b.PGP {
+		t.Error("a broken encrypted message isn't marked, to be shown as one that can't be read")
+	}
+	plain := "From: a@example.test\r\nContent-Type: text/plain\r\n\r\nAbout pgp-signature files.\r\n"
+	if _, b, _ := Parse([]byte(plain), ""); b.PGP || b.Sealed != nil {
+		t.Error("a plain message is marked")
+	}
+}

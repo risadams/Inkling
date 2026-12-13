@@ -134,3 +134,54 @@ func TestEncodedPartsAreDecoded(t *testing.T) {
 		t.Error("bad base64 gave no error")
 	}
 }
+
+func TestFindPGPMIMEInAMessage(t *testing.T) {
+	ana := newPerson(t, "Ana", "ana@example.test")
+	inner := Canonical([]byte("Content-Type: text/plain\n\nSigned.\n"))
+	sig, micalg, err := Sign(inner, ana.open, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := BuildSigned(inner, sig, micalg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole := "From: ana@example.test\r\n" + string(signed.Bytes())
+	f, ok, err := Find([]byte(whole))
+	if !ok || err != nil || !f.Whole || !bytes.Equal(f.Signed, inner) {
+		t.Errorf("a signed message: %+v, %v, %v", f, ok, err)
+	}
+
+	// A list's footer, added around the signed part.
+	listed := "From: list@example.test\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n" +
+		"--outer\r\n" + string(signed.Bytes()) + "\r\n" +
+		"--outer\r\nContent-Type: text/plain\r\n\r\nUnsubscribe here.\r\n--outer--\r\n"
+	f, ok, err = Find([]byte(listed))
+	if !ok || err != nil || f.Whole || !bytes.Equal(f.Signed, inner) {
+		t.Errorf("a signed part in a list's message: %+v, %v, %v", f, ok, err)
+	}
+	if s := Verify(f.Signed, f.Signature, Keyring{Theirs: []*Key{ana.public(t)}}, now); s.Verdict != Good {
+		t.Errorf("its signature: %+v", s)
+	}
+
+	msg, err := Encrypt([]byte("x"), []*Key{ana.public(t)}, nil, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := BuildEncrypted(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok, err = Find(append([]byte("Subject: s\r\n"), encrypted.Bytes()...))
+	if !ok || err != nil || !f.Whole || f.Encrypted == nil {
+		t.Errorf("an encrypted message: %+v, %v, %v", f, ok, err)
+	}
+
+	if _, ok, err := Find([]byte("Content-Type: text/plain\r\n\r\nNothing here.\r\n")); ok || err != nil {
+		t.Errorf("a plain message: %v, %v", ok, err)
+	}
+	broken := "Content-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=b\r\n\r\n--b\r\n\r\nnever closed"
+	if _, ok, err := Find([]byte(broken)); ok || err == nil {
+		t.Errorf("a broken encrypted message: %v, %v", ok, err)
+	}
+}

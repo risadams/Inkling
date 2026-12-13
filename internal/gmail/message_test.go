@@ -169,3 +169,28 @@ func TestABodyRecordsItsInlineImages(t *testing.T) {
 		t.Error("the HTML is lost")
 	}
 }
+
+// PGP/MIME is opened from the whole message, which only format=raw gives: the body says so.
+func TestABodyMarksPGPMIME(t *testing.T) {
+	encrypted := header("Content-Type", `multipart/encrypted; protocol="application/pgp-encrypted"; boundary=b`)
+	encrypted.MimeType = "multipart/encrypted"
+	encrypted.Parts = []part{
+		leaf("application/pgp-encrypted", "", []byte("Version: 1")),
+		leaf("application/octet-stream", "inline; filename=encrypted.asc", []byte("-----BEGIN PGP MESSAGE-----")),
+	}
+	if b := (&message{ID: "e", Payload: encrypted}).body(); !b.PGP {
+		t.Error("an encrypted message isn't marked")
+	}
+	signed := header("Content-Type", `multipart/signed; micalg=pgp-sha256; protocol="application/pgp-signature"; boundary=b`)
+	signed.MimeType = "multipart/signed"
+	signed.Parts = []part{leaf("text/plain", "", []byte("hello")), leaf("application/pgp-signature", "attachment; filename=signature.asc", []byte("sig"))}
+	nested := message{ID: "s", Payload: part{MimeType: "multipart/mixed", Parts: []part{signed, leaf("text/plain", "", []byte("footer"))}}}
+	if b := nested.body(); !b.PGP || b.Text != "hello" {
+		t.Errorf("a signed part in a list's message: %+v", b)
+	}
+	smime := header("Content-Type", `multipart/signed; protocol="application/pkcs7-signature"; boundary=b`)
+	smime.MimeType = "multipart/signed"
+	if b := (&message{ID: "x", Payload: smime}).body(); b.PGP {
+		t.Error("an S/MIME signature is marked as PGP")
+	}
+}

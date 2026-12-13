@@ -335,3 +335,59 @@ func newBoundary() (string, error) {
 	}
 	return "inkling-pgp-" + hex.EncodeToString(r[:]), nil
 }
+
+// Found is the PGP/MIME a message carries: an encrypted entity, or a signed one.
+type Found struct {
+	// Encrypted is the OpenPGP message of a multipart/encrypted entity.
+	Encrypted []byte
+	// Signed and Signature are what a multipart/signed entity signed, byte for byte, and its
+	// signature.
+	Signed, Signature []byte
+	// Whole says the entity is the message's whole body. When it isn't, the message has parts
+	// that the encryption or signature doesn't cover.
+	Whole bool
+}
+
+// maxDepth is the most a message may nest parts inside parts before Find stops looking.
+const maxDepth = 20
+
+// Find finds the first PGP/MIME entity in a whole message, looking inside multipart parts
+// for one, as a mailing list that adds a footer leaves it. ok is false for a message with
+// none.
+func Find(raw []byte) (Found, bool, error) {
+	e, err := entity(raw)
+	if err != nil {
+		return Found{}, false, err
+	}
+	return find(e, 0)
+}
+
+func find(e Entity, depth int) (Found, bool, error) {
+	if depth > maxDepth {
+		return Found{}, false, nil
+	}
+	if msg, ok, err := Encrypted(e); ok {
+		return Found{Encrypted: msg, Whole: depth == 0}, err == nil, err
+	}
+	if signed, sig, ok, err := Signed(e); ok {
+		return Found{Signed: signed, Signature: sig, Whole: depth == 0}, err == nil, err
+	}
+	kind, params, err := mime.ParseMediaType(e.Header.Get("Content-Type"))
+	if err != nil || !strings.HasPrefix(kind, "multipart/") {
+		return Found{}, false, nil
+	}
+	parts, err := split(e.Body, params["boundary"])
+	if err != nil {
+		return Found{}, false, nil
+	}
+	for _, p := range parts {
+		inner, err := entity(p)
+		if err != nil {
+			continue
+		}
+		if f, ok, err := find(inner, depth+1); ok || err != nil {
+			return f, ok, err
+		}
+	}
+	return Found{}, false, nil
+}

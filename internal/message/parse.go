@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/risadams/inkling/internal/pgp"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -96,8 +97,22 @@ func Parse(raw []byte, by string) (store.Header, store.Body, error) {
 	if err != nil {
 		return h, b, err
 	}
+	b.PGP = carriesPGP(raw)
+	if b.PGP {
+		b.Sealed = bytes.Clone(raw)
+	}
 	h.Snippet = snippet(b)
 	return h, b, nil
+}
+
+// carriesPGP says whether a message has a PGP/MIME part (ADR 0017), or one that says it is
+// and is broken: either is opened through internal/pgp, which needs the message whole.
+func carriesPGP(raw []byte) bool {
+	if !bytes.Contains(raw, []byte("pgp-")) && !bytes.Contains(raw, []byte("PGP-")) {
+		return false
+	}
+	_, ok, err := pgp.Find(raw)
+	return ok || errors.Is(err, pgp.ErrNotPGPMIME)
 }
 
 // File gives the attachment at position n among a message's attachments, in the order Parse

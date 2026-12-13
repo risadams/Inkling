@@ -95,6 +95,12 @@ func (m *message) body() store.Body {
 	b := store.Body{ID: m.ID, Attachments: []store.Attachment{}}
 	var text, page bool
 	m.Payload.walk(func(p *part) {
+		// PGP/MIME is opened from the message whole, which Gmail gives only as raw: it is
+		// fetched when the message is opened (ADR 0017).
+		if kind := strings.ToLower(p.MimeType); (kind == "multipart/encrypted" || kind == "multipart/signed") &&
+			strings.Contains(strings.ToLower(p.header("Content-Type")), "application/pgp-") {
+			b.PGP = true
+		}
 		if p.attachment() {
 			b.Attachments = append(b.Attachments, store.Attachment{Name: msg.Decode(p.Filename), Type: p.MimeType, Size: p.Body.Size})
 		}

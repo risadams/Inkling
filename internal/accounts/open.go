@@ -52,6 +52,9 @@ type Message struct {
 	// Unsubscribe is how its sender can be asked to stop their mail, or nil when they give no
 	// way to, or the user sent it.
 	Unsubscribe *Unsubscribing `json:"unsubscribe"`
+	// Protection is what OpenPGP says of it, or nil for mail that carries none (ADR 0017).
+	// An encrypted message that can't be opened has no Frame, and Protection says why.
+	Protection *Protection `json:"protection"`
 }
 
 // Invitation is an event a message invites the account to, so that it may be answered where
@@ -145,11 +148,19 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 			m.Unsubscribe = unsubscribing(h.Unsubscribe, h.Auth)
 		}
 		if b := bodies[i]; b != nil {
-			b, images := s.inlineImages(ctx, y, db, b)
-			result := cleaned(b, images)
-			m.Frame, m.Blocked = s.o.Frames.Show(result.HTML), len(result.Blocked)
-			shown = append(shown, m.Frame)
-			m.Invitation = invitation(ctx, db, b.Invitation, s.o.Now())
+			r := s.reveal(ctx, y, db, name, h, b)
+			m.Protection = r.protection
+			if r.protection != nil && r.protection.Encrypted {
+				// The files of encrypted mail are inside what was encrypted: what Gmail or the
+				// server lists is the encrypted message itself.
+				m.Attachments = []store.Attachment{}
+			}
+			if r.body != nil {
+				result := cleaned(r.body, r.images)
+				m.Frame, m.Blocked = s.o.Frames.Show(result.HTML), len(result.Blocked)
+				shown = append(shown, m.Frame)
+				m.Invitation = invitation(ctx, db, r.body.Invitation, s.o.Now())
+			}
 		}
 		messages = append(messages, m)
 	}

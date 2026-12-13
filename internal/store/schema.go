@@ -220,6 +220,16 @@ CREATE TABLE IF NOT EXISTS pgp_keys (
 	PRIMARY KEY (address, fingerprint)
 ) STRICT;
 `,
+	// 14: whether a message carries PGP/MIME (ADR 0017), and the message whole, as it came,
+	// once it has been fetched to open: it is decrypted, or its signature checked, each time
+	// it is opened, and what it says decrypted is never kept. PGP mail kept before is read
+	// again, to be marked: its signature or encrypted file shows in its attachments.
+	`
+ALTER TABLE bodies ADD COLUMN pgp INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bodies ADD COLUMN sealed BLOB;
+UPDATE bodies SET parts_known = 0 WHERE message IN (SELECT message FROM messages
+	WHERE attachments LIKE '%application/pgp-%' OR attachments LIKE '%.asc"%');
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

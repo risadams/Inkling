@@ -179,3 +179,24 @@ func (s *Store) ForgetTheirKey(ctx context.Context, address, fingerprint string)
 		strings.ToLower(address), fingerprint)
 	return err
 }
+
+// Sealed gives a message that carries PGP/MIME whole, as it came, if it has been kept.
+func (s *Store) Sealed(ctx context.Context, messageID string) ([]byte, bool, error) {
+	var raw []byte
+	err := s.db.QueryRowContext(ctx, `SELECT b.sealed FROM messages m JOIN bodies b USING (message)
+		WHERE m.id = ? AND b.pgp AND b.sealed IS NOT NULL`, messageID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return raw, true, nil
+}
+
+// KeepSealed keeps a message that carries PGP/MIME whole, as it came, beside its body.
+func (s *Store) KeepSealed(ctx context.Context, messageID string, raw []byte) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bodies SET sealed = ?
+		WHERE pgp AND message = (SELECT message FROM messages WHERE id = ?)`, raw, messageID)
+	return err
+}

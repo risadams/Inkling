@@ -15,7 +15,7 @@ Inkling goes without all of it, and it still has to be quick enough to use all d
 ## What's planned
 
 - **Mail and calendar share one window**, for several Google accounts at once, personal or Workspace.
-- **Nothing sits in between.** There's no Inkling account and no Inkling server, and no telemetry, tracking or AI. Apart from Google, for the accounts you add, the only thing Inkling contacts on its own is GitHub, to check for a newer release. You can turn that off.
+- **Nothing sits in between.** There's no Inkling account and no Inkling server, and no telemetry, tracking or AI. Apart from Google, for the accounts you add, the only thing Inkling contacts on its own is GitHub, to check for a newer release. You can turn that off. [PRIVACY.md](PRIVACY.md) says what Inkling reads, keeps and sends.
 - **Mail is treated as hostile.** Remote images stay blocked until you allow them, and tracking pixels stay blocked after that. A message can't run script or reach the network.
 - **The cache is small and encrypted.** It holds a year of headers and a month of message bodies, with the key in your system's keychain. Gmail answers for anything older.
 - **Windows and macOS come first.** Linux follows at the public release.

@@ -42,6 +42,9 @@ const (
 	tracker = "pixel.tracker.example"
 	// A host the user allowed, and that has no certificate for its name.
 	impostor = "impostor.example"
+	// A calendar's CalDAV server, and another host under the same name.
+	calendarServer    = "caldav.calendars.example"
+	calendarElsewhere = "p07-caldav.calendars.example"
 )
 
 // world stands in for the internet. One server answers as every host, and every connection
@@ -61,7 +64,7 @@ func newWorld(t *testing.T) *world {
 
 	// An authority of the test's own, and a certificate from it for every host there is.
 	authority, authorityKey := certificate(t, nil, nil, "the tests' authority")
-	names := []string{shop, cdn, tracker}
+	names := []string{shop, cdn, tracker, calendarServer, calendarElsewhere}
 	for _, d := range destinations {
 		names = append(names, d.host)
 	}

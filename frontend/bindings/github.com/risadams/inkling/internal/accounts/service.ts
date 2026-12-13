@@ -341,6 +341,14 @@ export function OpenMessage(name: string, threadID: string, messageID: string, v
 }
 
 /**
+ * OpenServerHelp opens, in the user's browser, the page where users of an address's provider
+ * make an app password: only that page, from Inkling's own list, and nothing the page gives.
+ */
+export function OpenServerHelp(address: string): $CancellablePromise<void> {
+    return $Call.ByID(2123257047, address);
+}
+
+/**
  * Original fetches every line of a message's header, as it came, for the user to read: who
  * handed it on, and what the servers on the way said of it. The store keeps only the lines
  * Inkling uses, so this asks Gmail.

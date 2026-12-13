@@ -28,14 +28,16 @@
   import type { Template } from './lib/templates'
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
+  import ImapForm from './lib/ImapForm.svelte'
   import type { Command } from './lib/palette'
 
   let {
     accounts,
     changed,
     editClient,
+    hasClient = true,
     version,
-  }: { accounts: Status[]; changed: () => void; editClient: () => void; version: Promise<string> } = $props()
+  }: { accounts: Status[]; changed: () => void; editClient: () => void; version: Promise<string>; hasClient?: boolean } = $props()
 
   const inks = INKS
 
@@ -63,6 +65,17 @@
       if (signing === call) signing = null
       changed()
     }
+  }
+
+  // Adding an account: the choice of Google or another provider, then, for another, its form.
+  let adding = $state(false)
+  let imapOpen = $state(false)
+
+  function addedOverIMAP(account: Status) {
+    chosen = account.name
+    adding = false
+    imapOpen = false
+    changed()
   }
 
   function stopSigningIn() {
@@ -767,7 +780,7 @@
     if (!selected.needsSignIn && selected.stage === 'done') list.push({ label: 'Check for new mail', run: () => void checkNow(selected.name) })
     list.push(
       { label: 'Accounts and settings', run: () => ((settingsOpen = true), (calendarOpen = false)) },
-      { label: 'Add an account', run: () => void signIn() },
+      { label: 'Add an account', run: () => (adding = true) },
       { label: 'Keyboard shortcuts', keys: '?', run: () => (helping = true) },
     )
     return list
@@ -851,7 +864,7 @@
             >
           {/each}
           {#if accounts.length > 0}
-            <button class="rail-button add-account" aria-label="Add account" title="Add account" disabled={signing !== null} onclick={() => signIn()}><Icon name="plus" size={18} /></button>
+            <button class="rail-button add-account" aria-label="Add account" title="Add account" disabled={signing !== null} onclick={() => (adding = true)}><Icon name="plus" size={18} /></button>
           {/if}
         </div>
 
@@ -908,13 +921,17 @@
           {/if}
           {#if removeFailed}<p class="problem small pad" role="alert">{removeFailed}</p>{/if}
 
-          {#if signing || accounts.length === 0 || signingFailed}
+          {#if signing || accounts.length === 0 || signingFailed || adding}
             <div class="add">
               {#if signing}
                 <p class="small" role="status">Finish signing in in your browser. Inkling is waiting for it.</p>
                 <button class="quiet" onclick={stopSigningIn}>Stop waiting</button>
-              {:else if accounts.length === 0}
-                <button class="primary" onclick={() => signIn()}>Sign in with Google</button>
+              {:else if imapOpen}
+                <ImapForm added={addedOverIMAP} cancel={() => ((imapOpen = false), (adding = false))} />
+              {:else}
+                {#if hasClient}<button class="primary" onclick={() => ((adding = false), void signIn())}>Sign in with Google</button>{/if}
+                <button class="quiet" onclick={() => (imapOpen = true)}>Other mail (IMAP)</button>
+                {#if adding && accounts.length > 0}<button class="link" onclick={() => (adding = false)}>Cancel</button>{/if}
               {/if}
               {#if signingFailed}<p class="problem small" role="alert">{signingFailed}</p>{/if}
             </div>
@@ -940,7 +957,7 @@
                 {#if account.bodies}<dt>Messages</dt><dd>{count(account.bodiesKept)} / {count(account.bodies)}</dd>{/if}
                 {#if account.checked}<dt>Checked</dt><dd>{when(account.checked)}</dd>{/if}
               </dl>
-              {#if !account.needsSignIn}
+              {#if !account.needsSignIn && account.kind !== 'imap'}
                 {#each EXTRAS as x (x.extra)}
                   {@const failure = turnFailed[`${account.name} ${x.extra}`]}
                   <div class="from-google small">
@@ -980,14 +997,16 @@
               {/if}
               <div class="actions">
                 {#if removing === account.name}
-                  <p class="small">Remove {account.email}? Inkling signs it out with Google and deletes its mail from this computer.</p>
+                  <p class="small">
+                    Remove {account.email}? Inkling {account.kind === 'imap' ? 'forgets its app password' : 'signs it out with Google'} and deletes its mail from this computer.
+                  </p>
                   <button class="quiet" onclick={() => remove(account.name)}>Remove</button>
                   <button class="quiet" onclick={() => (removing = '')}>Keep</button>
                 {:else}
                   {#if !account.needsSignIn && account.stage === 'done'}
                     <button class="quiet" onclick={() => checkNow(account.name)}>Check now</button>
                   {/if}
-                  {#if !account.needsSignIn}
+                  {#if !account.needsSignIn && account.kind !== 'imap'}
                     <button
                       class="quiet"
                       onclick={() => check(account.name)}

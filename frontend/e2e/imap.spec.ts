@@ -1,0 +1,95 @@
+import { CLIENT, account, listing } from './helpers'
+import { expect, test } from './support'
+
+// A provider Inkling knows, as Go's ServerFor gives it. Made up, and plainly so.
+const KNOWN = { provider: 'Example Mail', host: 'imap.mail.example', help: 'https://help.mail.example/app-passwords', elsewhere: '' }
+const imap = (over = {}) => account({ name: 'a9876543210', email: 'someone@mail.example', kind: 'imap', quota: { background: 0, foreground: 0, limit: 0, average: 0 }, ...over })
+
+test('adds mail at another provider over IMAP, with no Google client', async ({ page, open, errors, outside }) => {
+  let accounts: unknown[] = []
+  const backend = await open({
+    'accounts.State': () => ({ client: '', accounts }),
+    'accounts.ServerFor': (address: unknown) => (String(address).endsWith('@mail.example') ? KNOWN : { provider: '', host: '', help: '', elsewhere: '' }),
+    'accounts.OpenServerHelp': () => undefined,
+    'accounts.AddIMAP': () => {
+      accounts = [imap({ stage: 'done' })]
+      return accounts[0]
+    },
+    'accounts.List': () => listing([]),
+  })
+  await page.getByRole('button', { name: 'Other mail (IMAP)' }).click()
+  const form = page.getByRole('form', { name: 'Add an account over IMAP' })
+  const add = form.getByRole('button', { name: 'Add the account' })
+  await expect(add).toBeDisabled()
+
+  // The server of a provider Inkling knows is filled in, and its help is a button away.
+  await form.getByLabel('Email address').fill('someone@mail.example')
+  await form.getByLabel('Email address').blur()
+  await expect(form.getByLabel('IMAP server')).toHaveValue('imap.mail.example')
+  await expect(form).toContainText('in your Example Mail account settings')
+  await form.getByRole('button', { name: 'How to make one' }).click()
+  expect(backend.calls).toContainEqual(['accounts.OpenServerHelp', 'someone@mail.example'])
+
+  await form.getByLabel('App password').fill('fake-app-password')
+  await add.click()
+  expect(backend.calls).toContainEqual(['accounts.AddIMAP', 'someone@mail.example', 'fake-app-password', 'imap.mail.example'])
+  // Added, the mailbox shows it.
+  await expect(page.getByRole('heading', { name: 'someone@mail.example' })).toBeVisible()
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('says why an address is added another way, and what the server said', async ({ page, open, errors }) => {
+  await open({
+    'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' })] },
+    'accounts.List': () => listing([]),
+    'accounts.ServerFor': (address: unknown) =>
+      String(address).endsWith('@elsewhere.example')
+        ? { provider: 'Elsewhere', host: '', help: '', elsewhere: 'Add an Elsewhere account with its own sign-in.' }
+        : { provider: '', host: '', help: '', elsewhere: '' },
+    'accounts.AddIMAP': () => {
+      throw new Error("the server didn't accept that address and app password")
+    },
+  })
+  // From the mailbox, the add button offers Google and other mail.
+  await page.getByRole('button', { name: 'Add account' }).click()
+  await expect(page.getByRole('button', { name: 'Sign in with Google' })).toBeVisible()
+  await page.getByRole('button', { name: 'Other mail (IMAP)' }).click()
+  const form = page.getByRole('form', { name: 'Add an account over IMAP' })
+
+  await form.getByLabel('Email address').fill('someone@elsewhere.example')
+  await form.getByLabel('Email address').blur()
+  await expect(form.getByRole('alert')).toHaveText('Add an Elsewhere account with its own sign-in.')
+  await expect(form.getByRole('button', { name: 'Add the account' })).toBeDisabled()
+
+  // A provider Inkling doesn't know: the user gives the server, and no help is offered.
+  await form.getByLabel('Email address').fill('someone@example.org')
+  await form.getByLabel('Email address').blur()
+  await expect(form.getByRole('button', { name: 'How to make one' })).toHaveCount(0)
+  await form.getByLabel('App password').fill('wrong')
+  await form.getByLabel('IMAP server').fill('imap.example.org')
+  await form.getByRole('button', { name: 'Add the account' }).click()
+  await expect(form.getByRole('alert')).toContainText("the server didn't accept that address and app password")
+
+  await form.getByRole('button', { name: 'Cancel' }).click()
+  await expect(form).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('offers nothing only Google has for an IMAP account', async ({ page, open, errors }) => {
+  await open({
+    'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' }), imap({ stage: 'done' })] },
+    'accounts.List': () => listing([]),
+  })
+  await page.getByRole('button', { name: 'Accounts and settings' }).click()
+  const settings = page.getByRole('region', { name: 'Accounts and settings' })
+  const google = settings.getByRole('group', { name: 'user@example.com', exact: true })
+  const other = settings.getByRole('group', { name: 'someone@mail.example', exact: true })
+  await expect(google.getByRole('button', { name: 'Check access' })).toBeVisible()
+  await expect(google.getByRole('checkbox')).toHaveCount(4)
+  await expect(other.getByRole('button', { name: 'Check access' })).toHaveCount(0)
+  await expect(other.getByRole('checkbox')).toHaveCount(0)
+  await other.getByRole('button', { name: 'Remove…' }).click()
+  await expect(other).toContainText('Inkling forgets its app password and deletes its mail from this computer.')
+  expect(errors).toEqual([])
+})

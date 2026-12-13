@@ -245,3 +245,17 @@ func TestServerForAnAddress(t *testing.T) {
 		t.Errorf("a provider Inkling doesn't know: %+v", k)
 	}
 }
+
+func TestOpeningWhereAppPasswordsAreMade(t *testing.T) {
+	var opened []string
+	s := New(Options{Folder: t.TempDir(), Keys: keychain.NewMemory(), Open: func(address string) error { opened = append(opened, address); return nil }})
+	if err := s.OpenServerHelp("someone@example.org"); err == nil {
+		t.Error("a provider Inkling doesn't know")
+	}
+	if len(opened) != 0 {
+		t.Errorf("opened %v", opened)
+	}
+	if err := s.openHelp(Server{Provider: "Example", Help: "https://help.example/app-passwords"}); err != nil || !slices.Equal(opened, []string{"https://help.example/app-passwords"}) {
+		t.Errorf("opened %v %v", opened, err)
+	}
+}

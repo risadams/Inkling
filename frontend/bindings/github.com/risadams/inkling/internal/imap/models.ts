@@ -35,4 +35,9 @@ export interface Known {
      * Elsewhere says why the address isn't added over IMAP, when it isn't: "" when it is.
      */
     "elsewhere": string;
+
+    /**
+     * Microsoft says the address is Microsoft's, added with Sign in with Microsoft.
+     */
+    "microsoft": boolean;
 }

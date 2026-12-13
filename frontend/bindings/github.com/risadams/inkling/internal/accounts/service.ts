@@ -501,6 +501,15 @@ export function SaveEvent(e: calendar$0.Event): $CancellablePromise<string> {
 }
 
 /**
+ * SaveMicrosoft keeps the application ID of the app the user registered in Microsoft Entra,
+ * for Microsoft sign-ins from now on. It has no secret: a desktop app's registration is a
+ * public client. Accounts that signed in through another keep working until they sign in again.
+ */
+export function SaveMicrosoft(id: string): $CancellablePromise<void> {
+    return $Call.ByID(3858327022, id);
+}
+
+/**
  * SaveSettings saves a settings file the page wrote, where the user chooses, which they are
  * asked first. It holds the page's settings only, and Go keeps nothing of it: no account, no
  * key and no mail are in it. It gives where it was saved, or "" when the user decided not to.
@@ -596,6 +605,16 @@ export function ShowLabels(name: string, on: boolean): $CancellablePromise<$mode
  */
 export function SignIn(hint: string): $CancellablePromise<$models.Status> {
     return $Call.ByID(773125153, hint);
+}
+
+/**
+ * SignInMicrosoft adds a Microsoft account, or signs one in again: work, school or personal,
+ * in the user's browser, through their Entra registration. Its mail comes over IMAP and goes
+ * over SMTP, with tokens (ADR 0015). Both servers are tried before anything is kept, as an
+ * organisation can turn either off for its people.
+ */
+export function SignInMicrosoft(hint: string): $CancellablePromise<$models.Status> {
+    return $Call.ByID(3522687699, hint);
 }
 
 /**

@@ -70,12 +70,25 @@ func TestWhatCantBeKept(t *testing.T) {
 		"Account 1": {Client: client.ID, Refresh: "r"},
 		"../store":  {Client: client.ID, Refresh: "r"},
 		"1":         {Client: "", Refresh: "r"},
+		"4":         {Client: "not-a-client", Refresh: "r"},
 		"2":         {Client: client.ID, Refresh: ""},
 		"3":         {Client: client.ID, Refresh: strings.Repeat("r", keychain.Most)},
 	} {
 		if err := v.PutGrant(account, g); err == nil {
 			t.Errorf("kept the grant for %q", account)
 		}
+	}
+}
+
+// A Microsoft account's grant came from the user's Entra registration (ADR 0015).
+func TestAGrantFromAnEntraRegistration(t *testing.T) {
+	v := New(keychain.NewMemory())
+	g := Grant{Client: "00000000-0000-0000-0000-000000000001", Refresh: "r"}
+	if err := v.PutGrant("1", g); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := v.Grant("1"); err != nil || got.Client != g.Client {
+		t.Errorf("%+v %v", got, err)
 	}
 }
 

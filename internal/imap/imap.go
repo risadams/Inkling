@@ -18,6 +18,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 
 	"github.com/risadams/inkling/internal/door"
+	"github.com/risadams/inkling/internal/xoauth2"
 )
 
 // Config is how to reach one account.
@@ -27,6 +28,9 @@ type Config struct {
 	// User and Password sign in: the account's address, or the name its provider gives, and
 	// an app password.
 	User, Password string
+	// Token, when set, signs User in with an OAuth access token instead of Password, over
+	// XOAUTH2, as Microsoft's servers ask: it gives a token good for a while yet.
+	Token func(ctx context.Context) (string, error)
 	// Window is how far back the position follows messages: the window the store keeps
 	// headers for (ADR 0004).
 	Window time.Duration
@@ -55,7 +59,7 @@ func New(cfg Config) *Provider {
 	return &Provider{cfg: cfg, now: time.Now}
 }
 
-// ErrSignIn is the error for a server that refused the account's name and password.
+// ErrSignIn is the error for a server that refused the account's name and password, or token.
 var ErrSignIn = errors.New("imap: the server refused the name and app password")
 
 // with runs work on the connection, opening it first if it isn't open. The connection is
@@ -103,16 +107,28 @@ func (p *Provider) open(ctx context.Context) error {
 		_ = c.Close()
 		return fmt.Errorf("imap: the server's greeting: %w", err)
 	}
-	if err := c.Login(p.cfg.User, p.cfg.Password).Wait(); err != nil {
+	if err := p.signIn(ctx, c); err != nil {
 		_ = c.Close()
 		var refused *imap.Error
-		if errors.As(err, &refused) && refused.Type == imap.StatusResponseTypeNo {
+		if errors.Is(err, xoauth2.ErrRefused) || errors.As(err, &refused) && refused.Type == imap.StatusResponseTypeNo {
 			return ErrSignIn
 		}
 		return fmt.Errorf("imap: signing in: %w", err)
 	}
 	p.client = c
 	return nil
+}
+
+// signIn signs in with the password, or with a token over XOAUTH2.
+func (p *Provider) signIn(ctx context.Context, c *imapclient.Client) error {
+	if p.cfg.Token == nil {
+		return c.Login(p.cfg.User, p.cfg.Password).Wait()
+	}
+	token, err := p.cfg.Token(ctx)
+	if err != nil {
+		return fmt.Errorf("imap: no token to sign in with: %w", err)
+	}
+	return c.Authenticate(xoauth2.Client(p.cfg.User, token))
 }
 
 // drop closes the connection, if one is open.

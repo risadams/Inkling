@@ -48,7 +48,7 @@
   {:else if readToken}
     <ReadWindow token={readToken} />
   {:else if (known?.client || accounts.length > 0) && !editing && !failed}
-    <Mailbox {accounts} {version} hasClient={!!known?.client} changed={() => void refresh()} editClient={() => (editing = true)} />
+    <Mailbox {accounts} {version} hasClient={!!known?.client} microsoft={known?.microsoft ?? ''} changed={() => void refresh()} editClient={() => (editing = true)} />
   {:else}
     <header>
       <Mark />
@@ -70,6 +70,8 @@
     {:else}
       <ClientSetup
         current={known.client}
+        microsoft={known.microsoft}
+        changed={() => void refresh()}
         saved={() => {
           editing = false
           void refresh()

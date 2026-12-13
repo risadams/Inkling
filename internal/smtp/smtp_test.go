@@ -21,6 +21,8 @@ import (
 
 	"github.com/emersion/go-sasl"
 	"github.com/emersion/go-smtp"
+
+	"github.com/risadams/inkling/internal/xoauth2"
 )
 
 // Plainly made up.
@@ -41,8 +43,19 @@ type sent struct {
 
 type session struct{ s *sent }
 
-func (x session) AuthMechanisms() []string { return []string{sasl.Plain} }
-func (x session) Auth(string) (sasl.Server, error) {
+func (x session) AuthMechanisms() []string { return []string{sasl.Plain, xoauth2.Mechanism} }
+func (x session) Auth(mech string) (sasl.Server, error) {
+	if mech == xoauth2.Mechanism {
+		return xoauth2.Server(func(name, token string) error {
+			if name != user || token != "fake-token" {
+				return smtp.ErrAuthFailed
+			}
+			x.s.mu.Lock()
+			x.s.auth = true
+			x.s.mu.Unlock()
+			return nil
+		}), nil
+	}
 	return sasl.NewPlainServer(func(_, name, pass string) error {
 		if name != user || pass != password {
 			return smtp.ErrAuthFailed
@@ -234,5 +247,27 @@ func TestAnEndedContextStopsIt(t *testing.T) {
 	cancel()
 	if err := Send(ctx, cfg, user, []byte(message)); !errors.Is(err, context.Canceled) {
 		t.Errorf("sent with the context ended: %v", err)
+	}
+}
+
+func TestSigningInWithAToken(t *testing.T) {
+	s, cfg := server(t, true)
+	cfg.Password = ""
+	cfg.Token = func(context.Context) (string, error) { return "fake-token", nil }
+	if err := Send(t.Context(), cfg, user, []byte(message)); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	if len(s.to) != 5 {
+		t.Errorf("to %v", s.to)
+	}
+	s.mu.Unlock()
+	cfg.Token = func(context.Context) (string, error) { return "stale-token", nil }
+	if err := Check(t.Context(), cfg); !errors.Is(err, ErrSignIn) {
+		t.Errorf("a token turned down: %v", err)
+	}
+	cfg.Token = func(context.Context) (string, error) { return "", errors.New("no grant") }
+	if err := Check(t.Context(), cfg); err == nil || !strings.Contains(err.Error(), "no grant") {
+		t.Errorf("no token: %v", err)
 	}
 }

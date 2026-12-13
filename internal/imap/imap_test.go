@@ -14,9 +14,11 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-imap/v2/imapserver"
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
+	"github.com/emersion/go-sasl"
 
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/mail"
+	"github.com/risadams/inkling/internal/xoauth2"
 )
 
 // The account the tests sign in to, and its app password: plainly made up.
@@ -34,13 +36,33 @@ type world struct {
 	now     time.Time
 }
 
+// tokenSession lets the account sign in with the token "fake-token" too, over XOAUTH2, as
+// Microsoft's servers ask.
+type tokenSession struct{ movingSession }
+
+// movingSession is what the in-memory server's sessions do, of what the tests' server offers.
+type movingSession interface {
+	imapserver.Session
+	imapserver.SessionMove
+}
+
+func (x tokenSession) AuthenticateMechanisms() []string { return []string{xoauth2.Mechanism} }
+func (x tokenSession) Authenticate(string) (sasl.Server, error) {
+	return xoauth2.Server(func(name, token string) error {
+		if name != user || token != "fake-token" {
+			return imapserver.ErrAuthFailed
+		}
+		return x.Login(user, password)
+	}), nil
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	memory := imapmemserver.New()
 	memory.AddUser(imapmemserver.NewUser(user, password))
 	server := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return memory.NewSession(), nil, nil
+			return tokenSession{memory.NewSession().(movingSession)}, nil, nil
 		},
 		InsecureAuth: true, // the door does TLS; here the connection is to this machine
 		Caps:         imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapSpecialUse: {}, imap.CapCreateSpecialUse: {}, imap.CapMove: {}},
@@ -395,7 +417,7 @@ func TestKnownProviders(t *testing.T) {
 	if k, ok := ForDomain("gmail.com"); !ok || k.Elsewhere == "" || k.Host != "" {
 		t.Errorf("Gmail is added another way: %+v", k)
 	}
-	if k, ok := ForDomain("outlook.com"); !ok || k.Elsewhere == "" {
+	if k, ok := ForDomain("outlook.com"); !ok || k.Elsewhere == "" || !k.Microsoft {
 		t.Errorf("Microsoft is added another way: %+v", k)
 	}
 	known["mail.example"] = Known{Provider: "Example", Host: "imap.mail.example"}
@@ -408,5 +430,20 @@ func TestKnownProviders(t *testing.T) {
 	}
 	if _, ok := Lookup("no address"); ok {
 		t.Error("not an address")
+	}
+}
+
+func TestSigningInWithAToken(t *testing.T) {
+	w := newWorld(t)
+	w.put("INBOX", 1, first)
+	p := w.provider("")
+	p.cfg.Token = func(context.Context) (string, error) { return "fake-token", nil }
+	if refs, _, err := p.List(t.Context(), mail.Query{Label: inbox}, ""); err != nil || len(refs) != 1 {
+		t.Errorf("signed in with a token: %v %v", refs, err)
+	}
+	stale := w.provider("")
+	stale.cfg.Token = func(context.Context) (string, error) { return "stale-token", nil }
+	if _, err := stale.Labels(t.Context()); !errors.Is(err, ErrSignIn) {
+		t.Errorf("a token turned down: %v", err)
 	}
 }

@@ -12,6 +12,8 @@ type Known struct {
 	Help     string `json:"help"`     // where to make an app password; "" when Inkling knows none
 	// Elsewhere says why the address isn't added over IMAP, when it isn't: "" when it is.
 	Elsewhere string `json:"elsewhere"`
+	// Microsoft says the address is Microsoft's, added with Sign in with Microsoft.
+	Microsoft bool `json:"microsoft"`
 }
 
 // known is the providers Inkling knows, by the domain of their addresses.
@@ -28,7 +30,7 @@ func init() {
 	add(Known{Provider: "Yahoo", Host: "imap.mail.yahoo.com", SMTP: "smtp.mail.yahoo.com", SMTPPort: 465, Help: "https://help.yahoo.com/kb/SLN4075.html"}, "yahoo.com", "ymail.com", "rocketmail.com")
 	add(Known{Provider: "AOL", Host: "imap.aol.com", SMTP: "smtp.aol.com", SMTPPort: 465}, "aol.com")
 	add(Known{Provider: "Google", Elsewhere: "Add a Google account with Sign in with Google: Inkling reads Gmail through Google's own API."}, "gmail.com", "googlemail.com")
-	add(Known{Provider: "Microsoft", Elsewhere: "Microsoft accounts sign in to IMAP with OAuth only, which Inkling doesn't offer yet."}, "outlook.com", "hotmail.com", "live.com", "msn.com")
+	add(Known{Provider: "Microsoft", Microsoft: true, Elsewhere: "Add a Microsoft account with Sign in with Microsoft: its servers take no app passwords."}, "outlook.com", "hotmail.com", "live.com", "msn.com")
 }
 
 // Lookup gives what Inkling knows of the provider of an address, if anything.

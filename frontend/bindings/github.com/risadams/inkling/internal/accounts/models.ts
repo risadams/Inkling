@@ -264,6 +264,11 @@ export interface State {
      * Client is the ID of the OAuth client sign-ins use, or "" when the user has given none.
      */
     "client": string;
+
+    /**
+     * Microsoft is the application ID of the user's Entra registration, or "" for none.
+     */
+    "microsoft": string;
     "accounts": Status[] | null;
 }
 

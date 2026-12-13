@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,7 +34,9 @@ import (
 	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
+	"github.com/risadams/inkling/internal/signin"
 	"github.com/risadams/inkling/internal/store"
+	"github.com/risadams/inkling/internal/xoauth2"
 )
 
 // The IMAP account the tests add, and its app password: plainly made up.
@@ -54,6 +57,45 @@ type mailServer struct {
 	dialed  []string   // the host:port each connection was opened to
 	allowed [][]string // each set of servers the door was told of
 	sent    []string   // what the SMTP server was given, as "from to,to: data"
+
+	// For Microsoft accounts: what the service reaches over HTTP, and its browser.
+	http   Doer
+	listen func() (signin.Answer, error)
+	open   func(string) error
+	tokens map[string]bool // the access tokens the servers take
+}
+
+// Doer sends a request, as the service's HTTP client does.
+type Doer interface {
+	Do(*http.Request) (*http.Response, error)
+}
+
+func (m *mailServer) tokenGood(token string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.tokens[token]
+}
+
+// tokenSession lets the account sign in to IMAP with a token too, over XOAUTH2.
+type tokenSession struct {
+	movingSession
+	m *mailServer
+}
+
+// movingSession is what the in-memory server's sessions do, of what the tests' server offers.
+type movingSession interface {
+	imapserver.Session
+	imapserver.SessionMove
+}
+
+func (x tokenSession) AuthenticateMechanisms() []string { return []string{xoauth2.Mechanism} }
+func (x tokenSession) Authenticate(string) (sasl.Server, error) {
+	return xoauth2.Server(func(name, token string) error {
+		if name != imapUser || !x.m.tokenGood(token) {
+			return imapserver.ErrAuthFailed
+		}
+		return x.Login(imapUser, imapPassword)
+	}), nil
 }
 
 // smtpSession is the test SMTP server's side of one connection.
@@ -64,8 +106,17 @@ type smtpSession struct {
 	recipients []string
 }
 
-func (x *smtpSession) AuthMechanisms() []string { return []string{sasl.Plain} }
-func (x *smtpSession) Auth(string) (sasl.Server, error) {
+func (x *smtpSession) AuthMechanisms() []string { return []string{sasl.Plain, xoauth2.Mechanism} }
+func (x *smtpSession) Auth(mech string) (sasl.Server, error) {
+	if mech == xoauth2.Mechanism {
+		return xoauth2.Server(func(name, token string) error {
+			if name != imapUser || !x.m.tokenGood(token) {
+				return smtp.ErrAuthFailed
+			}
+			x.signedIn = true
+			return nil
+		}), nil
+	}
 	return sasl.NewPlainServer(func(_, name, pass string) error {
 		if name != imapUser || pass != imapPassword {
 			return smtp.ErrAuthFailed
@@ -103,7 +154,7 @@ func (m *mailServer) startSMTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: smtpServer}, DNSNames: []string{smtpServer},
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: smtpServer}, DNSNames: []string{smtpServer, microsoftSMTP, microsoftPersonalSMTP},
 		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 		IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
@@ -137,9 +188,10 @@ func newMailServer(t *testing.T) *mailServer {
 	t.Helper()
 	memory := imapmemserver.New()
 	memory.AddUser(imapmemserver.NewUser(imapUser, imapPassword))
+	m := &mailServer{http: newGoogle()}
 	server := imapserver.New(&imapserver.Options{
 		NewSession: func(*imapserver.Conn) (imapserver.Session, *imapserver.GreetingData, error) {
-			return memory.NewSession(), nil, nil
+			return tokenSession{memory.NewSession().(movingSession), m}, nil, nil
 		},
 		InsecureAuth: true,
 		Caps:         imap.CapSet{imap.CapIMAP4rev1: {}, imap.CapSpecialUse: {}, imap.CapMove: {}},
@@ -150,7 +202,7 @@ func newMailServer(t *testing.T) *mailServer {
 	}
 	go func() { _ = server.Serve(l) }()
 	t.Cleanup(func() { _ = server.Close() })
-	m := &mailServer{address: l.Addr().String()}
+	m.address = l.Addr().String()
 	m.startSMTP(t)
 
 	conn, err := net.Dial("tcp", m.address)
@@ -189,7 +241,7 @@ func (m *mailServer) imapService(t *testing.T, folder string, keys keychain.Keyc
 	t.Helper()
 	var allowed []string
 	s := New(Options{
-		Folder: folder, Keys: keys, HTTP: newGoogle(),
+		Folder: folder, Keys: keys, HTTP: m.http, Listen: m.listen, Open: m.open,
 		Now:       time.Now,
 		IMAPEvery: 50 * time.Millisecond,
 		Retry:     50 * time.Millisecond,

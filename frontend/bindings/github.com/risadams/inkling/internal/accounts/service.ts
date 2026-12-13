@@ -528,6 +528,13 @@ export function OpenAttachment(name: string, threadID: string, messageID: string
 }
 
 /**
+ * OpenGooglePage opens one of the pages the setup screen's steps name, by its name there.
+ */
+export function OpenGooglePage(name: string): $CancellablePromise<void> {
+    return $Call.ByID(4051754747, name);
+}
+
+/**
  * OpenIn opens a conversation as Open does, in one view of several: a window of its own shows
  * one, by a name of its own, and opening a conversation in one view closes the frames of the
  * one before in that view alone. The main window's view is "".

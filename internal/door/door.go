@@ -1,8 +1,8 @@
 // Package door is Inkling's one way out to the network (ADR 0008).
 //
 // Every request Inkling makes goes out through a Door, and a Door lets a request out only to
-// a host on its list: Google's, for signing in and for mail and calendars, and GitHub's, for
-// the update check. The list is in this file, so adding a host is a change anyone can
+// a host on its list: Google's, for signing in and for mail and calendars; GitHub's, for the
+// update check; and keys.openpgp.org, for a key the user looks up. The list is in this file, so adding a host is a change anyone can
 // review. Two things go anywhere else, each under rules of its own: the pictures in a message,
 // once the user has allowed them (ADR 0007), and the one request that unsubscribes from a
 // mailing list in one click, when the user asks (ADR 0011, OneClick).
@@ -53,6 +53,7 @@ var destinations = []destination{
 	{"tasks.googleapis.com", "the user's Google Tasks, once the user turns them on (ADR 0013)"},
 	{"login.microsoftonline.com", "signing in to Microsoft for an account's mail over IMAP and SMTP: trading the browser's answer for tokens and renewing them (ADR 0015)"},
 	{"api.github.com", "asking GitHub which release of Inkling is the latest"},
+	{"keys.openpgp.org", "finding the OpenPGP key of one address, when the user asks (ADR 0017)"},
 }
 
 const (

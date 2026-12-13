@@ -223,6 +223,52 @@ func (s *Service) ImportPGPKeys(ctx context.Context, name, text string) (Importe
 	return n, nil
 }
 
+// LookUpPGPKey asks keys.openpgp.org for the key of one address, when the user asks, and keeps
+// it as imported (ADR 0017). It is kept only if it is one public key, for that address, that
+// mail can be encrypted to. keyserver.ErrNotFound says there is none.
+func (s *Service) LookUpPGPKey(ctx context.Context, name, address string) (TheirPGPKey, error) {
+	db, _, err := s.keysOf(name)
+	if err != nil {
+		return TheirPGPKey{}, err
+	}
+	if s.o.KeyServer == nil {
+		return TheirPGPKey{}, errors.New("there is no way to look keys up")
+	}
+	address = strings.ToLower(strings.TrimSpace(address))
+	found, err := s.o.KeyServer(ctx, address)
+	if err != nil {
+		return TheirPGPKey{}, err
+	}
+	keys, err := pgp.Read(found)
+	now := s.o.Now()
+	switch {
+	case err != nil || len(keys) != 1 || keys[0].Secret():
+		return TheirPGPKey{}, errors.New("keys.openpgp.org's answer isn't one public key")
+	case !keys[0].For(address):
+		return TheirPGPKey{}, fmt.Errorf("the key keys.openpgp.org gave isn't for %s", address)
+	case !keys[0].CanEncrypt(now):
+		return TheirPGPKey{}, fmt.Errorf("the key keys.openpgp.org gave for %s is expired or revoked", address)
+	}
+	public, err := keys[0].Public()
+	if err != nil {
+		return TheirPGPKey{}, err
+	}
+	kept := store.TheirKey{Address: address, Fingerprint: keys[0].Fingerprint(), Public: public, Trust: store.Imported, Seen: now}
+	if err := db.KeepTheirKey(ctx, kept); err != nil {
+		return TheirPGPKey{}, err
+	}
+	all, err := s.PGPKeys(ctx, name)
+	if err != nil {
+		return TheirPGPKey{}, err
+	}
+	for _, k := range all.Theirs {
+		if k.Address == address && k.Fingerprint == kept.Fingerprint {
+			return k, nil
+		}
+	}
+	return TheirPGPKey{}, errors.New("the key found wasn't kept")
+}
+
 // ExportPGPKey gives one of the account's keys, armored: its public half, or, with secret, the
 // whole key under its passphrase, which the page asks about first (ADR 0017). Other people's
 // keys export their public half.

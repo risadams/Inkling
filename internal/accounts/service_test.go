@@ -176,6 +176,7 @@ type rig struct {
 	oneClick func(ctx context.Context, address string) error
 	openFile func(string) error
 	notify   func(email string, arrived []store.Header)
+	keyFound func(ctx context.Context, address string) ([]byte, error)
 }
 
 func newRig(t *testing.T) *rig {
@@ -217,6 +218,7 @@ func (r *rig) service(t *testing.T) *Service {
 		PickSettingsFile: r.pickJSON,
 		OneClick:         r.oneClick,
 		Notify:           r.notify,
+		KeyServer:        r.keyFound,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

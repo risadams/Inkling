@@ -68,6 +68,12 @@ test('makes a key in Settings, offers to save it, and verifies and imports other
     },
     'accounts.ImportPGPKeys': () => ({ own: 0, theirs: 1 }),
     'accounts.LockPGPKeys': () => undefined,
+    'accounts.LookUpPGPKey': (_name: unknown, address: unknown) => {
+      if (address !== 'dan@example.test') throw new Error('keys.openpgp.org has no key for that address')
+      const k = { address: 'dan@example.test', fingerprint: 'D'.repeat(40), trust: 'imported', mutual: false, seen: new Date(2026, 11, 13).toISOString(), usable: true }
+      theirs = [...theirs, k]
+      return k
+    },
   })
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Encryption', exact: true }).click()
@@ -105,6 +111,16 @@ test('makes a key in Settings, offers to save it, and verifies and imports other
   await keys.getByRole('button', { name: 'Import' }).click()
   await expect(keys.getByRole('status')).toHaveText('Imported 1 for other people.')
 
+  // Looked up on keys.openpgp.org, one address at a time.
+  await keys.getByLabel('Address to look up').fill('erin@example.test')
+  await keys.getByRole('button', { name: 'Look up' }).click()
+  await expect(keys.getByRole('alert')).toContainText('keys.openpgp.org has no key for that address')
+  await keys.getByLabel('Address to look up').fill('dan@example.test')
+  await keys.getByRole('button', { name: 'Look up' }).click()
+  await expect(keys.getByRole('status')).toContainText('Found DDDD DDDD DDDD DDDD for dan@example.test on keys.openpgp.org')
+  await expect(others).toContainText('dan@example.test')
+  await expect(keys.getByLabel('Address to look up')).toHaveValue('')
+
   await page.getByRole('button', { name: 'Lock now' }).click()
   expect(backend.calls).toContainEqual(['accounts.LockPGPKeys'])
 
@@ -115,15 +131,21 @@ test('makes a key in Settings, offers to save it, and verifies and imports other
 test('encrypts a message to people who asked for it, says who has no key, and unlocks the key to sign', async ({ page, open, errors, outside }) => {
   await page.addInitScript(() => window === window.top && localStorage.setItem('inkling.send.hold', '0')) // sent at once
   let locked = true
+  const found: string[] = []
   const backend = await open({
     'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
     'accounts.List': () => listing([conversation(1)]),
     'accounts.Identities': () => [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }],
     'accounts.SaveDraft': () => 'r-1',
     'accounts.Send': () => ({}),
+    'accounts.LookUpPGPKey': (_name: unknown, address: unknown) => {
+      if (address !== 'dan@example.test') throw new Error('keys.openpgp.org has no key for that address')
+      found.push('dan@example.test')
+      return {}
+    },
     'accounts.PGPFor': (_name: unknown, to: unknown) => {
       const list = to as string[]
-      const missing = list.filter((a) => a !== 'ben@example.test')
+      const missing = list.filter((a) => a !== 'ben@example.test' && !found.includes(a))
       return { key: FP, locked, missing, mutual: list.length > 0 && missing.length === 0 }
     },
     'accounts.UnlockPGPKey': (_name: unknown, _fp: unknown, passphrase: unknown) => {
@@ -154,6 +176,13 @@ test('encrypts a message to people who asked for it, says who has no key, and un
   await compose.getByLabel('To').fill('ben@example.test, carol@example.test')
   await expect(sealing.getByRole('alert')).toContainText('No key for carol@example.test')
   await expect(send).toBeDisabled()
+  // Looked up: Dan has one, Carol none.
+  await compose.getByLabel('To').fill('ben@example.test, carol@example.test, dan@example.test')
+  await expect(sealing.getByRole('alert')).toContainText('No key for carol@example.test, dan@example.test')
+  await sealing.getByRole('button', { name: 'Look up on keys.openpgp.org' }).click()
+  await expect(sealing.getByRole('status')).toContainText('Found a key for dan@example.test. None for carol@example.test (')
+  await expect(sealing.getByRole('status')).toContainText('keys.openpgp.org has no key for that address).')
+  await expect(sealing.getByRole('alert')).toContainText(/No key for carol@example.test:/)
   await compose.getByLabel('To').fill('ben@example.test')
   await expect(sealing.getByRole('alert')).toHaveCount(0)
 

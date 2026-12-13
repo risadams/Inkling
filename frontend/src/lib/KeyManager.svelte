@@ -100,6 +100,16 @@
       told = parts.length ? `Imported ${parts.join(' and ')}.` : 'There was no key in it to import.'
     })
 
+  // Looking someone's key up on keys.openpgp.org: asked for one address at a time, and only
+  // then, as the request tells keys.openpgp.org whom the user writes to (ADR 0017).
+  let lookFor = $state('')
+  const lookUp = () =>
+    act(async () => {
+      const k = await Accounts.LookUpPGPKey(account, lookFor)
+      lookFor = ''
+      told = `Found ${shortKey(k.fingerprint)} for ${k.address} on keys.openpgp.org, and kept it. Compare its fingerprint with them to verify it.`
+    })
+
   // Someone else's key: verified once compared, or forgotten.
   let verifying = $state('')
   const id = (k: TheirPGPKey) => `${k.address} ${k.fingerprint}`
@@ -231,6 +241,16 @@
     class="import"
     onsubmit={(e) => {
       e.preventDefault()
+      void lookUp()
+    }}
+  >
+    <input type="email" aria-label="Address to look up" placeholder="Someone's address, to look their key up on keys.openpgp.org" bind:value={lookFor} disabled={busy} />
+    <button class="quiet" disabled={busy || !lookFor.includes('@')}>Look up</button>
+  </form>
+  <form
+    class="import"
+    onsubmit={(e) => {
+      e.preventDefault()
       void importKeys()
     }}
   >
@@ -299,6 +319,11 @@
     color: var(--accent);
   }
   .make,
+  .import input {
+    flex: 1;
+    min-width: 0;
+    max-width: 520px;
+  }
   .import {
     display: flex;
     flex-wrap: wrap;

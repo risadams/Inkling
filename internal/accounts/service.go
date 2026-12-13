@@ -78,6 +78,9 @@ type Options struct {
 	Calendars       func() caldav.Client
 	CalendarServers func(hosts ...string)
 	CalDAVServer    func(ctx context.Context, domain string) (string, error)
+	// KeyServer looks up the OpenPGP key of one address, armored, when the user asks:
+	// internal/keyserver's Find, through the door (ADR 0017).
+	KeyServer func(ctx context.Context, address string) ([]byte, error)
 	// SaveAs asks the user where to save a file, suggesting a name: the app's save dialog.
 	// It gives "" when the user decides not to. Required for SaveAttachment.
 	SaveAs func(suggested string) (string, error)

@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/risadams/inkling/internal/accounttest"
+	"github.com/risadams/inkling/internal/keyserver"
 	"github.com/risadams/inkling/internal/pgp"
 	"github.com/risadams/inkling/internal/store"
 )
@@ -166,6 +169,73 @@ func TestAnAccountsOwnPGPKeys(t *testing.T) {
 		}
 		if _, err := s.PGPKeys(ctx, a.Name); err == nil {
 			t.Error("a removed account still lists keys")
+		}
+	})
+}
+
+func TestLookingUpAKey(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		now := accounttest.Now
+		publicKey := func(name, address string) []byte {
+			k, err := pgp.Generate(name, address, []byte("not a real passphrase"), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			public, _ := k.Public()
+			return public
+		}
+		ben, other := publicKey("Ben", "ben@example.test"), publicKey("Someone", "someone@example.test")
+		var asked []string
+		r.keyFound = func(_ context.Context, address string) ([]byte, error) {
+			asked = append(asked, address)
+			switch address {
+			case "ben@example.test":
+				return ben, nil
+			case "liar@example.test":
+				return other, nil
+			case "two@example.test":
+				return append(append([]byte{}, ben...), other...), nil
+			}
+			return nil, keyserver.ErrNotFound
+		}
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		ctx := t.Context()
+
+		got, err := s.LookUpPGPKey(ctx, a.Name, " Ben@Example.test ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Address != "ben@example.test" || got.Trust != store.Imported || !got.Usable || got.Fingerprint == "" {
+			t.Errorf("found %+v", got)
+		}
+		if sealing, _ := s.PGPFor(ctx, a.Name, []string{"ben@example.test"}); len(sealing.Missing) != 0 {
+			t.Errorf("Ben's key, once found, isn't used: %+v", sealing)
+		}
+		if _, err := s.LookUpPGPKey(ctx, a.Name, "nobody@example.test"); !errors.Is(err, keyserver.ErrNotFound) {
+			t.Errorf("no key: %v", err)
+		}
+		if _, err := s.LookUpPGPKey(ctx, a.Name, "liar@example.test"); err == nil || !strings.Contains(err.Error(), "isn't for liar@example.test") {
+			t.Errorf("a key for another address: %v", err)
+		}
+		if _, err := s.LookUpPGPKey(ctx, a.Name, "two@example.test"); err == nil {
+			t.Error("two keys were taken")
+		}
+		keys, _ := s.PGPKeys(ctx, a.Name)
+		if len(keys.Theirs) != 1 {
+			t.Errorf("kept %+v", keys.Theirs)
+		}
+		if strings.Join(asked, ",") != "ben@example.test,nobody@example.test,liar@example.test,two@example.test" {
+			t.Errorf("asked for %v", asked)
 		}
 	})
 }

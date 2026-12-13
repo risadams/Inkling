@@ -163,6 +163,26 @@
     }
   }
   const sealBlocks = $derived(missing.length > 0 || needsUnlock)
+  // Their keys, looked up on keys.openpgp.org when the user asks: one address at a time.
+  let lookingUp = $state(false)
+  let lookedUp = $state('')
+  async function lookUp() {
+    lookingUp = true
+    lookedUp = ''
+    const found: string[] = []
+    const notFound: string[] = []
+    for (const address of missing) {
+      try {
+        await Accounts.LookUpPGPKey(account, address)
+        found.push(address)
+      } catch (error) {
+        notFound.push(`${address} (${reason(error)})`)
+      }
+    }
+    lookedUp = [found.length && `Found a key for ${found.join(', ')}.`, notFound.length && `None for ${notFound.join(', ')}.`].filter(Boolean).join(' ')
+    lookingUp = false
+    unlocks++
+  }
 
   // The draft as it stands, with the addresses that read as addresses.
   function current(): Draft {
@@ -443,8 +463,11 @@
         {/if}
         {#if missing.length > 0}
           <p class="problem" role="alert">
-            No key for {missing.join(', ')}: they couldn't read it. Import their key in Settings, Encryption, or send it without encrypting.
+            No key for {missing.join(', ')}: they couldn't read it. Look it up, import it in Settings, Encryption, or send it without encrypting.
           </p>
+          <button type="button" class="quiet" disabled={lookingUp} onclick={() => void lookUp()}>{lookingUp ? 'Looking…' : 'Look up on keys.openpgp.org'}</button>
+        {/if}
+        {#if lookedUp}<p class="small" role="status">{lookedUp}</p>
         {/if}
         {#if needsUnlock}
           <span class="unlock">

@@ -1,7 +1,7 @@
 // Settings' sections, and the settings in each by name, for the list down the side and for its
 // search box.
 
-export type SectionId = 'accounts' | 'mail' | 'sending' | 'labels' | 'calendar' | 'people' | 'tasks' | 'keyboard' | 'computer'
+export type SectionId = 'look' | 'accounts' | 'mail' | 'sending' | 'labels' | 'calendar' | 'people' | 'tasks' | 'keyboard' | 'computer'
 
 export interface Section {
   id: SectionId
@@ -11,6 +11,7 @@ export interface Section {
 }
 
 export const SECTIONS: Section[] = [
+  { id: 'look', label: 'Look', kept: 'Kept on this computer and in your settings file' },
   { id: 'accounts', label: 'Accounts', kept: 'Their sign-ins stay on this computer' },
   { id: 'mail', label: 'Mail', kept: 'Kept on this computer and in your settings file' },
   { id: 'sending', label: 'Sending', kept: 'Kept on this computer and in your settings file' },
@@ -32,6 +33,8 @@ export interface Entry {
 }
 
 export const ENTRIES: Entry[] = [
+  { section: 'look', row: 'set-theme', name: 'Theme', hint: 'Ink, Corporate, Phosphor or High Contrast: colours, font and shapes' },
+  { section: 'look', row: 'set-mode', name: 'Light or dark', hint: 'Dark mode, or as this computer is set' },
   { section: 'accounts', row: 'set-add', name: 'Add an account', hint: 'Gmail, Microsoft 365, Outlook.com or other mail over IMAP' },
   { section: 'accounts', row: 'set-accounts', name: 'Contacts and the directory', hint: 'Suggest addresses from Google, for each account' },
   { section: 'accounts', row: 'set-accounts', name: 'Google Tasks', hint: 'Turn on tasks for each account' },

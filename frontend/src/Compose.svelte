@@ -454,8 +454,8 @@
     gap: 6px 8px;
     margin: 0 16px 8px;
     padding: 8px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
   }
   .later .pick {
     display: flex;
@@ -470,7 +470,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--edge);
+    border-left: 1px solid var(--paper-edge);
     background: var(--paper);
   }
   header {
@@ -511,7 +511,7 @@
   }
   .warn {
     margin: 0;
-    color: var(--ochre);
+    color: var(--warning);
   }
   .copies {
     align-self: flex-start;
@@ -541,8 +541,8 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
   }
   .templates ul {
     display: flex;
@@ -579,10 +579,10 @@
     padding: 0;
     border: 0;
     background: none;
-    color: var(--rose);
+    color: var(--accent);
     font-style: italic;
   }
   .link:hover {
-    color: var(--rose-deep);
+    color: var(--link-hover);
   }
 </style>

@@ -493,7 +493,7 @@
   // Whether the calendar is shown, in place of the mail; and the accounts' workings.
   let calendarOpen = $state(false)
   let settingsOpen = $state(false)
-  let section = $state<SectionId>('accounts')
+  let section = $state<SectionId>('look')
   function openSettings(at: SectionId) {
     section = at
     settingsOpen = true
@@ -947,7 +947,7 @@
     gap: 18px;
     padding: 0 14px;
     background: var(--paper-warm);
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .brand {
     display: flex;
@@ -989,10 +989,10 @@
     position: absolute;
     left: 10px;
     right: 10px;
-    bottom: 6px;
-    height: 4px;
-    border-radius: 3px 6px 4px 5px;
-    background: var(--rose);
+    bottom: var(--bar-up);
+    height: var(--bar);
+    border-radius: var(--bar-r);
+    background: var(--accent);
     opacity: 0.85;
   }
   .search {
@@ -1030,8 +1030,8 @@
     min-width: 320px;
     padding: 16px 20px;
     background: var(--paper);
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
     box-shadow: 0 10px 36px rgb(26 22 20 / 18%);
   }
   .help h2 {
@@ -1069,7 +1069,7 @@
     padding: 14px 0;
     overflow-y: auto;
     background: var(--paper-deep);
-    border-right: 1px solid var(--edge);
+    border-right: 1px solid var(--paper-edge);
   }
   .rail-button {
     position: relative;
@@ -1080,17 +1080,17 @@
     height: 40px;
     padding: 0;
     border: 0;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--ink-of);
     color: var(--paper);
     font-size: 17px;
     font-weight: 600;
   }
   .rail-button.shared {
-    --ink-of: var(--rose);
-    border-radius: 12px;
+    --ink-of: var(--accent);
+    border-radius: var(--r-lg);
     background: var(--paper);
-    color: var(--rose);
+    color: var(--accent);
   }
   .rail-button[aria-current='true'] {
     box-shadow:
@@ -1100,7 +1100,7 @@
   .rail-button:hover:not([aria-current='true'], :disabled) {
     box-shadow:
       0 0 0 3px var(--paper-deep),
-      0 0 0 4px var(--edge);
+      0 0 0 4px var(--paper-edge);
   }
   .rail-button.add-account {
     margin-top: auto;
@@ -1124,11 +1124,11 @@
     font: 500 10px/18px var(--mono);
   }
   .badge.rose {
-    background: var(--rose);
+    background: var(--accent);
   }
   .rail-rule {
     width: 28px;
-    border-top: 1px dashed var(--edge);
+    border-top: 1px dashed var(--paper-edge);
   }
   .account {
     display: flex;
@@ -1161,14 +1161,14 @@
   .bar {
     height: 4px;
     margin: 2px 20px 6px;
-    border-radius: 3px 6px 4px 5px;
+    border-radius: var(--bar-r);
     background: var(--paper-deep);
     overflow: hidden;
   }
   .bar span {
     display: block;
     height: 100%;
-    background: var(--rose);
+    background: var(--accent);
     transition: width 0.4s;
   }
   .folders,
@@ -1181,11 +1181,11 @@
     min-height: 38px;
     gap: 12px;
     padding: 0 10px;
-    border-radius: 10px;
+    border-radius: var(--r-row);
     font-size: 15px;
   }
   .folders .row[aria-current='true'] {
-    background: var(--teal);
+    background: var(--accent-a);
     color: var(--paper);
   }
   .folders .row[aria-current='true'] .count,
@@ -1196,7 +1196,7 @@
     display: flex;
     gap: 4px;
     padding: 0 16px;
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 1px solid var(--hairline);
     overflow-x: auto;
   }
   .tabs [role='tab'] {
@@ -1213,22 +1213,23 @@
     white-space: nowrap;
   }
   .tabs [role='tab'][aria-selected='true'] {
-    border-bottom-color: var(--teal);
+    border-bottom-color: var(--accent-a);
     color: var(--ink);
     font-weight: 600;
   }
   .tabs .count {
     font-size: 12px;
-    color: var(--teal);
+    color: var(--accent-a);
   }
   .manage {
+    align-self: flex-start;
     margin: 0 0 10px 20px;
     font-size: 13px;
   }
   .labels-start {
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px dashed var(--rule);
+    border-top: 1px dashed var(--hairline);
   }
   .folder-icon {
     display: flex;
@@ -1259,7 +1260,7 @@
   .add {
     margin-top: auto;
     padding: 4px 0;
-    border-top: 1px solid var(--edge);
+    border-top: 1px solid var(--paper-edge);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -1296,7 +1297,7 @@
   }
   .list.narrow {
     flex: 0 0 400px;
-    border-right: 1px solid var(--edge);
+    border-right: 1px solid var(--paper-edge);
   }
   dl {
     margin: 0;
@@ -1315,8 +1316,8 @@
   .waiting {
     margin: 0 16px 10px;
     padding: 6px 10px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
   }
   .waiting h3 {
     margin: 0 0 4px;
@@ -1336,7 +1337,7 @@
   .done {
     margin: 0 16px 10px;
     padding: 6px 10px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--paper-warm);
   }
   .empty {
@@ -1350,17 +1351,17 @@
   }
   .list li {
     position: relative;
-    border-top: 1px dashed var(--rule);
+    border-top: 1px dashed var(--hairline);
   }
   .list li.chosen {
-    background: color-mix(in srgb, var(--teal) 10%, transparent);
+    background: color-mix(in srgb, var(--accent-a) 10%, transparent);
   }
   .pick {
     position: absolute;
     top: 12px;
     left: 8px;
     margin: 0;
-    accent-color: var(--teal);
+    accent-color: var(--accent-a);
     opacity: 0.35;
   }
   .list li:hover .pick,
@@ -1372,7 +1373,7 @@
   .pick-all {
     align-self: center;
     margin: 0 2px 0 0;
-    accent-color: var(--teal);
+    accent-color: var(--accent-a);
   }
   .bulk {
     display: flex;
@@ -1380,7 +1381,7 @@
     gap: 2px;
     margin: 0 16px 10px;
     padding: 4px 6px 4px 12px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--paper-warm);
   }
   .bulk .meta {
@@ -1390,13 +1391,13 @@
     width: 1px;
     height: 18px;
     margin: 0 6px;
-    background: var(--edge);
+    background: var(--paper-edge);
   }
   .bulk .plain {
     margin-left: auto;
   }
   .list li.current {
-    background: color-mix(in srgb, var(--rose) 12%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
   .open {
     display: block;
@@ -1409,7 +1410,7 @@
     text-align: left;
   }
   .open:hover {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .line {
     display: flex;
@@ -1424,7 +1425,7 @@
     border-radius: 50%;
   }
   .dot {
-    background: var(--rose);
+    background: var(--accent);
   }
   .who,
   .subject,
@@ -1476,7 +1477,7 @@
     gap: 4px 18px;
     padding: 0 14px;
     background: var(--paper-warm);
-    border-top: 1px solid var(--edge);
+    border-top: 1px solid var(--paper-edge);
     color: var(--ink-mute);
   }
   .status .state {
@@ -1486,7 +1487,7 @@
   }
   .status .ok {
     display: flex;
-    color: #4d7c43;
+    color: var(--success);
   }
   .status .shortcuts {
     margin-left: auto;

@@ -370,7 +370,7 @@
     font-weight: 600;
   }
   .busy .clash strong {
-    color: var(--rose-deep);
+    color: var(--danger);
   }
   .new {
     display: grid;
@@ -378,7 +378,7 @@
     gap: 8px 12px;
     margin-top: 8px;
     padding: 10px 12px;
-    border: 1px solid var(--edge);
+    border: 1px solid var(--paper-edge);
   }
   h3,
   .wide {
@@ -397,7 +397,7 @@
     align-items: center;
     margin: 0;
     padding: 6px 10px 8px;
-    border: 1px solid var(--edge);
+    border: 1px solid var(--paper-edge);
   }
   .reminders ul {
     flex-basis: 100%;

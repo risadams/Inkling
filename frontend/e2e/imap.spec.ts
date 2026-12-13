@@ -1,4 +1,4 @@
-import { CLIENT, account, listing } from './helpers'
+import { CLIENT, account, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 // A provider Inkling knows, as Go's ServerFor gives it. Made up, and plainly so.
@@ -87,7 +87,7 @@ test('offers nothing only Google has for an IMAP account', async ({ page, open, 
     'accounts.State': { client: CLIENT, accounts: [account({ stage: 'done' }), imap({ stage: 'done' })] },
     'accounts.List': () => listing([]),
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const settings = page.getByRole('main', { name: 'Settings' })
   const google = settings.getByRole('group', { name: 'user@example.com', exact: true })
   const other = settings.getByRole('group', { name: 'someone@mail.example', exact: true })

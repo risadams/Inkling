@@ -16,14 +16,14 @@
   import { SHORTCUTS } from './lib/keys'
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
   import { loadTemplates, saveTemplates, type Template } from './lib/templates'
-  import { CALENDAR_VIEWS, HOLDS, prefs, set, tell, told, undo } from './lib/prefs.svelte'
+  import { CALENDAR_VIEWS, HOLDS, prefs, set, setMany, tell, told, undo, type Mode, type Theme } from './lib/prefs.svelte'
   import { SECTIONS, find, type SectionId } from './lib/sections'
 
   let {
     accounts,
     foldersOf,
     loadFolders,
-    section = $bindable('accounts'),
+    section = $bindable('look'),
     filterFrom = {},
     hasClient = true,
     microsoft = '',
@@ -261,6 +261,20 @@
     location.reload()
   }
 
+  // The four themes, each with its colours in a swatch: its paper, light then dark, and its
+  // accents on each. As on the canvas, and as Git Revenge has them.
+  const THEME_CARDS: { id: Theme; name: string; says: string; paper: [string, string]; dots: string[] }[] = [
+    { id: 'ink', name: 'Ink', says: 'Watercolour ink on paper, in Fraunces. The default.', paper: ['#faf6ef', '#1a1614'], dots: ['#cb0162', '#1a5b6e', '#e24a8a', '#5ba3b8'] },
+    { id: 'corporate', name: 'Corporate', says: 'Slate and steel blue, in Inter. Quiet enough for work.', paper: ['#f6f7f9', '#161b22'], dots: ['#2c5a85', '#3a6762', '#7ea6cf', '#7fb3a8'] },
+    { id: 'phosphor', name: 'Phosphor', says: "A terminal's green, all in JetBrains Mono.", paper: ['#f3f6ef', '#0c100d'], dots: ['#1e6e38', '#7a5200', '#5ee08a', '#e6b450'] },
+    { id: 'contrast', name: 'High Contrast', says: 'Black and white at 7:1 or more, in Atkinson Hyperlegible.', paper: ['#ffffff', '#000000'], dots: ['#0b3ea8', '#000000', '#ffd23f', '#8cc8ff'] },
+  ]
+  const MODE_CHOICES: { id: Mode; name: string }[] = [
+    { id: 'system', name: 'System' },
+    { id: 'light', name: 'Light' },
+    { id: 'dark', name: 'Dark' },
+  ]
+
   const google = $derived(accounts.filter((a) => a.kind === 'google'))
   const ready = (a: Status) => a.stage === 'done' && !a.needsSignIn
 </script>
@@ -302,7 +316,37 @@
         <span class="hand">make it yours</span>
       </header>
 
-      {#if section === 'accounts'}
+      {#if section === 'look'}
+        <div class="st column" id="set-theme">
+          <span class="wh"><span class="nm" id="theme-name">Theme</span><span class="hn">The look of the whole window: its colours, font and shapes. Each has a light and a dark version.</span></span>
+          <div class="themes" role="group" aria-labelledby="theme-name">
+            {#each THEME_CARDS as t (t.id)}
+              <button class="theme" aria-pressed={prefs.theme === t.id} onclick={() => set('theme', t.id, `Theme set to ${t.name}.`)}>
+                <span class="swatch" aria-hidden="true" style:background="linear-gradient(90deg, {t.paper[0]} 0 50%, {t.paper[1]} 50% 100%)"
+                  >{#each t.dots as d, i (i)}<i style:background={d}></i>{/each}</span
+                >
+                <span class="theme-name">{t.name}</span>
+                <span class="hn">{t.says}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+        <div class="st" id="set-mode">
+          <span class="wh"><span class="nm" id="mode-name">Light or dark</span><span class="hn">System follows this computer.</span></span>
+          <div class="segments" role="group" aria-labelledby="mode-name">
+            {#each MODE_CHOICES as m (m.id)}
+              <button aria-pressed={prefs.mode === m.id} onclick={() => set('mode', m.id, `Light or dark set to ${m.name}.`)}>{m.name}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="st last">
+          <span class="wh"></span>
+          <button
+            class="quiet"
+            onclick={() => setMany({ theme: 'ink', mode: 'system' }, 'Theme and light or dark set to their defaults.')}>Use defaults</button
+          >
+        </div>
+      {:else if section === 'accounts'}
         <div id="set-accounts">
           {#each accounts as a, i (a.name)}
             {@const isOpen = open === a.name}
@@ -577,7 +621,7 @@
     overflow-y: auto;
     padding: 14px 10px;
     background: var(--paper-warm);
-    border-right: 1px solid var(--edge);
+    border-right: 1px solid var(--paper-edge);
     color: var(--ink-soft);
   }
   .find {
@@ -599,11 +643,11 @@
     min-height: 38px;
     gap: 12px;
     padding: 0 10px;
-    border-radius: 10px;
+    border-radius: var(--r-row);
     font-size: 15px;
   }
   .sections .row[aria-current='page'] {
-    background: var(--teal);
+    background: var(--accent-a);
     color: var(--paper);
   }
   .found {
@@ -651,7 +695,7 @@
     flex-wrap: wrap;
     gap: 6px 16px;
     padding-bottom: 12px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .titles {
     display: flex;
@@ -665,13 +709,9 @@
     font-weight: 500;
     letter-spacing: -0.01em;
   }
-  .hand {
+  .head .hand {
     margin-left: auto;
-    font-family: var(--hand);
-    font-size: 22px;
-    line-height: 1.1;
-    transform: rotate(-2deg);
-    color: var(--rose);
+    color: var(--accent);
   }
   .st {
     display: flex;
@@ -679,11 +719,11 @@
     align-items: center;
     gap: 8px 24px;
     padding: 12px 0;
-    border-bottom: 1px dashed var(--edge);
+    border-bottom: 1px dashed var(--paper-edge);
   }
   .st.column {
-    flex-direction: column;
-    align-items: stretch;
+    display: grid;
+    gap: 10px;
   }
   .st.last {
     border-bottom: 0;
@@ -704,11 +744,75 @@
     line-height: 1.5;
     color: var(--ink-mute);
   }
+  .themes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+    gap: 8px;
+  }
+  .theme {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
+    background: var(--paper);
+    text-align: left;
+  }
+  .theme:hover {
+    background: var(--wash-hover);
+  }
+  .theme[aria-pressed='true'] {
+    border-color: var(--link);
+    box-shadow: inset 0 0 0 1px var(--link);
+    background: var(--selected);
+  }
+  .swatch {
+    display: flex;
+    gap: 5px;
+    padding: 6px 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-sm);
+  }
+  .swatch i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(128 128 128 / 35%);
+  }
+  .theme-name {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .segments {
+    display: inline-flex;
+    border-radius: var(--r-md);
+    box-shadow: inset 0 0 0 1px var(--paper-edge);
+  }
+  .segments button {
+    display: inline-grid;
+    place-items: center;
+    min-width: 32px;
+    height: 30px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: none;
+    font-size: 13px;
+    color: var(--ink-soft);
+  }
+  .segments [aria-pressed='true'] {
+    background: var(--selected);
+    box-shadow: inset 0 0 0 1px var(--link);
+    color: var(--ink);
+    font-weight: 600;
+  }
   .value {
     color: var(--ink-soft);
   }
   .acc {
-    border-bottom: 1px dashed var(--edge);
+    border-bottom: 1px dashed var(--paper-edge);
   }
   .ach {
     display: flex;
@@ -717,12 +821,12 @@
     width: 100%;
     padding: 12px 8px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: none;
     text-align: left;
   }
   .ach:hover {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .badge {
     flex: none;
@@ -730,7 +834,7 @@
     place-items: center;
     width: 40px;
     height: 40px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: var(--of);
     color: var(--paper);
     font-size: 17px;
@@ -780,9 +884,6 @@
   .ck input {
     margin-top: 3px;
   }
-  input[type='checkbox'] {
-    accent-color: var(--teal);
-  }
   .check p {
     margin: 0 0 4px;
   }
@@ -803,7 +904,7 @@
     align-items: baseline;
     gap: 12px;
     padding: 4px 0;
-    border-top: 1px dashed var(--rule);
+    border-top: 1px dashed var(--hairline);
   }
   .list .link {
     margin-left: auto;
@@ -833,12 +934,12 @@
     gap: 8px;
     min-height: 40px;
     padding: 0 40px;
-    border-top: 1px solid var(--edge);
+    border-top: 1px solid var(--paper-edge);
     color: var(--ink-soft);
   }
   .told .ok {
     display: flex;
-    color: #4d7c43;
+    color: var(--success);
   }
   .told .link {
     font-size: 14px;

@@ -9,8 +9,18 @@ import { SECOND_ZONE, knownZone } from './calendar'
 export const HOLDS = [0, 5, 10, 20, 30]
 /** The calendar's views, as Calendar names them. */
 export const CALENDAR_VIEWS = ['day', 'week', 'month', 'agenda'] as const
+/** The four themes (style.css), Ink first, as it is the default. */
+export const THEMES = ['ink', 'corporate', 'phosphor', 'contrast'] as const
+export type Theme = (typeof THEMES)[number]
+/** Light, dark, or as this computer is set. */
+export const MODES = ['system', 'light', 'dark'] as const
+export type Mode = (typeof MODES)[number]
 
 export interface Prefs {
+  /** The look of the whole window. */
+  theme: Theme
+  /** Whether it is light or dark, or as this computer is. */
+  mode: Mode
   /** How long a message sent is held first. */
   hold: number
   /** Whether the inbox is split into Gmail's tabs. */
@@ -27,7 +37,14 @@ type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 // Where each is kept, and how it is written and read there. A value kept that Inkling couldn't
 // have written reads as the setting's start.
+const one =
+  <T extends string>(list: readonly T[], start: T) =>
+  (s: string | null): T =>
+    (list as readonly string[]).includes(s ?? '') ? (s as T) : start
+
 const KEPT: { [K in keyof Prefs]: { key: string; write: (v: Prefs[K]) => string; read: (s: string | null) => Prefs[K] } } = {
+  theme: { key: 'inkling.look.theme', write: String, read: one(THEMES, 'ink') },
+  mode: { key: 'inkling.look.mode', write: String, read: one(MODES, 'system') },
   hold: {
     key: 'inkling.send.hold',
     write: String,
@@ -47,12 +64,32 @@ const KEPT: { [K in keyof Prefs]: { key: string; write: (v: Prefs[K]) => string;
 /** The settings as the store keeps them, each at its start where it keeps none. */
 export function readPrefs(store: Pick<Storage, 'getItem'>): Prefs {
   const read = <K extends keyof Prefs>(k: K): Prefs[K] => KEPT[k].read(store.getItem(KEPT[k].key))
-  return { hold: read('hold'), tabs: read('tabs'), conversations: read('conversations'), zone: read('zone'), calendarView: read('calendarView') }
+  return {
+    theme: read('theme'),
+    mode: read('mode'),
+    hold: read('hold'),
+    tabs: read('tabs'),
+    conversations: read('conversations'),
+    zone: read('zone'),
+    calendarView: read('calendarView'),
+  }
 }
 
 const store: Store = typeof localStorage === 'undefined' ? { getItem: () => null, setItem: () => {} } : localStorage
 
 export const prefs: Prefs = $state(readPrefs(store))
+
+// Another of Inkling's windows (a message written or read in a window of its own) changes them
+// too: what it keeps is read here as it is kept.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (e) => {
+    for (const k of Object.keys(KEPT) as (keyof Prefs)[]) {
+      if (e.key !== KEPT[k].key) continue
+      const value = KEPT[k].read(e.newValue)
+      ;(prefs as Record<keyof Prefs, unknown>)[k] = value
+    }
+  })
+}
 
 /** What was changed last, and how to take it back; text is '' until something changes. */
 export const told: { text: string; undo: (() => void) | null } = $state({ text: '', undo: null })
@@ -82,6 +119,18 @@ export function set<K extends keyof Prefs>(key: K, value: Prefs[K], text: string
   if (was === value) return
   keep(key, value)
   tell(text, () => keep(key, was))
+}
+
+/** Changes several settings as one change, with one way back. */
+export function setMany(patch: Partial<Prefs>, text: string) {
+  const keys = (Object.keys(patch) as (keyof Prefs)[]).filter((k) => prefs[k] !== patch[k])
+  if (keys.length === 0) return
+  const was = Object.fromEntries(keys.map((k) => [k, prefs[k]])) as Partial<Prefs>
+  const keepAll = (values: Partial<Prefs>) => {
+    for (const k of keys) keep(k, values[k] as Prefs[typeof k])
+  }
+  keepAll(patch)
+  tell(text, () => keepAll(was))
 }
 
 /**

@@ -28,7 +28,12 @@ const list = (v: string): unknown[] | null => {
 const isTemplate = (t: unknown) => typeof t === 'object' && t !== null && ['name', 'subject', 'text', 'html'].every((k) => typeof (t as Record<string, unknown>)[k] === 'string')
 const many = (n: number, one: string, more: string) => (n === 0 ? `no ${more}` : n === 1 ? `1 ${one}` : `${n} ${more}`)
 
+const THEME_NAMES: Record<string, string> = { ink: 'Ink', corporate: 'Corporate', phosphor: 'Phosphor', contrast: 'High Contrast' }
+const MODE_NAMES: Record<string, string> = { system: 'as this computer is', light: 'light', dark: 'dark' }
+
 export const SETTINGS: Setting[] = [
+  { key: 'inkling.look.theme', name: 'Theme', ok: (v) => Object.hasOwn(THEME_NAMES, v), says: (v) => THEME_NAMES[v] },
+  { key: 'inkling.look.mode', name: 'Light or dark', ok: (v) => Object.hasOwn(MODE_NAMES, v), says: (v) => MODE_NAMES[v] },
   { key: 'inkling.send.hold', name: 'Undo send', ok: (v) => ['0', '5', '10', '20', '30'].includes(v), says: (v) => (v === '0' ? 'off' : `${v} seconds`) },
   { key: 'inkling.inbox.tabs', name: 'Inbox split by category', ...onOff('on', 'off') },
   { key: 'inkling.mail.conversations', name: 'Group mail into conversations', ...onOff('on', 'off') },

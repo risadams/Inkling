@@ -1,26 +1,65 @@
-/* Inkling's look, from the brand canvas: paper and ink, with rose for the main action and teal
-   and plum for the first two accounts. The type is the canvas's, carried inside the app (see
-   main.ts): Fraunces for text, JetBrains Mono for figures and small capitals, and Caveat for the
-   odd note in hand. */
+/* Inkling's look, from the second design canvas: four themes, each light and dark, as Git Revenge
+   has them. The page's root carries the theme as a class (t-corporate, t-phosphor or t-contrast;
+   Ink has none) and dark as m-dark: lib/look.svelte.ts sets them from the settings.
+
+   Ink is the default: watercolour ink on paper, in Fraunces, with rose for the main action and
+   teal, plum and umber for the accounts. Corporate is slate and steel blue, in Inter. Phosphor
+   is a terminal's green, all in JetBrains Mono. High Contrast is black and white at 7:1 or more,
+   in Atkinson Hyperlegible Next. Every type is carried inside the app (see main.ts).
+
+   Besides colours, a theme sets the shapes: corner radii, whether small capitals are capitals,
+   how links and buttons are set, the focus ring, and how much of Ink's motif (the ink bleed under
+   the main action) shows. */
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --paper: #faf6ef;
   --paper-warm: #f4ecdd;
   --paper-deep: #ede3cf;
-  --edge: #d8c9ad;
+  --paper-edge: #d8c9ad;
   --ink: #1a1614;
   --ink-soft: #3a322c;
   --ink-mute: #6b625a;
-  --rose: #cb0162;
-  --rose-deep: #8f0044;
-  --teal: #1a5b6e;
-  --plum: #6b3a6e;
-  --ochre: #c48a1e;
-  --rule: rgba(26, 22, 20, 0.1);
-  --serif: 'Fraunces Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --accent: #cb0162;
+  --on-accent: #faf6ef;
+  --link: #c90060;
+  --link-hover: #8f0044;
+  --accent-a: #1a5b6e;
+  --accent-b: #6b3a6e;
+  --accent-c: #8a5a3c;
+  --hairline: rgba(26, 22, 20, 0.1);
+  --wash-hover: rgba(26, 22, 20, 0.05);
+  --selected: rgba(203, 1, 98, 0.12);
+  --success: #437139;
+  --warning: #8a5c00;
+  --danger: #8f0044;
+  --font: 'Fraunces Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Mono', Consolas, monospace;
   --hand: 'Caveat Variable', 'Segoe Script', cursive;
-  font-family: var(--serif);
+  --meta-font: var(--mono);
+  --meta-case: uppercase;
+  --meta-track: 0.08em;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --r-row: 10px;
+  --r-round: 50%;
+  --motif: 1;
+  --hand-scale: 1;
+  --hand-turn: -2deg;
+  --hand-pre: '';
+  --link-style: italic;
+  --link-line: none;
+  --btn-weight: 500;
+  --btn-case: none;
+  --btn-track: 0.01em;
+  --btn-edge: 0px;
+  --head-case: none;
+  --head-track: -0.01em;
+  --focus: 2px solid;
+  --bar: 4px;
+  --bar-up: 6px;
+  --bar-r: 3px 6px 4px 5px;
+  font-family: var(--font);
   font-optical-sizing: auto;
   font-size: 14px;
   line-height: 1.4;
@@ -28,34 +67,252 @@
   color: var(--ink);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #1a1614;
-    --paper-warm: #231e1b;
-    --paper-deep: #2d2724;
-    --edge: #3f3631;
-    --ink: #f4ecdd;
-    --ink-soft: #d9cdb8;
-    --ink-mute: #a59a8c;
-    --rose: #e24a8a;
-    --rose-deep: #f07aa9;
-    --teal: #5ba3b8;
-    --plum: #b07ab3;
-    --rule: rgba(244, 236, 221, 0.1);
-  }
+:root.m-dark {
+  color-scheme: dark;
+  --paper: #1a1614;
+  --paper-warm: #241c19;
+  --paper-deep: #2a211c;
+  --paper-edge: #3a2d26;
+  --ink: #f4ecdd;
+  --ink-soft: #ddd1bb;
+  --ink-mute: #a89e8f;
+  --accent: #e24a8a;
+  --on-accent: #1a1614;
+  --link: #ea5191;
+  --link-hover: #ef7fac;
+  --accent-a: #5ba3b8;
+  --accent-b: #b183b5;
+  --accent-c: #b8875f;
+  --hairline: rgba(244, 236, 221, 0.12);
+  --wash-hover: rgba(244, 236, 221, 0.05);
+  --selected: rgba(226, 74, 138, 0.16);
+  --success: #7fae6a;
+  --warning: #d9a13f;
+  --danger: #e8659a;
+}
+
+:root.t-corporate {
+  --paper: #f6f7f9;
+  --paper-warm: #ffffff;
+  --paper-deep: #eceff3;
+  --paper-edge: #d3d9e1;
+  --ink: #1b2330;
+  --ink-soft: #364152;
+  --ink-mute: #556172;
+  --accent: #2c5a85;
+  --on-accent: #ffffff;
+  --link: #2c5a85;
+  --link-hover: #1b3d5e;
+  --accent-a: #3a6762;
+  --accent-b: #55507a;
+  --accent-c: #7a5a2e;
+  --hairline: rgba(27, 35, 48, 0.1);
+  --wash-hover: rgba(27, 35, 48, 0.05);
+  --selected: rgba(44, 90, 133, 0.1);
+  --success: #2f6b45;
+  --warning: #855a00;
+  --danger: #a53a3a;
+  --font: 'Inter Variable', system-ui, sans-serif;
+  --hand: var(--font);
+  --meta-font: var(--font);
+  --meta-case: none;
+  --meta-track: 0em;
+  --r-sm: 3px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-row: 4px;
+  --motif: 0;
+  --hand-scale: 0.72;
+  --hand-turn: 0deg;
+  --link-style: normal;
+  --btn-track: 0em;
+  --bar: 3px;
+  --bar-up: 0px;
+  --bar-r: 0px;
+}
+
+:root.t-corporate.m-dark {
+  --paper: #161b22;
+  --paper-warm: #1d232c;
+  --paper-deep: #242b36;
+  --paper-edge: #323b48;
+  --ink: #e4e8ee;
+  --ink-soft: #c3cad4;
+  --ink-mute: #9aa4b1;
+  --accent: #7ea6cf;
+  --on-accent: #101722;
+  --link: #8db2d8;
+  --link-hover: #b3cde8;
+  --accent-a: #7fb3a8;
+  --accent-b: #a9a2d6;
+  --accent-c: #c9a56e;
+  --hairline: rgba(228, 232, 238, 0.12);
+  --wash-hover: rgba(228, 232, 238, 0.05);
+  --selected: rgba(126, 166, 207, 0.16);
+  --success: #74b48c;
+  --warning: #d6a84e;
+  --danger: #e58a8a;
+}
+
+:root.t-phosphor {
+  --paper: #f3f6ef;
+  --paper-warm: #e7efe0;
+  --paper-deep: #dde7d4;
+  --paper-edge: #c2d0b7;
+  --ink: #16241a;
+  --ink-soft: #2b3f30;
+  --ink-mute: #4a604f;
+  --accent: #1e6e38;
+  --on-accent: #f3f6ef;
+  --link: #1e6e38;
+  --link-hover: #134d26;
+  --accent-a: #7a5200;
+  --accent-b: #24636e;
+  --accent-c: #6a3f7a;
+  --hairline: rgba(22, 36, 26, 0.12);
+  --wash-hover: rgba(22, 36, 26, 0.05);
+  --selected: rgba(30, 110, 56, 0.1);
+  --success: #1e6e38;
+  --warning: #7a5200;
+  --danger: #a1302f;
+  --font: var(--mono);
+  --hand: var(--mono);
+  --r-sm: 0px;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-row: 0px;
+  --r-round: 0px;
+  --motif: 0;
+  --hand-scale: 0.68;
+  --hand-turn: 0deg;
+  --hand-pre: '// ';
+  --link-style: normal;
+  --link-line: underline dotted;
+  --btn-case: uppercase;
+  --btn-track: 0.06em;
+  --head-case: uppercase;
+  --head-track: 0.06em;
+  --focus: 2px dashed;
+  --bar: 3px;
+  --bar-up: 0px;
+  --bar-r: 0px;
+}
+
+:root.t-phosphor.m-dark {
+  --paper: #0c100d;
+  --paper-warm: #121813;
+  --paper-deep: #182019;
+  --paper-edge: #26332a;
+  --ink: #d3f0d8;
+  --ink-soft: #aed2b4;
+  --ink-mute: #86a98c;
+  --accent: #5ee08a;
+  --on-accent: #0c100d;
+  --link: #5ee08a;
+  --link-hover: #9ff0b8;
+  --accent-a: #e6b450;
+  --accent-b: #6fcbd6;
+  --accent-c: #c792ea;
+  --hairline: rgba(211, 240, 216, 0.12);
+  --wash-hover: rgba(211, 240, 216, 0.05);
+  --selected: rgba(94, 224, 138, 0.12);
+  --success: #5ee08a;
+  --warning: #e6b450;
+  --danger: #f0787a;
+}
+
+:root.t-contrast {
+  --paper: #ffffff;
+  --paper-warm: #ffffff;
+  --paper-deep: #f0f0f0;
+  --paper-edge: #595959;
+  --ink: #000000;
+  --ink-soft: #1a1a1a;
+  --ink-mute: #333333;
+  --accent: #0b3ea8;
+  --on-accent: #ffffff;
+  --link: #0b3ea8;
+  --link-hover: #062a75;
+  --accent-a: #00594f;
+  --accent-b: #5c1a8a;
+  --accent-c: #663f00;
+  --hairline: rgba(0, 0, 0, 0.45);
+  --wash-hover: rgba(0, 0, 0, 0.06);
+  --selected: rgba(11, 62, 168, 0.1);
+  --success: #0a5a24;
+  --warning: #663f00;
+  --danger: #9e001c;
+  --font: 'Atkinson Hyperlegible Next Variable', 'Atkinson Hyperlegible', system-ui, sans-serif;
+  --hand: var(--font);
+  --meta-font: var(--font);
+  --meta-case: none;
+  --meta-track: 0em;
+  --r-sm: 3px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-row: 4px;
+  --motif: 0;
+  --hand-scale: 0.72;
+  --hand-turn: 0deg;
+  --link-style: normal;
+  --link-line: underline 2px;
+  --btn-weight: 700;
+  --btn-track: 0em;
+  --btn-edge: 2px;
+  --focus: 3px solid;
+  --bar: 4px;
+  --bar-up: 0px;
+  --bar-r: 0px;
+}
+
+:root.t-contrast.m-dark {
+  --paper: #000000;
+  --paper-warm: #0a0a0a;
+  --paper-deep: #161616;
+  --paper-edge: #a6a6a6;
+  --ink: #ffffff;
+  --ink-soft: #ededed;
+  --ink-mute: #d0d0d0;
+  --accent: #ffd23f;
+  --on-accent: #000000;
+  --link: #8cc8ff;
+  --link-hover: #c2e1ff;
+  --accent-a: #5ee6d0;
+  --accent-b: #e0a8ff;
+  --accent-c: #ffc58a;
+  --hairline: rgba(255, 255, 255, 0.45);
+  --wash-hover: rgba(255, 255, 255, 0.08);
+  --selected: rgba(255, 210, 63, 0.18);
+  --success: #7be38f;
+  --warning: #ffd23f;
+  --danger: #ff8c9a;
+}
+
+/* High Contrast doesn't leave what is current to a colour alone. */
+:root.t-contrast [aria-current='true'],
+:root.t-contrast [aria-current='page'],
+:root.t-contrast [aria-pressed='true'],
+:root.t-contrast [aria-selected='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
 }
 
 * {
   box-sizing: border-box;
 }
 
-/* Headings in Fraunces' softer, wonkier cut, as on the canvas. */
+/* Headings in Fraunces' softer, wonkier cut, as on the canvas; a theme may set them in capitals. */
 h1,
 h2,
 h3 {
   font-variation-settings:
     'SOFT' 50,
     'WONK' 1;
+}
+
+h1 {
+  letter-spacing: var(--head-track);
+  text-transform: var(--head-case);
 }
 
 body {
@@ -69,16 +326,22 @@ button {
 }
 
 :focus-visible {
-  outline: 2px solid var(--rose);
+  outline: var(--focus) var(--link);
   outline-offset: 2px;
 }
 
-/* Small capitals in mono: section names and counts. */
+input[type='checkbox'],
+input[type='radio'],
+input[type='range'] {
+  accent-color: var(--accent-a);
+}
+
+/* Small capitals in mono, for section names and counts; plain words in some themes. */
 .meta {
-  font-family: var(--mono);
+  font-family: var(--meta-font);
   font-size: 12px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--meta-track);
+  text-transform: var(--meta-case);
   color: var(--ink-mute);
 }
 
@@ -87,19 +350,36 @@ button {
   font-size: 12px;
 }
 
-/* The main action: rose ink. */
+/* A note in hand, as Ink writes it in Caveat. */
+.hand {
+  display: inline-block;
+  font-family: var(--hand);
+  font-size: calc(22px * var(--hand-scale));
+  line-height: 1.1;
+  transform: rotate(var(--hand-turn));
+  color: var(--accent-a);
+}
+
+.hand::before {
+  content: var(--hand-pre);
+}
+
+/* The main action: the accent's ink. */
 .primary {
   height: 36px;
   padding: 0 16px;
   border: 0;
-  border-radius: 8px;
-  background: var(--rose);
-  color: var(--paper);
-  font-weight: 500;
+  border-radius: var(--r-md);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 var(--btn-edge) var(--ink);
+  color: var(--on-accent);
+  font-weight: var(--btn-weight);
+  letter-spacing: var(--btn-track);
+  text-transform: var(--btn-case);
 }
 
 .primary:hover {
-  background: var(--rose-deep);
+  background: var(--link-hover);
 }
 
 .primary:disabled {
@@ -115,28 +395,32 @@ button {
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: none;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--btn-weight);
+  letter-spacing: var(--btn-track);
+  text-transform: var(--btn-case);
 }
 
 .plain:hover {
-  background: var(--rule);
+  background: var(--wash-hover);
 }
 
-/* An action in passing, among words: italic, with no box. */
+/* An action in passing, among words: italic in Ink, with no box. */
 .link {
   padding: 0;
   border: 0;
   background: none;
   color: var(--ink-mute);
   font-size: 13px;
-  font-style: italic;
+  font-style: var(--link-style);
+  text-decoration: var(--link-line);
+  text-underline-offset: 3px;
 }
 
 .link:hover {
-  color: var(--rose);
+  color: var(--link);
 }
 
 /* Everything else: drawn in ink. */
@@ -147,19 +431,21 @@ button {
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: none;
   box-shadow: inset 0 0 0 1.25px var(--ink);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: var(--btn-weight);
+  letter-spacing: var(--btn-track);
+  text-transform: var(--btn-case);
 }
 
 .quiet:hover {
-  background: var(--rule);
+  background: var(--wash-hover);
 }
 
 .problem {
-  color: var(--rose);
+  color: var(--danger);
 }
 
 .visually-hidden {
@@ -180,14 +466,14 @@ button {
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: none;
   color: var(--ink-soft);
 }
 
 .ib:hover,
 .row:hover {
-  background: var(--rule);
+  background: var(--wash-hover);
   color: var(--ink);
 }
 
@@ -196,7 +482,7 @@ button {
   cursor: default;
 }
 
-/* The pane's one big action, in rose ink that bleeds a little into the paper. */
+/* The pane's one big action, in the accent's ink, which bleeds a little into the paper in Ink. */
 .ink {
   position: relative;
   z-index: 0;
@@ -208,10 +494,11 @@ button {
   height: 40px;
   border: 0;
   background: none;
-  color: var(--paper);
+  color: var(--on-accent);
   font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
+  font-weight: var(--btn-weight);
+  letter-spacing: var(--btn-track);
+  text-transform: var(--btn-case);
 }
 
 .ink::before,
@@ -219,23 +506,24 @@ button {
   content: '';
   position: absolute;
   z-index: -1;
-  background: var(--rose);
+  background: var(--accent);
 }
 
 .ink::before {
   inset: 3px -4px -5px 4px;
   border-radius: 45% 55% 50% 50% / 55% 45%;
   filter: blur(3px);
-  opacity: 0.28;
+  opacity: calc(0.28 * var(--motif));
 }
 
 .ink::after {
   inset: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
+  box-shadow: inset 0 0 0 var(--btn-edge) var(--ink);
 }
 
 .ink:hover::after {
-  background: var(--rose-deep);
+  background: var(--link-hover);
 }
 
 .ink:disabled {
@@ -251,7 +539,7 @@ button {
   flex-direction: column;
   overflow-y: auto;
   background: var(--paper-warm);
-  border-right: 1px solid var(--edge);
+  border-right: 1px solid var(--paper-edge);
   color: var(--ink-soft);
 }
 
@@ -275,7 +563,7 @@ button {
 
 .row[aria-current='true'],
 .row[aria-current='page'] {
-  background: color-mix(in srgb, var(--rose) 12%, transparent);
+  background: var(--selected);
   color: var(--ink);
   font-weight: 600;
 }
@@ -319,11 +607,11 @@ textarea {
   font: inherit;
   color: var(--ink);
   background: var(--paper);
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  border: 1px solid var(--paper-edge);
+  border-radius: var(--r-sm);
 }
 
-input:not([type='checkbox'], [type='radio']),
+input:not([type='checkbox'], [type='radio'], [type='range']),
 select {
   min-height: 32px;
   padding: 0 10px;
@@ -333,10 +621,15 @@ textarea {
   padding: 6px 10px;
 }
 
+::placeholder {
+  color: var(--ink-mute);
+  opacity: 1;
+}
+
 kbd {
   padding: 0 6px;
-  border: 1px solid var(--edge);
-  border-radius: 4px;
+  border: 1px solid var(--paper-edge);
+  border-radius: var(--r-sm);
   font: 400 12px/18px var(--mono);
   color: var(--ink-mute);
 }

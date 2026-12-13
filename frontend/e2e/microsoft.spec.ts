@@ -1,4 +1,4 @@
-import { CLIENT, account, listing } from './helpers'
+import { CLIENT, account, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 // Made up, and plainly so.
@@ -57,7 +57,7 @@ test('a Microsoft account signs in again through Microsoft, and offers nothing o
   await expect(form.getByRole('alert')).toContainText('turned down')
   await form.getByRole('button', { name: 'Cancel' }).click()
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const settings = page.getByRole('main', { name: 'Settings' }).getByRole('group', { name: 'someone@work.example', exact: true })
   await expect(settings.getByRole('checkbox')).toHaveCount(0)
   await expect(settings.getByRole('button', { name: 'Check access' })).toHaveCount(0)

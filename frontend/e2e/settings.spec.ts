@@ -12,8 +12,8 @@ test('opens Settings across the window, a section at a time', async ({ page, ope
   // In place of the mail: no accounts down the side, and no search of the mail along the top.
   await expect(page.getByRole('navigation', { name: 'Accounts' })).toHaveCount(0)
   await expect(page.getByRole('searchbox', { name: 'Search mail' })).toHaveCount(0)
-  await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Accounts')
-  await expect(sections.getByRole('button', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page')
+  await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Look')
+  await expect(sections.getByRole('button', { name: 'Look' })).toHaveAttribute('aria-current', 'page')
 
   await sections.getByRole('button', { name: 'Keyboard' }).click()
   await expect(settings.getByRole('heading', { level: 1 })).toHaveText('Keyboard')
@@ -78,4 +78,47 @@ test('the footer carries no tagline', async ({ page, open }) => {
   })
   await expect(page.getByRole('contentinfo')).toBeVisible()
   await expect(page.getByRole('contentinfo')).not.toContainText('No tracking')
+})
+
+test('puts a theme, and light or dark, on the whole window', async ({ page, open, errors }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([]),
+  })
+  const root = page.locator('html')
+  const paper = () => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor)
+  await expect(root).not.toHaveClass(/t-|m-dark/)
+  expect(await paper()).toBe('rgb(250, 246, 239)')
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const themes = page.getByRole('group', { name: 'Theme' })
+  await expect(themes.getByRole('button', { name: /^Ink/ })).toHaveAttribute('aria-pressed', 'true')
+  await themes.getByRole('button', { name: /^Phosphor/ }).click()
+  await expect(root).toHaveClass('t-phosphor')
+  await expect(themes.getByRole('button', { name: /^Phosphor/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain('JetBrains Mono')
+
+  // Dark, and system, which follows the computer.
+  const modes = page.getByRole('group', { name: 'Light or dark' })
+  await modes.getByRole('button', { name: 'Dark' }).click()
+  await expect(root).toHaveClass('t-phosphor m-dark')
+  expect(await paper()).toBe('rgb(12, 16, 13)')
+  await modes.getByRole('button', { name: 'System' }).click()
+  await expect(root).toHaveClass('t-phosphor')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(root).toHaveClass('t-phosphor m-dark')
+
+  // Kept: the page starts in it again.
+  await page.reload()
+  await backend.handOver()
+  await expect(root).toHaveClass('t-phosphor m-dark')
+
+  // Back to the start, as one change.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Use defaults' }).click()
+  await expect(root).toHaveClass('m-dark')
+  await page.getByRole('main', { name: 'Settings' }).getByRole('button', { name: 'Undo' }).click()
+  await expect(root).toHaveClass('t-phosphor m-dark')
+  expect(errors).toEqual([])
 })

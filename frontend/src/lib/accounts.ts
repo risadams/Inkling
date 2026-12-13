@@ -104,7 +104,7 @@ export function fileSize(bytes: number): string {
 }
 
 /** The inks the accounts are shown in, in turn: from the brand canvas. */
-export const INKS = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+export const INKS = ['var(--accent-a)', 'var(--accent-b)', 'var(--accent-c)', 'var(--accent)']
 
 /** A conversation in the list, with the account it came to. */
 export type Listed = Conversation & { account: string }

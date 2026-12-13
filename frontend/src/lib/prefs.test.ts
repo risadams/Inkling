@@ -5,7 +5,7 @@ const storeOf = (kept: Record<string, string>) => ({ getItem: (k: string) => kep
 
 describe('readPrefs', () => {
   it('starts each setting where nothing is kept', () => {
-    expect(readPrefs(storeOf({}))).toEqual({ hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
+    expect(readPrefs(storeOf({}))).toEqual({ theme: 'ink', mode: 'system', hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
   })
 
   it('reads what is kept', () => {
@@ -15,8 +15,10 @@ describe('readPrefs', () => {
       'inkling.mail.conversations': 'off',
       'inkling.calendar.zone': 'Asia/Tokyo',
       'inkling.calendar.view': 'month',
+      'inkling.look.theme': 'phosphor',
+      'inkling.look.mode': 'dark',
     }
-    expect(readPrefs(storeOf(kept))).toEqual({ hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
+    expect(readPrefs(storeOf(kept))).toEqual({ theme: 'phosphor', mode: 'dark', hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
   })
 
   it("starts a setting kept as Inkling couldn't have kept it", () => {

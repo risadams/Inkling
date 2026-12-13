@@ -268,6 +268,12 @@ type Quota struct {
 	// it finished, as a whole percentage of what the quota allows over that time: 0 before
 	// its first minute is out.
 	Average int `json:"average"`
+	// Peak is the most spent in any one minute this launch, and BackgroundPeak the most the
+	// sync spent: both as whole percentages of the quota. The reserve was kept while
+	// BackgroundPeak stayed at or under Ceiling, the share background work may spend (#34).
+	Peak           int `json:"peak"`
+	BackgroundPeak int `json:"backgroundPeak"`
+	Ceiling        int `json:"ceiling"`
 }
 
 // State says where everything is.
@@ -775,6 +781,10 @@ func (y *syncing) fill(s *Status) {
 	}
 	if y.quota != nil {
 		s.Quota.Background, s.Quota.Foreground = y.quota.InWindow()
+		limit, reserve := y.quota.Limits()
+		all, background := y.quota.Peaks()
+		s.Quota.Peak, s.Quota.BackgroundPeak = all*100/limit, background*100/limit
+		s.Quota.Ceiling = (limit - reserve) * 100 / limit
 		end := y.over
 		if end.IsZero() {
 			end = time.Now()

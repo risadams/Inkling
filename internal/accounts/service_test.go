@@ -552,6 +552,10 @@ func TestTheNumbersTheSyncProofReadsOff(t *testing.T) {
 		if st.Quota.Average == 0 {
 			t.Errorf("no average after the sync: %+v", st.Quota)
 		}
+		// The sync spent up to the ceiling and never into the reserve.
+		if q := st.Quota; q.Ceiling != 90 || q.BackgroundPeak == 0 || q.BackgroundPeak > q.Ceiling || q.Peak > 100 || q.Peak < q.BackgroundPeak {
+			t.Errorf("the peaks read %+v", q)
+		}
 		s.stop()
 
 		again := r.service(t)

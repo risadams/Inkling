@@ -17,7 +17,7 @@ const status = (over: Partial<Status>): Status => ({
   labels: false,
   filters: false,
   kind: 'google',
-  quota: { background: 0, foreground: 0, limit: 6000, average: 0 },
+  quota: { background: 0, foreground: 0, limit: 6000, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 },
   ...over,
 })
 
@@ -44,8 +44,8 @@ describe('a sync, in words and in parts', () => {
   })
 
   it('takes the quota as a share of the limit', () => {
-    expect(quotaShare({ background: 5400, foreground: 0, limit: 6000, average: 0 })).toBe(90)
-    expect(quotaShare({ background: 0, foreground: 0, limit: 0, average: 0 })).toBe(0)
+    expect(quotaShare({ background: 5400, foreground: 0, limit: 6000, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 })).toBe(90)
+    expect(quotaShare({ background: 0, foreground: 0, limit: 0, average: 0, peak: 0, backgroundPeak: 0, ceiling: 90 })).toBe(0)
   })
 })
 

@@ -41,6 +41,24 @@ func TestBackgroundLeavesTheReserve(t *testing.T) {
 	})
 }
 
+func TestThePeaksShowWhetherTheReserveWasKept(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := limiter(t)
+		take(t, l, Background, 60)
+		take(t, l, Foreground, 10)
+		time.Sleep(2 * time.Minute)
+		take(t, l, Background, 90)
+		take(t, l, Background, 5) // waits a minute, into a new window
+		all, background := l.Peaks()
+		if all != 90 || background != 90 {
+			t.Errorf("peaks %d and %d, want 90 and 90", all, background)
+		}
+		if limit, reserve := l.Limits(); background > limit-reserve {
+			t.Errorf("background work reached %d, into the reserve of %d", background, reserve)
+		}
+	})
+}
+
 func TestTheUserSpendsTheReserveAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := limiter(t)

@@ -236,7 +236,7 @@
     align-items: baseline;
     gap: 8px;
     margin: 8px 0 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .changes {
     display: flex;
@@ -244,20 +244,20 @@
     align-items: center;
     gap: 6px;
     margin: 6px 0 4px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .going {
     display: flex;
     align-items: center;
     gap: 6px;
     margin: 6px 0 4px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .scope {
     display: flex;
     gap: 12px;
     margin: 0 0 4px 14px;
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-mute);
   }
   .propose {
@@ -265,14 +265,14 @@
     grid-template-columns: repeat(3, auto);
     gap: 6px 10px;
     margin: 6px 0 6px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .propose .wide {
     grid-column: 1 / -1;
   }
   .propose-link {
     margin: 2px 0 4px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .going [aria-pressed='true'] {
     background: var(--paper-deep);
@@ -283,7 +283,7 @@
     grid-template-columns: auto 1fr;
     gap: 2px 12px;
     margin: 4px 0 4px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   dd {
     margin: 0;
@@ -291,7 +291,7 @@
   }
   .notes {
     margin: 4px 0 8px 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     white-space: pre-wrap;
   }
 </style>

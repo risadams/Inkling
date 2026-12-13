@@ -748,7 +748,7 @@
     padding: 8px 14px;
     border-radius: var(--r-md);
     background: var(--paper-warm);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .unsubscribing p {
     flex-basis: 100%;
@@ -772,7 +772,7 @@
     gap: 2px 12px;
     margin: 0;
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
   }
   .original dt {
     color: var(--ink-mute);
@@ -826,7 +826,7 @@
   }
   h2 {
     margin: 0;
-    font-size: 28px;
+    font-size: calc(28px * var(--ui));
     line-height: 1.15;
     font-weight: 500;
     letter-spacing: -0.015em;
@@ -907,12 +907,12 @@
     border-radius: var(--r-round);
     background: color-mix(in srgb, var(--hue) 18%, transparent);
     color: var(--hue);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .big .avatar {
     width: 36px;
     height: 36px;
-    font-size: 18px;
+    font-size: calc(18px * var(--ui));
     font-weight: 500;
   }
   .names {
@@ -929,7 +929,7 @@
     font-weight: 500;
   }
   .big .from {
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
     font-weight: 600;
     color: var(--ink);
   }
@@ -956,7 +956,7 @@
     flex-direction: column;
     gap: 10px;
     padding: 0 0 12px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
     color: var(--ink-mute);
   }
   .sender-check {
@@ -967,7 +967,7 @@
     border-radius: var(--r-md);
     border: 1px solid var(--accent);
     color: var(--ink);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .sender-check :global(svg) {
     flex: none;
@@ -991,7 +991,7 @@
     border-radius: var(--r-md);
     background: var(--paper-warm);
     color: var(--ink-soft);
-    font-size: 14px;
+    font-size: calc(14px * var(--ui));
   }
   .files {
     display: flex;
@@ -1107,7 +1107,7 @@
     margin: 0 0 6px;
   }
   .address {
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
     color: var(--ink-soft);
     word-break: break-all;
   }

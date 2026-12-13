@@ -1,4 +1,4 @@
-import { CLIENT, account, closeSettings, listing } from './helpers'
+import { CLIENT, account, closeSettings, conversation, listing } from './helpers'
 import { expect, test } from './support'
 
 test('opens Settings across the window, a section at a time', async ({ page, open, errors, outside }) => {
@@ -120,5 +120,60 @@ test('puts a theme, and light or dark, on the whole window', async ({ page, open
   await expect(root).toHaveClass('m-dark')
   await page.getByRole('main', { name: 'Settings' }).getByRole('button', { name: 'Undo' }).click()
   await expect(root).toHaveClass('t-phosphor m-dark')
+  expect(errors).toEqual([])
+})
+
+test('sizes the app, its letters, its font and the mail read', async ({ page, open, errors }) => {
+  const asked: string[] = []
+  await page.route('**/inkling/frame/**', (route) => {
+    asked.push(new URL(route.request().url()).search)
+    return route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' }, body: '<!doctype html><p>Body</p>' })
+  })
+  await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { email: 'one@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: `/inkling/frame/${'1'.padStart(32, '0')}`, blocked: 0 },
+    ],
+  })
+  const root = page.locator('html')
+  const style = (name: string) => page.evaluate((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim(), name)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('main', { name: 'Settings' })
+
+  await settings.getByRole('slider', { name: 'Zoom' }).fill('125')
+  await expect(root).toHaveCSS('zoom', '1.25')
+  await expect(settings.getByText('Zoom set to 125%.')).toBeVisible()
+
+  await settings.getByRole('group', { name: 'Interface text' }).getByRole('button', { name: 'Largest' }).click()
+  expect(await style('--ui')).toBe('1.28')
+  await expect(root).toHaveCSS('font-size', '17.92px')
+
+  await settings.getByLabel('Font', { exact: true }).selectOption({ label: 'Inter' })
+  expect(await style('--font')).toContain('Inter Variable')
+  await settings.getByLabel('Font', { exact: true }).selectOption({ label: 'Another font…' })
+  await settings.getByRole('textbox', { name: "Another font's name" }).fill('Comic Neue')
+  await settings.getByRole('textbox', { name: "Another font's name" }).press('Enter')
+  expect(await style('--font')).toMatch(/^['"]Comic Neue['"]/)
+  await expect(settings.getByRole('group', { name: 'Sample of the theme, fonts and sizes' })).toContainText('Interface · Comic Neue, Largest')
+
+  const larger = settings.getByRole('button', { name: 'Larger message text' })
+  await larger.click()
+  await larger.click()
+  await expect(settings.getByRole('group', { name: 'Message text' })).toContainText('18 px')
+
+  // The mail read asks Go for its text at that size.
+  await closeSettings(page)
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  await expect(page.getByRole('article').locator('iframe')).toHaveAttribute('src', /\?text=18$/)
+  await expect.poll(() => asked).toContain('?text=18')
+
+  // Back to the start, all of it, as one change.
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await settings.getByRole('button', { name: 'Use defaults' }).click()
+  await expect(root).not.toHaveCSS('zoom', '1.25')
+  expect(await style('--ui')).toBe('1')
+  expect(await style('--font')).toContain('Fraunces')
+  await expect(settings.getByRole('group', { name: 'Message text' })).toContainText('16 px')
   expect(errors).toEqual([])
 })

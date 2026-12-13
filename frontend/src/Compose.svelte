@@ -482,7 +482,7 @@
   h2 {
     flex: 1;
     margin: 0;
-    font-size: 20px;
+    font-size: calc(20px * var(--ui));
     font-weight: 500;
   }
   form {
@@ -502,7 +502,7 @@
     flex: none;
     width: 60px;
     color: var(--ink-mute);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   label input,
   label select {
@@ -559,7 +559,7 @@
   }
   .templates .small {
     margin: 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .keep {
     display: flex;

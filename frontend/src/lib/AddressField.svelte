@@ -152,7 +152,7 @@
     flex: none;
     width: 60px;
     color: var(--ink-mute);
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   input {
     flex: 1;
@@ -189,6 +189,6 @@
   .email {
     color: var(--ink-mute);
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: calc(12px * var(--ui));
   }
 </style>

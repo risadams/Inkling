@@ -102,7 +102,7 @@
     border-bottom: 1px solid var(--paper-edge);
   }
   .name {
-    font-size: 19px;
+    font-size: calc(19px * var(--ui));
     font-weight: 500;
     letter-spacing: -0.01em;
     font-variation-settings:

@@ -5,7 +5,7 @@ const storeOf = (kept: Record<string, string>) => ({ getItem: (k: string) => kep
 
 describe('readPrefs', () => {
   it('starts each setting where nothing is kept', () => {
-    expect(readPrefs(storeOf({}))).toEqual({ theme: 'ink', mode: 'system', hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
+    expect(readPrefs(storeOf({}))).toEqual({ theme: 'ink', mode: 'system', zoom: 100, text: 'default', font: 'theme', messageText: 16, hold: 10, tabs: true, conversations: true, zone: '', calendarView: 'week' })
   })
 
   it('reads what is kept', () => {
@@ -17,12 +17,24 @@ describe('readPrefs', () => {
       'inkling.calendar.view': 'month',
       'inkling.look.theme': 'phosphor',
       'inkling.look.mode': 'dark',
+      'inkling.look.zoom': '125',
+      'inkling.look.text': 'large',
+      'inkling.look.font': 'Comic Neue',
+      'inkling.look.message-text': '18',
     }
-    expect(readPrefs(storeOf(kept))).toEqual({ theme: 'phosphor', mode: 'dark', hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
+    expect(readPrefs(storeOf(kept))).toEqual({ theme: 'phosphor', mode: 'dark', zoom: 125, text: 'large', font: 'Comic Neue', messageText: 18, hold: 0, tabs: false, conversations: false, zone: 'Asia/Tokyo', calendarView: 'month' })
   })
 
   it("starts a setting kept as Inkling couldn't have kept it", () => {
-    const kept = { 'inkling.send.hold': '7', 'inkling.calendar.zone': 'Nowhere/Else', 'inkling.calendar.view': 'year' }
-    expect(readPrefs(storeOf(kept))).toMatchObject({ hold: 10, zone: '', calendarView: 'week' })
+    const kept = {
+      'inkling.send.hold': '7',
+      'inkling.calendar.zone': 'Nowhere/Else',
+      'inkling.calendar.view': 'year',
+      'inkling.look.zoom': '400',
+      'inkling.look.text': 'huge',
+      'inkling.look.font': "x'; color: red",
+      'inkling.look.message-text': '99',
+    }
+    expect(readPrefs(storeOf(kept))).toMatchObject({ hold: 10, zone: '', calendarView: 'week', zoom: 100, text: 'default', font: 'theme', messageText: 16 })
   })
 })

@@ -4,6 +4,7 @@
 // beside it.
 
 import { SECOND_ZONE, knownZone } from './calendar'
+import { MESSAGE_TEXT, TEXT_SIZES, ZOOM, okFont, okMessageText, okZoom, type TextSize } from './type'
 
 /** How long a message sent is held, to take it back, in seconds; 0 is off. */
 export const HOLDS = [0, 5, 10, 20, 30]
@@ -21,6 +22,14 @@ export interface Prefs {
   theme: Theme
   /** Whether it is light or dark, or as this computer is. */
   mode: Mode
+  /** The whole app, scaled, in percent. */
+  zoom: number
+  /** How large the interface's letters are, and the rows they sit in. */
+  text: TextSize
+  /** The font: the theme's, one offered, or the name of another (lib/type.ts). */
+  font: string
+  /** The size a message's own text starts from, in pixels. */
+  messageText: number
   /** How long a message sent is held first. */
   hold: number
   /** Whether the inbox is split into Gmail's tabs. */
@@ -45,6 +54,10 @@ const one =
 const KEPT: { [K in keyof Prefs]: { key: string; write: (v: Prefs[K]) => string; read: (s: string | null) => Prefs[K] } } = {
   theme: { key: 'inkling.look.theme', write: String, read: one(THEMES, 'ink') },
   mode: { key: 'inkling.look.mode', write: String, read: one(MODES, 'system') },
+  zoom: { key: 'inkling.look.zoom', write: String, read: (s) => (okZoom(Number(s)) ? Number(s) : ZOOM.start) },
+  text: { key: 'inkling.look.text', write: String, read: one(TEXT_SIZES, 'default') },
+  font: { key: 'inkling.look.font', write: String, read: (s) => (s && okFont(s) ? s : 'theme') },
+  messageText: { key: 'inkling.look.message-text', write: String, read: (s) => (okMessageText(Number(s)) ? Number(s) : MESSAGE_TEXT.start) },
   hold: {
     key: 'inkling.send.hold',
     write: String,
@@ -67,6 +80,10 @@ export function readPrefs(store: Pick<Storage, 'getItem'>): Prefs {
   return {
     theme: read('theme'),
     mode: read('mode'),
+    zoom: read('zoom'),
+    text: read('text'),
+    font: read('font'),
+    messageText: read('messageText'),
     hold: read('hold'),
     tabs: read('tabs'),
     conversations: read('conversations'),

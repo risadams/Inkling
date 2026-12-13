@@ -355,7 +355,7 @@
     gap: 16px;
   }
   .busy {
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   .busy p {
     display: flex;
@@ -418,13 +418,13 @@
     margin: 0;
   }
   h3 {
-    font-size: 15px;
+    font-size: calc(15px * var(--ui));
   }
   label {
     display: flex;
     flex-direction: column;
     gap: 2px;
-    font-size: 13px;
+    font-size: calc(13px * var(--ui));
   }
   label.check {
     flex-direction: row;

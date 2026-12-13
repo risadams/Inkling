@@ -151,3 +151,19 @@ func TestEachMessageHasItsOwnAddress(t *testing.T) {
 		seen[address] = true
 	}
 }
+
+func TestTheTextSizeAskedForIsSet(t *testing.T) {
+	f := New(nil)
+	address := f.Show(`<p>Hello</p>`)
+	const set = "<style>body{font-size:18px}</style></head>"
+	if body := serve(f, http.MethodGet, address+"?text=18").Body.String(); !strings.Contains(body, set) {
+		t.Fatalf("asked for 18 px, got %s", body)
+	}
+	// None asked for, or one Inkling doesn't offer, leaves the page as it is.
+	plain := serve(f, http.MethodGet, address).Body.String()
+	for _, text := range []string{"", "9", "33", "018", "18px", "18;color:red", "-1"} {
+		if body := serve(f, http.MethodGet, address+"?text="+text).Body.String(); body != plain {
+			t.Errorf("text=%q changed the page: %s", text, body)
+		}
+	}
+}

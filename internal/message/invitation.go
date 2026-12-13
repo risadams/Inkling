@@ -1,11 +1,11 @@
-package gmail
+package message
 
 import "strings"
 
-// invitation reads the iCalendar a message carries, and gives the UID of the event it invites
+// Invitation reads the iCalendar a message carries, and gives the UID of the event it invites
 // to: "" unless it is an invitation (METHOD:REQUEST), a reply, a cancellation or an event
 // merely published being no invitation to answer.
-func invitation(ics string) string {
+func Invitation(ics string) string {
 	// Long lines are folded: a line that begins with a space or a tab goes on the one before.
 	ics = strings.NewReplacer("\r\n ", "", "\r\n\t", "", "\n ", "", "\n\t", "").Replace(ics)
 	method, uid, inEvent := "", "", false

@@ -1,4 +1,4 @@
-package gmail
+package message
 
 import (
 	"testing"
@@ -21,8 +21,8 @@ func TestHowASenderSaysToStop(t *testing.T) {
 		{"<https://list.example/u", "", store.Unsubscribe{}},
 		{"", "", store.Unsubscribe{}},
 	} {
-		if got := unsubscribeOf(c.header, c.post); got != c.want {
-			t.Errorf("unsubscribeOf(%q, %q) = %+v, want %+v", c.header, c.post, got, c.want)
+		if got := Unsubscribe(c.header, c.post); got != c.want {
+			t.Errorf("Unsubscribe(%q, %q) = %+v, want %+v", c.header, c.post, got, c.want)
 		}
 	}
 }

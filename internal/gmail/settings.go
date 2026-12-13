@@ -16,6 +16,7 @@ import (
 
 	"github.com/risadams/inkling/internal/compose"
 	"github.com/risadams/inkling/internal/mail"
+	msg "github.com/risadams/inkling/internal/message"
 	"github.com/risadams/inkling/internal/store"
 )
 
@@ -394,7 +395,7 @@ func (p *Provider) File(ctx context.Context, messageID string, n int) (store.Att
 	if found == nil {
 		return store.Attachment{}, nil, fmt.Errorf("gmail: the message has %d attachments, not %d", seen, n+1)
 	}
-	a := store.Attachment{Name: decode(found.Filename), Type: found.MimeType, Size: found.Body.Size}
+	a := store.Attachment{Name: msg.Decode(found.Filename), Type: found.MimeType, Size: found.Body.Size}
 	if found.Body.AttachmentID == "" {
 		data, err := unbase64(found.Body.Data)
 		return a, data, err

@@ -13,6 +13,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | Module | Licence | Copyright |
 | --- | --- | --- |
 | [git.sr.ht/~jackmordaunt/go-toast/v2](https://git.sr.ht/~jackmordaunt/go-toast) | MIT | Copyright (c) 2023 Jack Mordaunt |
+| [github.com/cloudflare/circl](https://github.com/cloudflare/circl) | BSD-3-Clause | Copyright (c) 2019 Cloudflare |
 | [github.com/coder/websocket](https://github.com/coder/websocket) | ISC | Copyright (c) 2025 Coder |
 | [github.com/danieljoos/wincred](https://github.com/danieljoos/wincred) | MIT | Copyright (c) 2014 Daniel Joos |
 | [github.com/ebitengine/purego](https://github.com/ebitengine/purego) | Apache-2.0 | Copyright 2022-2026 The Ebitengine Authors |
@@ -28,6 +29,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/ncruces/go-sqlite3](https://github.com/ncruces/go-sqlite3) | MIT | Copyright (c) 2023 Nuno Cruces |
 | [github.com/ncruces/go-sqlite3-wasm/v6](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0 | Copyright (c) 2026 Nuno Cruces |
 | [github.com/ncruces/julianday](https://github.com/ncruces/julianday) | MIT | Copyright (c) 2022 Nuno Cruces |
+| [github.com/ProtonMail/go-crypto](https://github.com/ProtonMail/go-crypto) | BSD-3-Clause | Copyright (c) 2009 The Go Authors |
 | [github.com/tdewolff/parse/v2](https://github.com/tdewolff/parse) | MIT | Copyright (c) 2015 Taco de Wolff |
 | [github.com/teambition/rrule-go](https://github.com/teambition/rrule-go) | MIT | Copyright (c) 2017-2023 Teambition |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
@@ -75,6 +77,7 @@ Some of the above carry work by others under a notice of its own. Nothing can ch
 | [is-promise](https://github.com/then/is-promise) | MIT | Copyright (c) 2014 Forbes Lindesay | svelte |
 | [SQLite 3.55.0](https://sqlite.org/copyright.html) | Public domain | No copyright is claimed | go-sqlite3-wasm |
 | [chacha20](https://github.com/aead/chacha20) | MIT | Copyright (c) 2016 Andreas Auernhammer | adiantum |
+| [Parts of Go's crypto libraries](https://github.com/golang/go) | BSD-3-Clause | Copyright (c) 2009 The Go Authors | circl |
 
 The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. Two images under `build/darwin` are still the template's own: the two that the macOS disk image uses. Inkling's icons are its own, drawn from `build/icons`. All of it comes under Wails's MIT licence.
 

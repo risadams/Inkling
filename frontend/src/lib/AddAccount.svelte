@@ -1,11 +1,12 @@
 <script lang="ts">
-  // Adding an account, or signing one in again: the choice of Google, Microsoft or other mail,
-  // then, for the last two, its form. Signing in with Google waits on the browser, and the wait
+  // Adding an account, or signing one in again: the choice of Google, Microsoft, other mail or
+  // calendars alone, then, for all but Google, its form. Signing in with Google waits on the browser, and the wait
   // can be stopped.
   import { Service as Accounts } from '../../bindings/github.com/risadams/inkling/internal/accounts'
   import type { Status } from '../../bindings/github.com/risadams/inkling/internal/accounts/models'
   import type { CancellablePromise } from '@wailsio/runtime'
   import ImapForm from './ImapForm.svelte'
+  import CalDAVForm from './CalDAVForm.svelte'
   import MicrosoftForm from './MicrosoftForm.svelte'
   import { reason } from './accounts'
 
@@ -30,6 +31,7 @@
   let signing = $state<CancellablePromise<Status> | null>(null)
   let failed = $state('')
   let imapOpen = $state(false)
+  let caldavOpen = $state(false)
   // A Microsoft account to add or sign in again: '' for none, its address, or '*' for any.
   let microsoftFor = $state('')
 
@@ -63,6 +65,7 @@
 
   function done(account: Status) {
     imapOpen = false
+    caldavOpen = false
     microsoftFor = ''
     added(account)
     changed()
@@ -75,6 +78,8 @@
     <button class="quiet" onclick={stop}>Stop waiting</button>
   {:else if imapOpen}
     <ImapForm added={done} cancel={() => ((imapOpen = false), cancel?.())} />
+  {:else if caldavOpen}
+    <CalDAVForm added={done} cancel={() => ((caldavOpen = false), cancel?.())} />
   {:else if microsoftFor}
     <MicrosoftForm
       registration={microsoft}
@@ -88,6 +93,7 @@
       {#if hasClient}<button class="primary" onclick={() => void signIn()}>Sign in with Google</button>{/if}
       <button class="quiet" onclick={() => (microsoftFor = '*')}>Microsoft 365 or Outlook.com</button>
       <button class="quiet" onclick={() => (imapOpen = true)}>Other mail (IMAP)</button>
+      <button class="quiet" onclick={() => (caldavOpen = true)}>Calendars only (CalDAV)</button>
       {#if cancel}<button class="link" onclick={cancel}>Cancel</button>{/if}
     </div>
   {:else if failed && cancel}

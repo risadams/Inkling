@@ -361,8 +361,9 @@ export interface Status {
     "filters": boolean;
 
     /**
-     * Kind is how the account is reached: "google", or "imap" (ADR 0015). What only Google
-     * offers isn't offered for an IMAP account.
+     * Kind is how the account is reached: "google", "imap" or "microsoft" (ADR 0015), or
+     * "caldav" for calendars alone, with no mail (ADR 0016). What only Google offers isn't
+     * offered for the others.
      */
     "kind": string;
 

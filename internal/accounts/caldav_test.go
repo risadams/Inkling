@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/risadams/inkling/internal/caldav"
 	"github.com/risadams/inkling/internal/caldavtest"
 	"github.com/risadams/inkling/internal/calendar"
+	"github.com/risadams/inkling/internal/credentials"
 	"github.com/risadams/inkling/internal/door"
 	"github.com/risadams/inkling/internal/keychain"
 )
@@ -263,5 +265,73 @@ func TestAChangeMadeElsewhereHasTheCalendarsReadAgain(t *testing.T) {
 	}
 	if err := w.said(caldav.ErrNoScheduling); err == nil || !strings.Contains(err.Error(), "doesn't send invitations") || read != 1 {
 		t.Errorf("%v, read again %d times", err, read)
+	}
+}
+
+func TestAnAccountOfCalendarsAlone(t *testing.T) {
+	m := newMailServer(t)
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	m.calendarServers(today)
+	folder, keys := t.TempDir(), keychain.NewMemory()
+	s := m.imapService(t, folder, keys)
+	ctx := t.Context()
+
+	for _, c := range []struct{ user, password, start, says string }{
+		{"", imapPassword, "", "give the name"},
+		{imapUser, "", "", "app password is empty"},
+		{"someone", imapPassword, "", "give the calendar server's address"},
+		{imapUser, "wrong-fake-password", "", "didn't accept"},
+	} {
+		if _, err := s.AddCalDAV(ctx, c.user, c.password, c.start); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	if got := m.lastCalendarServers(); len(got) != 0 {
+		t.Errorf("after failing, the door may reach %v", got)
+	}
+
+	a, err := s.AddCalDAV(ctx, " "+imapUser+" ", imapPassword, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Kind != KindCalDAV || a.CalDAV != davBack || a.Email != imapUser || a.Stage != "done" {
+		t.Errorf("added %+v", a)
+	}
+	if got := m.lastAllowed(); len(got) != 0 {
+		t.Errorf("an account without mail lets the door reach the mail servers %v", got)
+	}
+	got := kept(t, s, a.Name, today, func(g Agenda) bool { return len(g.Events) == 1 })
+	if got.Events[0].Summary != "Lunch" {
+		t.Errorf("the agenda: %+v", got)
+	}
+	if _, err := s.CreateEvent(ctx, a.Name, got.Calendars[0].ID, calendar.Draft{Summary: "Tea", Start: today.Add(15 * time.Hour).Format(time.RFC3339), End: today.Add(16 * time.Hour).Format(time.RFC3339), TimeZone: "UTC"}); err != nil {
+		t.Errorf("making an event: %v", err)
+	}
+	if _, err := s.ForgetCalendars(ctx, a.Name); err == nil {
+		t.Error("an account of calendars alone forgot its calendars")
+	}
+	// Its address can't be added again as mail; its calendars can't come twice.
+	if _, err := s.AddIMAP(ctx, imapUser, imapPassword, imapServer, smtpServer, door.StartTLS); err == nil {
+		t.Error("its address was added again as mail")
+	}
+
+	// At the next launch it comes back, and the door is told of its servers.
+	s.stop()
+	again := m.imapService(t, folder, keys)
+	if got := m.lastCalendarServers(); !slices.Equal(got, []string{davBack, "example.org", davFront}) {
+		t.Errorf("at the next launch the door may reach %v", got)
+	}
+	kept(t, again, a.Name, today, func(g Agenda) bool { return len(g.Events) == 2 })
+
+	// Removed, its password goes and the door is closed to its servers.
+	if err := again.Remove(ctx, a.Name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := credentials.New(keys).Password(a.Name); !errors.Is(err, credentials.ErrNotFound) {
+		t.Errorf("the password after removing: %v", err)
+	}
+	if got := m.lastCalendarServers(); len(got) != 0 {
+		t.Errorf("after removing, the door may reach %v", got)
 	}
 }

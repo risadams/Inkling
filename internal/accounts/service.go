@@ -230,8 +230,9 @@ type Status struct {
 	Labels bool `json:"labels"`
 	// Filters says whether the account's Gmail filters can be seen and changed here.
 	Filters bool `json:"filters"`
-	// Kind is how the account is reached: "google", or "imap" (ADR 0015). What only Google
-	// offers isn't offered for an IMAP account.
+	// Kind is how the account is reached: "google", "imap" or "microsoft" (ADR 0015), or
+	// "caldav" for calendars alone, with no mail (ADR 0016). What only Google offers isn't
+	// offered for the others.
 	Kind string `json:"kind"`
 	// CalDAV is the host an IMAP account's calendars are read from over CalDAV (ADR 0016), or
 	// "" when they aren't.
@@ -412,7 +413,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	// Google is told to revoke a Google account's access. Microsoft offers a desktop app no
 	// way to: its access ends when the user removes it in their Microsoft account.
 	var revoking error
-	if g, err := s.vault.Grant(name); err == nil && !a.overIMAP() {
+	if g, err := s.vault.Grant(name); err == nil && a.Kind == "" {
 		revoking = signin.Revoke(ctx, s.o.HTTP, g.Refresh)
 	}
 	if err := s.vault.DeleteGrant(name); err != nil && !errors.Is(err, credentials.ErrNotFound) {
@@ -478,6 +479,12 @@ func (s *Service) recordInbox(name string, after time.Duration) {
 func (s *Service) run(ctx context.Context, a account, token signin.Token, y *syncing) {
 	defer close(y.done)
 	defer y.reachedInbox() // no one waits for an inbox that will never come
+	if a.Kind == KindCalDAV {
+		if err := s.syncCalDAV(ctx, a, y); err != nil && ctx.Err() == nil {
+			y.failed(err, true)
+		}
+		return
+	}
 	if a.overIMAP() {
 		if err := s.syncIMAP(ctx, a, token, y); err != nil && ctx.Err() == nil {
 			y.failed(err, true)

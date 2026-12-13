@@ -139,3 +139,38 @@ test("adds an IMAP account's calendars, and stops reading them", async ({ page, 
   await expect(other.getByRole('button', { name: 'Add calendars' })).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('adds calendars alone over CalDAV, kept out of the mail', async ({ page, open, errors }) => {
+  let accounts: unknown[] = []
+  const calendarsOnly = account({ name: 'c0123456789', email: 'someone@cloud.example', kind: 'caldav', stage: 'done', caldav: 'cloud.example', quota: { background: 0, foreground: 0, limit: 0, average: 0 } })
+  const backend = await open({
+    'accounts.State': () => ({ client: '', accounts }),
+    'accounts.List': () => listing([]),
+    'accounts.CalDAVStart': 'https://cloud.example/.well-known/caldav',
+    'accounts.AddCalDAV': () => {
+      accounts = [calendarsOnly]
+      return calendarsOnly
+    },
+  })
+  await page.getByRole('button', { name: 'Calendars only (CalDAV)' }).click()
+  const form = page.getByRole('form', { name: 'Add calendars over CalDAV' })
+  const add = form.getByRole('button', { name: 'Add the calendars' })
+  await expect(add).toBeDisabled()
+  // For an address, where Inkling would look is filled in.
+  await form.getByLabel('Address or user name').fill('someone@cloud.example')
+  await form.getByLabel('Address or user name').blur()
+  await expect(form.getByLabel('Calendar server')).toHaveValue('https://cloud.example/.well-known/caldav')
+  await form.getByLabel('App password').fill('fake-app-password')
+  await add.click()
+  expect(backend.calls).toContainEqual(['accounts.AddCalDAV', 'someone@cloud.example', 'fake-app-password', 'https://cloud.example/.well-known/caldav'])
+
+  // Its calendars are shown, and it has no place among the mail.
+  await expect(page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Mail' }).click()
+  await expect(page.getByRole('navigation', { name: 'Accounts' })).not.toContainText('someone@cloud.example')
+  await openSettings(page)
+  const its = page.getByRole('main', { name: 'Settings' }).getByRole('group', { name: 'someone@cloud.example', exact: true })
+  await expect(its).toContainText('Calendars alone, kept from cloud.example')
+  await expect(its).toContainText('Calendars alone, over CalDAV with an app password')
+  expect(errors).toEqual([])
+})

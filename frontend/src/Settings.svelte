@@ -547,6 +547,14 @@
                         {/each}
                       </div>
                     </div>
+                  {:else if a.kind === 'caldav'}
+                    <div class="st" id="calendars-{a.name}">
+                      <span class="wh"
+                        ><span class="nm">Calendars</span><span class="hn"
+                          >Calendars alone, kept from <span class="mono">{a.caldav}</span>, read again every few minutes and changed there, with its app password. It has no mail.</span
+                        ></span
+                      >
+                    </div>
                   {:else if a.kind !== 'google'}
                     {#if a.kind === 'imap'}
                       <div class="st" id="calendars-{a.name}">
@@ -618,7 +626,8 @@
                     <div class="actions">
                       {#if removing === a.name}
                         <p class="small">
-                          Remove {a.email}? Inkling {{ imap: 'forgets its app password', microsoft: 'forgets its sign-in' }[a.kind] ?? 'signs it out with Google'} and deletes its mail from this computer.
+                          Remove {a.email}? Inkling {{ imap: 'forgets its app password', caldav: 'forgets its app password', microsoft: 'forgets its sign-in' }[a.kind] ?? 'signs it out with Google'} and deletes its
+                          {a.kind === 'caldav' ? 'calendars' : 'mail'} from this computer.
                         </p>
                         <button class="quiet" onclick={() => void remove(a)}>Remove</button>
                         <button class="quiet" onclick={() => (removing = '')}>Keep</button>
@@ -700,7 +709,7 @@
         </div>
       {:else if section === 'labels'}
         <div id="set-labels">
-          {#each accounts.filter(ready) as a (a.name)}
+          {#each accounts.filter((a) => ready(a) && a.kind !== 'caldav') as a (a.name)}
             <div class="st column" role="group" aria-label="Labels and filters of {a.email}">
               <LabelManager account={a.name} email={a.email} labels={(foldersOf[a.name] ?? []).filter((f) => !f.system)} changed={() => loadFolders([a.name])} />
               {#if a.filters}

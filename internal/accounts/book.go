@@ -50,7 +50,8 @@ type account struct {
 	// turned them on, and Google granted it.
 	Filters bool `json:"filters,omitempty"`
 	// Kind is how the account is reached: "" for Google, KindIMAP for an IMAP server, where
-	// it signs in with an app password kept in the keychain, or KindMicrosoft (ADR 0015).
+	// it signs in with an app password kept in the keychain, KindMicrosoft (ADR 0015), or
+	// KindCalDAV for calendars alone, also with an app password (ADR 0016).
 	Kind string `json:"kind,omitempty"`
 	// Server is the IMAP server of an IMAP account, reached on 993.
 	Server string `json:"server,omitempty"`
@@ -70,6 +71,8 @@ type account struct {
 const (
 	KindIMAP      = "imap"
 	KindMicrosoft = "microsoft"
+	// KindCalDAV is an account of calendars alone, over CalDAV, with no mail (ADR 0016).
+	KindCalDAV = "caldav"
 )
 
 // overIMAP says whether the account's mail comes over IMAP, not the Gmail API.

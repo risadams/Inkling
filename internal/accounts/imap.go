@@ -28,7 +28,7 @@ var ErrNoIMAP = errors.New("accounts: Inkling can't reach mail servers here")
 // status is what the page is told of an account before its sync says more.
 func (a account) status() Status {
 	st := Status{Name: a.Name, Email: a.Email, People: a.People, Tasks: a.Tasks, Labels: a.Labels, Filters: a.Filters, Kind: "google"}
-	if a.overIMAP() {
+	if a.Kind != "" {
 		st.Kind = a.Kind
 		if hosts := a.calDAVHosts(); a.CalDAV != "" && len(hosts) > 0 {
 			st.CalDAV = hosts[0]

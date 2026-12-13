@@ -47,3 +47,67 @@ test('asks for the passphrase of an encrypted message, then shows it with its si
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })
+
+test('makes a key in Settings, offers to save it, and verifies and imports others', async ({ page, open, errors, outside }) => {
+  type Own = { fingerprint: string; addresses: string[]; created: string; chosen: boolean; unlocked: boolean; usable: boolean }
+  type Theirs = { address: string; fingerprint: string; trust: string; mutual: boolean; seen: string; usable: boolean }
+  let own: Own[] = []
+  let theirs: Theirs[] = [{ address: 'ben@example.test', fingerprint: 'B'.repeat(40), trust: 'seen', mutual: true, seen: new Date(2026, 11, 1).toISOString(), usable: true }]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.PGPKeys': () => ({ own, theirs }),
+    'accounts.MakePGPKey': () => {
+      const k = { fingerprint: FP, addresses: ['user@example.com'], created: new Date(2026, 11, 13).toISOString(), chosen: true, unlocked: true, usable: true }
+      own = [k]
+      return k
+    },
+    'accounts.SavePGPKey': (_name: unknown, fp: unknown, secret: unknown) => `C:/keys/${String(fp).slice(-16)}-${secret ? 'private' : 'public'}.asc`,
+    'accounts.VerifyPGPKey': () => {
+      theirs = theirs.map((k) => ({ ...k, trust: 'verified' }))
+    },
+    'accounts.ImportPGPKeys': () => ({ own: 0, theirs: 1 }),
+    'accounts.LockPGPKeys': () => undefined,
+  })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Encryption', exact: true }).click()
+  const keys = page.getByRole('group', { name: /^Encryption keys of / })
+  await expect(keys).toContainText('No key yet.')
+
+  await keys.getByRole('button', { name: 'Make a key' }).click()
+  await keys.getByLabel('Your name, on the key').fill('Me')
+  await keys.getByLabel('Passphrase', { exact: true }).fill('not a real passphrase')
+  await keys.getByLabel('The passphrase again').fill('not a real one')
+  await expect(keys.getByText('The two passphrases differ.')).toBeVisible()
+  await expect(keys.getByRole('button', { name: 'Make the key' })).toBeDisabled()
+  await keys.getByLabel('The passphrase again').fill('not a real passphrase')
+  await keys.getByRole('button', { name: 'Make the key' }).click()
+  expect(backend.calls).toContainEqual(['accounts.MakePGPKey', account({ stage: 'done' }).name, 'Me', 'not a real passphrase'])
+
+  // Made, it is offered to be saved at once.
+  const mine = keys.getByRole('list', { name: 'Your keys' })
+  await expect(mine).toContainText('89AB CDEF 0123 4567')
+  await expect(mine).toContainText('signs your mail · unlocked')
+  await mine.getByText(/Save a copy of it now/).getByRole('button', { name: 'Save private key' }).click()
+  await expect(keys.getByRole('status')).toHaveText('Saved to C:/keys/89ABCDEF01234567-private.asc.')
+  await expect(mine.getByText(/Save a copy of it now/)).toHaveCount(0)
+
+  // Someone else's key, verified by comparing its fingerprint.
+  const others = keys.getByRole('list', { name: "Other people's keys" })
+  await expect(others).toContainText('Seen in their signed mail · asks for encrypted mail')
+  await others.getByRole('button', { name: 'Verify' }).click()
+  await expect(others).toContainText('BBBB BBBB BBBB BBBB BBBB BBBB BBBB BBBB BBBB BBBB')
+  await others.getByRole('button', { name: 'They match' }).click()
+  await expect(others).toContainText('Verified')
+  await expect(others.getByRole('button', { name: 'Verify' })).toHaveCount(0)
+
+  await keys.getByLabel('Keys to import').fill('-----BEGIN PGP PUBLIC KEY BLOCK-----')
+  await keys.getByRole('button', { name: 'Import' }).click()
+  await expect(keys.getByRole('status')).toHaveText('Imported 1 for other people.')
+
+  await page.getByRole('button', { name: 'Lock now' }).click()
+  expect(backend.calls).toContainEqual(['accounts.LockPGPKeys'])
+
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})

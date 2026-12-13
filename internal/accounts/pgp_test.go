@@ -2,6 +2,8 @@ package accounts
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -13,6 +15,13 @@ import (
 func TestAnAccountsOwnPGPKeys(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
+		dir, save := t.TempDir(), true
+		r.saveAs = func(suggested string) (string, error) {
+			if !save {
+				return "", nil
+			}
+			return filepath.Join(dir, suggested), nil
+		}
 		s := r.service(t)
 		defer s.stop()
 		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
@@ -48,6 +57,19 @@ func TestAnAccountsOwnPGPKeys(t *testing.T) {
 		public, err := s.ExportPGPKey(ctx, a.Name, made.Fingerprint, false)
 		if err != nil || !strings.Contains(public, "PUBLIC KEY BLOCK") {
 			t.Errorf("the public export: %.40q, %v", public, err)
+		}
+
+		// Saved to a file the user chooses; nothing when they decide not to.
+		path, err := s.SavePGPKey(ctx, a.Name, made.Fingerprint, true)
+		if err != nil || filepath.Base(path) != made.Fingerprint[24:]+"-private.asc" {
+			t.Fatalf("saved to %q, %v", path, err)
+		}
+		if saved, err := os.ReadFile(path); err != nil || string(saved) != private {
+			t.Errorf("the file saved: %v", err)
+		}
+		save = false
+		if path, err := s.SavePGPKey(ctx, a.Name, made.Fingerprint, false); path != "" || err != nil {
+			t.Errorf("not saved: %q, %v", path, err)
 		}
 
 		// Locked, then unlocked again with its passphrase.

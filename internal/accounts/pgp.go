@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -261,6 +262,35 @@ func (s *Service) ExportPGPKey(ctx context.Context, name, fingerprint string, se
 		}
 	}
 	return "", store.ErrNoKey
+}
+
+// SavePGPKey saves one of the account's keys, as ExportPGPKey gives it, to a file the user
+// chooses in the app's own dialog. It gives the file's path, or "" when the user decided not to.
+func (s *Service) SavePGPKey(ctx context.Context, name, fingerprint string, secret bool) (string, error) {
+	if s.o.SaveAs == nil {
+		return "", errors.New("accounts: no way to ask where to save")
+	}
+	text, err := s.ExportPGPKey(ctx, name, fingerprint, secret)
+	if err != nil {
+		return "", err
+	}
+	kind := "public"
+	if secret {
+		kind = "private"
+	}
+	short := fingerprint
+	if len(short) > 16 {
+		short = short[len(short)-16:]
+	}
+	path, err := s.o.SaveAs(short + "-" + kind + ".asc")
+	if err != nil || path == "" {
+		return "", err
+	}
+	// The user chose this path in the app's own dialog.
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // UnlockPGPKey unlocks one of the account's keys with its passphrase, for the rest of the

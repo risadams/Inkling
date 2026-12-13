@@ -389,7 +389,7 @@ func TestIDsAndThreads(t *testing.T) {
 }
 
 func TestKnownProviders(t *testing.T) {
-	if k, ok := ForDomain("ICloud.com"); !ok || k.Host != "imap.mail.me.com" || k.Elsewhere != "" || k.Help == "" {
+	if k, ok := ForDomain("ICloud.com"); !ok || k.Host != "imap.mail.me.com" || k.SMTP != "smtp.mail.me.com" || k.SMTPPort != 587 || k.Elsewhere != "" || k.Help == "" {
 		t.Errorf("iCloud: %+v %v", k, ok)
 	}
 	if k, ok := ForDomain("gmail.com"); !ok || k.Elsewhere == "" || k.Host != "" {

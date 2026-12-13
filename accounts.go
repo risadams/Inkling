@@ -53,6 +53,7 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 			return way.Mail(ctx, host, port)
 		},
 		Servers: way.Servers,
+		MailTLS: way.MailTLS,
 		// New mail is told of on the desktop, unless the user has switched Inkling's
 		// notifications off in the system's settings.
 		Notify: func(email string, arrived []store.Header) {

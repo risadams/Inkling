@@ -52,13 +52,14 @@ export function ActOnMessage(name: string, threadID: string, messageID: string, 
 
 /**
  * AddIMAP adds an account reached over IMAP: the address, an app password the provider made
- * for Inkling, and the IMAP server, reached over TLS on 993 (ADR 0015). The server is asked
- * to sign the account in before anything is kept, so a wrong password or server is said at
- * once. The password is kept in the keychain, and the account's mail is synced as Google's
- * is. Adding an address that is there already replaces its password and server.
+ * for Inkling, the IMAP server, reached over TLS on 993, and the SMTP server it sends through,
+ * on 465 or 587 (ADR 0015). Both servers are asked to sign the account in before anything is
+ * kept, so a wrong password or server is said at once. The password is kept in the keychain,
+ * and the account's mail is synced as Google's is. Adding an address that is there already
+ * replaces its password and servers.
  */
-export function AddIMAP(address: string, password: string, server: string): $CancellablePromise<$models.Status> {
-    return $Call.ByID(2292968281, address, password, server);
+export function AddIMAP(address: string, password: string, server: string, smtpServer: string, smtpPort: number): $CancellablePromise<$models.Status> {
+    return $Call.ByID(2292968281, address, password, server, smtpServer, smtpPort);
 }
 
 /**

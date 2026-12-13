@@ -80,6 +80,17 @@ func TestMailReachesOnlyTheServersOfAccounts(t *testing.T) {
 		_ = c.Close()
 	}
 
+	// On 587 the connection is plain until TLS is started, with the door's settings.
+	if c, err := w.door.Mail(t.Context(), "smtp.mail.example", StartTLS); err != nil {
+		t.Error(err)
+	} else {
+		secured := tls.Client(c, w.door.MailTLS("SMTP.mail.example"))
+		if greeting, err := bufio.NewReader(secured).ReadString('\n'); err != nil || greeting != "* OK ready\r\n" {
+			t.Errorf("greeted over TLS started later: %q, %v", greeting, err)
+		}
+		_ = secured.Close()
+	}
+
 	refused("imap.mail.example", 143)   // IMAP without TLS
 	refused("imap.mail.example", 443)   // not a mail port
 	refused("pop.mail.example", IMAPS)  // not an account's server
@@ -91,8 +102,8 @@ func TestMailReachesOnlyTheServersOfAccounts(t *testing.T) {
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if len(w.dialed) != 2 {
-		t.Errorf("dialed %v, want only the two allowed", w.dialed)
+	if len(w.dialed) != 3 {
+		t.Errorf("dialed %v, want only the three allowed", w.dialed)
 	}
 }
 
@@ -106,8 +117,22 @@ func TestMailChecksTheServersCertificate(t *testing.T) {
 	}
 }
 
+func TestTLSStartedLaterChecksTheServersCertificate(t *testing.T) {
+	w := newMailWorld(t)
+	w.door.Servers("impostor.example")
+	c, err := w.door.Mail(t.Context(), "impostor.example", StartTLS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	var wrong x509.HostnameError
+	if err := tls.Client(c, w.door.MailTLS("impostor.example")).HandshakeContext(t.Context()); !errors.As(err, &wrong) {
+		t.Errorf("a certificate for other names: %v", err)
+	}
+}
+
 func TestMailPortIsAskedOfEveryConnection(t *testing.T) {
-	for address, ok := range map[string]bool{"192.0.2.1:993": true, "192.0.2.1:465": true, "192.0.2.1:143": false, "192.0.2.1:443": false, "nonsense": false} {
+	for address, ok := range map[string]bool{"192.0.2.1:993": true, "192.0.2.1:465": true, "192.0.2.1:587": true, "192.0.2.1:143": false, "192.0.2.1:443": false, "nonsense": false} {
 		if err := mailPort("tcp", address, nil); (err == nil) != ok {
 			t.Errorf("%s: %v", address, err)
 		}

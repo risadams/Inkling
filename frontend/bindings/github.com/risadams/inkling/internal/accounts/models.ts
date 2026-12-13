@@ -316,6 +316,11 @@ export interface Status {
      * Labels says whether events show their calendars' custom colour labels.
      */
     "labels": boolean;
+
+    /**
+     * Filters says whether the account's Gmail filters can be seen and changed here.
+     */
+    "filters": boolean;
 }
 
 /**

@@ -45,7 +45,7 @@ const (
 
 // The permissions asked for only when the user turns a feature on for an account: reading its
 // contacts and its organisation's directory, for suggestions from Google (ADR 0012); its
-// Google Tasks (ADR 0013); and its calendars' colour labels.
+// Google Tasks (ADR 0013); its calendars' colour labels; and its Gmail filters.
 const (
 	Contacts  = "https://www.googleapis.com/auth/contacts.readonly"
 	Directory = "https://www.googleapis.com/auth/directory.readonly"
@@ -55,6 +55,10 @@ const (
 	// CalendarLabels is reading calendars' own settings, where their custom colour labels for
 	// events are kept, asked for only when the user turns colour labels on (ADR 0009).
 	CalendarLabels = "https://www.googleapis.com/auth/calendar.calendars.readonly"
+	// GmailFilters is reading and changing Gmail's filters, among its basic settings, asked
+	// for only when the user turns filters on. Google classes it as restricted, as it does
+	// gmail.modify.
+	GmailFilters = "https://www.googleapis.com/auth/gmail.settings.basic"
 )
 
 // Scopes is everything Inkling asks for at every sign-in.

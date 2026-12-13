@@ -36,6 +36,7 @@
     view = '',
     messageID = '',
     tasks = false,
+    filterLike,
   }: {
     account: string
     threadID: string
@@ -49,6 +50,8 @@
     view?: string
     // tasks says whether the account's Google Tasks are on, to make a task of the conversation.
     tasks?: boolean
+    // filterLike starts a Gmail filter for a sender, when the account's filters are on.
+    filterLike?: (email: string) => void
     close: () => void
     opened: () => void
     acted: (action: string, thread: string, message: string) => void
@@ -493,6 +496,7 @@
     <button class="ib" title="Print" aria-label="Print" onclick={() => void print()}><Icon name="printer" /></button>
     <button class="ib" title="Save as .eml files" aria-label="Save as .eml files" onclick={() => void exportAll()}><Icon name="download" /></button>
     {#if tasks}<button class="ib" title="Add to Tasks" aria-label="Add to Tasks" onclick={() => void addTask()}><Icon name="check" /></button>{/if}
+    {#if filterLike && messages[0]}<button class="ib" title="Filter mail like this" aria-label="Filter mail like this" onclick={() => filterLike?.(messages[0].from.email)}><Icon name="settings" /></button>{/if}
     {#if !view}
       <button class="ib open-window" title="Open in a window of its own" aria-label="Open in a window of its own" onclick={() => void popOut()}><Icon name="window" /></button>
     {/if}

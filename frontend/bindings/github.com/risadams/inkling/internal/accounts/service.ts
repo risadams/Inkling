@@ -105,6 +105,13 @@ export function CreateEvent(name: string, calendarID: string, d: calendar$0.Draf
 }
 
 /**
+ * CreateFilter makes a Gmail filter for the account. It acts on mail that arrives from now on.
+ */
+export function CreateFilter(name: string, f: gmail$0.Filter): $CancellablePromise<gmail$0.Filter> {
+    return $Call.ByID(4054673293, name, f);
+}
+
+/**
  * CreateLabel makes a label. A slash in its name puts it under another: "Work/Plans".
  */
 export function CreateLabel(name: string, label: string): $CancellablePromise<void> {
@@ -117,6 +124,13 @@ export function CreateLabel(name: string, label: string): $CancellablePromise<vo
  */
 export function DeleteEvent(name: string, calendarID: string, eventID: string, every: boolean): $CancellablePromise<void> {
     return $Call.ByID(3430886232, name, calendarID, eventID, every);
+}
+
+/**
+ * DeleteFilter deletes one of the account's Gmail filters.
+ */
+export function DeleteFilter(name: string, id: string): $CancellablePromise<void> {
+    return $Call.ByID(3505493762, name, id);
 }
 
 /**
@@ -192,6 +206,13 @@ export function ExportConversation(name: string, threadID: string): $Cancellable
  */
 export function ExportMessage(name: string, threadID: string, messageID: string): $CancellablePromise<string> {
     return $Call.ByID(1520236544, name, threadID, messageID);
+}
+
+/**
+ * Filters lists the account's Gmail filters, asking Gmail each time.
+ */
+export function Filters(name: string): $CancellablePromise<gmail$0.Filter[] | null> {
+    return $Call.ByID(4059772714, name);
 }
 
 /**
@@ -645,6 +666,14 @@ export function UpdateEvent(name: string, calendarID: string, eventID: string, d
  */
 export function UpdateEvents(name: string, calendarID: string, eventID: string, d: calendar$0.Draft, following: boolean): $CancellablePromise<calendar$0.Event> {
     return $Call.ByID(3043548231, name, calendarID, eventID, d, following);
+}
+
+/**
+ * UseFilters turns seeing and changing the account's Gmail filters on or off. Turning them on
+ * signs the account in again, through the browser, asking for gmail.settings.basic too.
+ */
+export function UseFilters(name: string, on: boolean): $CancellablePromise<$models.Status> {
+    return $Call.ByID(790938109, name, on);
 }
 
 /**

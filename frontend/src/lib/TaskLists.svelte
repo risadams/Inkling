@@ -55,7 +55,7 @@
     const due = addDue[list.id] ?? ''
     adding = { ...adding, [list.id]: '' }
     addDue = { ...addDue, [list.id]: '' }
-    void change(() => Accounts.AddTask(account, list.id, { title, notes: '', due }))
+    void change(() => Accounts.AddTask(account, list.id, { title, notes: '', due, parent: '' }))
   }
 
   const open = (l: TaskList) => (l.tasks ?? []).filter((t) => !t.done)

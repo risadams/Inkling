@@ -32,7 +32,7 @@ test('shows the account’s tasks beside the calendar: adds, ticks off and delet
       mine = mine.filter((t) => t.id !== id)
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const tasks = page.getByRole('region', { name: 'Tasks' })
   const openTasks = tasks.getByRole('list', { name: 'Open tasks in My Tasks' })
   await expect(openTasks.getByRole('listitem')).toHaveText([/Pay the gas bill\s*Yesterday/, /Read the meter/])
@@ -45,7 +45,7 @@ test('shows the account’s tasks beside the calendar: adds, ticks off and delet
   await tasks.getByLabel('Add a task to My Tasks').press('Enter')
   await expect(openTasks.getByRole('listitem').first()).toHaveText(/Call the plumber\s*Today/)
   await expect(tasks.getByLabel('Add a task to My Tasks')).toHaveValue('')
-  expect(backend.calls).toContainEqual(['accounts.AddTask', 'a0123456789', 'L1', { title: 'Call the plumber', notes: '', due: ymd(now) }])
+  expect(backend.calls).toContainEqual(['accounts.AddTask', 'a0123456789', 'L1', { title: 'Call the plumber', notes: '', due: ymd(now), parent: '' }])
 
   // Ticked off, it goes with those done, which fold away.
   await openTasks.getByRole('checkbox', { name: 'Pay the gas bill' }).check()

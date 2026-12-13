@@ -26,7 +26,7 @@ test('changes a repeating event this time, from this time on, or every time; and
       events = events.slice(0, events.findIndex((e) => e.id === id))
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'Week', exact: true }).click()
   const opened = page.getByRole('complementary', { name: 'Event' })
   const form = page.getByRole('form', { name: 'Change event' })

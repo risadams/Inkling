@@ -21,7 +21,7 @@ test('makes time out of office, declining invitations, on the account’s own ca
       organiser: me, guests: [], response: '', reminders: [], ownReminders: false, uid: '', kind: d.kind, autoDecline: d.autoDecline, declineMessage: d.declineMessage,
     }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   const calendar = form.getByRole('combobox', { name: 'Calendar' })
@@ -68,7 +68,7 @@ test('says where the account works, for a whole day or a time', async ({ page, o
       organiser: me, guests: [], response: '', reminders: [], ownReminders: false, uid: '', kind: d.kind, autoDecline: false, declineMessage: '', workingAt: d.workingAt, place: d.place,
     }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
 
   // A whole day at home: one day only, named for where it is, with nothing to invite or decline.
   await page.getByRole('button', { name: 'New event' }).click()

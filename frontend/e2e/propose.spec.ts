@@ -24,7 +24,7 @@ test('proposes a new time to the organiser of an invitation', async ({ page, ope
       if (refuse) throw new Error('gmail: 403 forbidden')
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Agenda' }).click()
   await page.getByText('Planning', { exact: true }).first().click()
 

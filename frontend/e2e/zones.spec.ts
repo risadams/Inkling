@@ -12,8 +12,8 @@ test('shows a second time zone beside the hours, as chosen in settings', async (
       events: [],
     }),
   })
-  const toCalendar = () => page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
-  const toMail = () => page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
+  const toCalendar = () => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
+  const toMail = () => page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Mail' }).click()
 
   // None at first.
   await toCalendar()

@@ -64,6 +64,15 @@ type Draft struct {
 	Title string `json:"title"`
 	Notes string `json:"notes"`
 	Due   string `json:"due"` // YYYY-MM-DD, or ""
+	// Parent is the task it is a step of, or "" for a task of its own.
+	Parent string `json:"parent"`
+}
+
+// Change is what a task becomes: its title, notes and the day it is due, each as it is to be.
+type Change struct {
+	Title string `json:"title"`
+	Notes string `json:"notes"`
+	Due   string `json:"due"` // YYYY-MM-DD, or "" for none
 }
 
 // Error is what Google answered when it turned a request down.
@@ -132,7 +141,7 @@ func (p *Provider) Tasks(ctx context.Context, list string) ([]Task, error) {
 	return found, nil
 }
 
-// Add makes a task at the top of a list.
+// Add makes a task at the top of a list, or the first step of a task.
 func (p *Provider) Add(ctx context.Context, list string, n Draft) (Task, error) {
 	title := strings.TrimSpace(n.Title)
 	if title == "" {
@@ -143,17 +152,74 @@ func (p *Provider) Add(ctx context.Context, list string, n Draft) (Task, error) 
 		body["notes"] = notes
 	}
 	if n.Due != "" {
-		day, err := time.Parse(time.DateOnly, n.Due)
+		due, err := dueOf(n.Due)
 		if err != nil {
-			return Task{}, fmt.Errorf("the day it is due, %q, isn't a date", n.Due)
+			return Task{}, err
 		}
-		body["due"] = day.Format(time.RFC3339)
+		body["due"] = due
+	}
+	path := "/lists/" + url.PathEscape(list) + "/tasks"
+	if n.Parent != "" {
+		path += "?" + url.Values{"parent": {n.Parent}}.Encode()
 	}
 	var made task
-	if err := p.call(ctx, http.MethodPost, "/lists/"+url.PathEscape(list)+"/tasks", body, &made); err != nil {
+	if err := p.call(ctx, http.MethodPost, path, body, &made); err != nil {
 		return Task{}, err
 	}
 	return made.plain(), nil
+}
+
+// dueOf is a day as Google takes it: midnight UTC, as it keeps no time.
+func dueOf(day string) (string, error) {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return "", fmt.Errorf("the day it is due, %q, isn't a date", day)
+	}
+	return d.Format(time.RFC3339), nil
+}
+
+// Update changes a task's title, notes and the day it is due.
+func (p *Provider) Update(ctx context.Context, list, id string, c Change) (Task, error) {
+	title := strings.TrimSpace(c.Title)
+	if title == "" {
+		return Task{}, errors.New("a task needs a title")
+	}
+	body := map[string]any{"title": title, "notes": strings.TrimSpace(c.Notes), "due": nil}
+	if c.Due != "" {
+		due, err := dueOf(c.Due)
+		if err != nil {
+			return Task{}, err
+		}
+		body["due"] = due
+	}
+	var changed task
+	if err := p.call(ctx, http.MethodPatch, "/lists/"+url.PathEscape(list)+"/tasks/"+url.PathEscape(id), body, &changed); err != nil {
+		return Task{}, err
+	}
+	return changed.plain(), nil
+}
+
+// Move moves a task, with its steps, to the top of another list.
+func (p *Provider) Move(ctx context.Context, list, id, to string) (Task, error) {
+	q := url.Values{"destinationTasklist": {to}}
+	var moved task
+	if err := p.call(ctx, http.MethodPost, "/lists/"+url.PathEscape(list)+"/tasks/"+url.PathEscape(id)+"/move?"+q.Encode(), nil, &moved); err != nil {
+		return Task{}, err
+	}
+	return moved.plain(), nil
+}
+
+// AddList makes a list.
+func (p *Provider) AddList(ctx context.Context, title string) (List, error) {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return List{}, errors.New("a list needs a name")
+	}
+	var made List
+	if err := p.call(ctx, http.MethodPost, "/users/@me/lists", map[string]any{"title": title}, &made); err != nil {
+		return List{}, err
+	}
+	return made, nil
 }
 
 // SetDone ticks a task off, or back on.

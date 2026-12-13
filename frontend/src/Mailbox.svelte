@@ -14,6 +14,7 @@
   import Compose from './Compose.svelte'
   import Calendar from './Calendar.svelte'
   import Settings from './Settings.svelte'
+  import Tasks from './Tasks.svelte'
   import type { Draft } from '../bindings/github.com/risadams/inkling/internal/compose/models'
   import { INKS, busy, count, merged, union, quotaShare, reason, stageText, syncDone, when, writers, type Listed } from './lib/accounts'
   import { SHORTCUTS, shortcut } from './lib/keys'
@@ -109,7 +110,7 @@
       return
     }
     if (composing) return
-    if (calendarOpen) {
+    if (view !== 'mail') {
       if (key !== '?') return
       helping = true
       e.preventDefault()
@@ -492,29 +493,42 @@
     }
   }
 
-  // Whether the calendar is shown, in place of the mail; and the accounts' workings.
-  let calendarOpen = $state(false)
+  // The view shown along the top: the mail, the calendar or the tasks; and the accounts' workings.
+  let view = $state<'mail' | 'calendar' | 'tasks'>('mail')
+  const calendarOpen = $derived(view === 'calendar')
+  let tasksQuery = $state('')
   let settingsOpen = $state(false)
   let section = $state<SectionId>('look')
   function openSettings(at: SectionId) {
     section = at
     settingsOpen = true
-    calendarOpen = false
+    view = 'mail'
   }
 
   function showMail() {
-    calendarOpen = false
+    view = 'mail'
     settingsOpen = false
   }
+  function openTasks() {
+    view = 'tasks'
+    settingsOpen = false
+  }
+  // A task's message, opened in Mail from Tasks.
+  function openThread(account: string, thread: string) {
+    pick(account)
+    reading = thread
+    readingIn = account
+    readingMessage = ''
+  }
   function openCalendar() {
-    calendarOpen = true
+    view = 'calendar'
     settingsOpen = false
     reading = ''
   }
   function pick(name: string) {
     chosen = name
     shared = false
-    calendarOpen = false
+    view = 'mail'
     settingsOpen = false
     reading = ''
     folder = 'INBOX'
@@ -527,7 +541,7 @@
 
   function showShared() {
     shared = true
-    calendarOpen = false
+    view = 'mail'
     settingsOpen = false
     reading = ''
     folder = 'INBOX'
@@ -536,7 +550,7 @@
   }
 
   function showFolder(id: string) {
-    calendarOpen = false
+    view = 'mail'
     settingsOpen = false
     folder = id
     tab = 'INBOX:PRIMARY'
@@ -578,12 +592,12 @@
   const commands = $derived.by((): Command[] => {
     if (!selected) return []
     const list: Command[] = [
-      { label: 'Compose', keys: 'c', run: () => ((composing = blank()), (settingsOpen = false), (calendarOpen = false)) },
+      { label: 'Compose', keys: 'c', run: () => ((composing = blank()), (settingsOpen = false), (view = 'mail')) },
       {
         label: 'Search mail',
         keys: '/',
         run: () => {
-          calendarOpen = false
+          view = 'mail'
           settingsOpen = false
           setTimeout(() => searchBox?.focus())
         },
@@ -606,7 +620,9 @@
       )
     }
     if (reading) list.push({ label: 'Close the conversation', keys: 'u', run: () => (reading = '') })
-    list.push(calendarOpen ? { label: 'Show mail', run: showMail } : { label: 'Show the calendar', run: openCalendar })
+    if (view !== 'mail') list.push({ label: 'Show mail', run: showMail })
+    if (view !== 'calendar') list.push({ label: 'Show the calendar', run: openCalendar })
+    if (view !== 'tasks') list.push({ label: 'Show tasks', run: openTasks })
     if (!selected.needsSignIn && selected.stage === 'done') list.push({ label: 'Check for new mail', run: () => void checkNow(selected.name) })
     list.push(
       { label: 'Settings', run: () => openSettings(section) },
@@ -636,11 +652,17 @@
 <div class="shell">
   <header class="top">
     <div class="brand"><Mark /><span class="name">Inkling</span></div>
-    <nav class="views" aria-label="Mail or calendar">
-      <button aria-current={calendarOpen || settingsOpen ? undefined : 'page'} onclick={showMail}><Icon name="mail" />Mail</button>
-      <button aria-current={calendarOpen ? 'page' : undefined} disabled={!selected} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
+    <nav class="views" aria-label="Views">
+      <button aria-current={view === 'mail' && !settingsOpen ? 'page' : undefined} onclick={showMail}><Icon name="mail" />Mail</button>
+      <button aria-current={view === 'calendar' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openCalendar}><Icon name="calendar" />Calendar</button>
+      <button aria-current={view === 'tasks' && !settingsOpen ? 'page' : undefined} disabled={!selected} onclick={openTasks}><Icon name="tasks" />Tasks</button>
     </nav>
-    {#if selected && !calendarOpen && !settingsOpen}
+    {#if selected && view === 'tasks' && !settingsOpen}
+      <div class="search">
+        <Icon name="search" />
+        <input type="search" aria-label="Search tasks" placeholder="Search tasks" bind:value={tasksQuery} />
+      </div>
+    {:else if selected && view === 'mail' && !settingsOpen}
       <div class="search">
         <Icon name="search" />
         <input
@@ -687,6 +709,8 @@
       />
     {:else if selected && calendarOpen}
       {#key selected.name}<Calendar account={selected.name} {accounts} />{/key}
+    {:else if selected && view === 'tasks'}
+      <Tasks {accounts} query={tasksQuery} openSettings={() => openSettings('accounts')} openMessage={openThread} />
     {:else}
       <nav class="sidebar" aria-label="Accounts">
         <div class="rail">

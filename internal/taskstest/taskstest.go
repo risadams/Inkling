@@ -103,6 +103,17 @@ func (t *Tasks) Do(req *http.Request) (*http.Response, error) {
 	}
 	from, _ := strconv.Atoi(req.URL.Query().Get("pageToken"))
 	switch {
+	case req.Method == http.MethodPost && path == "/users/@me/lists":
+		var l struct {
+			Title string `json:"title"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&l); err != nil || l.Title == "" {
+			return reply(http.StatusBadRequest, failure(400, "Invalid task list.")), nil
+		}
+		t.made++
+		made := &List{ID: fmt.Sprintf("list%d", t.made), Title: l.Title}
+		t.lists = append(t.lists, made)
+		return reply(http.StatusOK, map[string]string{"id": made.ID, "title": made.Title}), nil
 	case req.Method == http.MethodGet && path == "/users/@me/lists":
 		var items []map[string]string
 		for _, l := range t.lists {
@@ -133,6 +144,7 @@ func (t *Tasks) Do(req *http.Request) (*http.Response, error) {
 				}
 				t.made++
 				x.ID, x.Status, x.Position = fmt.Sprintf("made%d", t.made), "needsAction", "00000000000000000000"
+				x.Parent = req.URL.Query().Get("parent")
 				l.Tasks = append([]Task{x}, l.Tasks...)
 				return reply(http.StatusOK, x), nil
 			}
@@ -158,6 +170,15 @@ func (t *Tasks) Do(req *http.Request) (*http.Response, error) {
 				if c, ok := change["completed"]; ok && c == nil {
 					x.Completed = ""
 				}
+				if title, ok := change["title"].(string); ok {
+					x.Title = title
+				}
+				if notes, ok := change["notes"].(string); ok {
+					x.Notes = notes
+				}
+				if due, ok := change["due"]; ok {
+					x.Due, _ = due.(string)
+				}
 				return reply(http.StatusOK, *x), nil
 			case http.MethodDelete:
 				l.Tasks = slices.Delete(l.Tasks, i, i+1)
@@ -165,7 +186,32 @@ func (t *Tasks) Do(req *http.Request) (*http.Response, error) {
 			}
 		}
 	}
+	if req.Method == http.MethodPost && len(parts) == 5 && parts[0] == "lists" && parts[2] == "tasks" && parts[4] == "move" {
+		return t.move(parts[1], parts[3], req.URL.Query().Get("destinationTasklist")), nil
+	}
 	return reply(http.StatusNotFound, failure(404, "Not found.")), nil
+}
+
+// move moves a task and its steps to the top of another list, as Google does.
+func (t *Tasks) move(from, id, to string) *http.Response {
+	src, dst := t.find(from), t.find(to)
+	if src == nil || dst == nil {
+		return reply(http.StatusNotFound, failure(404, "Task list not found."))
+	}
+	i := slices.IndexFunc(src.Tasks, func(x Task) bool { return x.ID == id && !x.Deleted })
+	if i < 0 {
+		return reply(http.StatusNotFound, failure(404, "Task not found."))
+	}
+	var moving []Task
+	src.Tasks = slices.DeleteFunc(src.Tasks, func(x Task) bool {
+		if x.ID == id || x.Parent == id {
+			moving = append(moving, x)
+			return true
+		}
+		return false
+	})
+	dst.Tasks = append(moving, dst.Tasks...)
+	return reply(http.StatusOK, moving[slices.IndexFunc(moving, func(x Task) bool { return x.ID == id })])
 }
 
 func page[T any](items []T, from, size int) *http.Response {

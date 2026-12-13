@@ -886,7 +886,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
       }
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   await calendar.getByRole('button', { name: 'Agenda' }).click()
   // The four weeks from this one; listed, the days with something on, and today.
@@ -972,7 +972,7 @@ test('shows the week of the calendar', async ({ page, open, errors, outside }) =
   await expect(calendar.getByRole('alert')).toContainText('Google said no')
 
   // Back to the mail.
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Mail' }).click()
   await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(1)
   expect(outside).toEqual([])
   expect(errors.filter((e) => !e.includes('Google said no'))).toEqual([])
@@ -1005,7 +1005,7 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
       ],
     }),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const week = page.getByRole('group', { name: 'Week' })
   const name = (n: number) => new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + n))
   const tuesday = week.getByRole('list', { name: name(1), exact: true })
@@ -1036,9 +1036,9 @@ test('lays the week out by the hour', async ({ page, open, errors, outside }) =>
 
   // The agenda remembered, the next time the calendar opens.
   await page.getByRole('button', { name: 'Agenda' }).click()
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Mail' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Mail' }).click()
   await expect(page.getByRole('list', { name: 'Conversations' })).toBeVisible()
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await expect(page.getByRole('button', { name: 'Agenda' })).toHaveAttribute('aria-pressed', 'true')
   expect(errors).toEqual([])
   expect(outside).toEqual([])
@@ -1072,7 +1072,7 @@ test('makes an event', async ({ page, open, errors, outside }) => {
       return made
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'New event' }).click()
   const form = page.getByRole('form', { name: 'New event' })
   // Only the calendars the user may write to, the main one chosen.
@@ -1157,7 +1157,7 @@ test('changes and deletes the user’s own events', async ({ page, open, errors,
       events = events.filter((e) => (every ? e.series !== series : e.id !== id))
     },
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   await page.getByRole('button', { name: 'Week', exact: true }).click()
   const opened = page.getByRole('complementary', { name: 'Event' })
 

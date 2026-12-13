@@ -22,7 +22,7 @@ test('searches the events kept, and opens one found on its day', async ({ page, 
     // Go gives them to come first: the page keeps that order across accounts.
     'accounts.SearchEvents': (_: string, words: string) => (words.toLowerCase().includes('harbour') ? [lunch, dentist] : []),
   })
-  await page.getByRole('navigation', { name: 'Mail or calendar' }).getByRole('button', { name: 'Calendar' }).click()
+  await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Calendar' }).click()
   const calendar = page.getByRole('region', { name: /\d{4}/ })
   const search = calendar.getByRole('searchbox', { name: 'Search events' })
 

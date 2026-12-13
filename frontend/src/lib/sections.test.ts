@@ -30,7 +30,7 @@ describe('find', () => {
 
   it('ignores accents', () => {
     expect(find('colour labels').length).toBe(1)
-    expect(find('cólour').length).toBe(1)
+    expect(find('cólour LABELS').length).toBe(1)
   })
 })
 

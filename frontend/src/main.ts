@@ -7,8 +7,14 @@ import '@fontsource-variable/fraunces/full.css'
 import '@fontsource-variable/fraunces/full-italic.css'
 import '@fontsource-variable/jetbrains-mono'
 import '@fontsource-variable/caveat'
+// The other themes' typefaces: Inter for Corporate, Atkinson Hyperlegible Next for High Contrast.
+import '@fontsource-variable/inter'
+import '@fontsource-variable/atkinson-hyperlegible-next'
 import './style.css'
 import App from './App.svelte'
+import { startLook } from './lib/look.svelte'
 
 installBridge()
+// The look is on the page before anything is drawn, so it never shows in another first.
+startLook()
 mount(App, { target: document.getElementById('app')! })

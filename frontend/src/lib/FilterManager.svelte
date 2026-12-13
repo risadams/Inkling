@@ -169,7 +169,7 @@
     gap: 4px;
     margin: 0;
     padding: 8px 10px;
-    border: 1px dashed var(--rule);
+    border: 1px dashed var(--hairline);
     border-radius: 6px;
   }
   fieldset label:not(.tick) {

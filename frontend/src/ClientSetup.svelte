@@ -88,8 +88,8 @@
     max-width: 34rem;
     margin: 4rem auto;
     padding: 2rem 2.25rem;
-    border: 1px solid var(--edge);
-    border-radius: 12px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-lg);
     background: var(--paper-warm);
     display: flex;
     flex-direction: column;
@@ -100,7 +100,7 @@
     font-family: 'Caveat', 'Segoe Script', 'Bradley Hand', cursive;
     font-size: 24px;
     line-height: 1;
-    color: var(--rose);
+    color: var(--accent);
     transform: rotate(-2deg);
   }
   h1 {
@@ -129,8 +129,8 @@
   input {
     height: 34px;
     padding: 0 10px;
-    border: 1px solid var(--edge);
-    border-radius: 4px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-sm);
     background: var(--paper);
     color: var(--ink);
   }

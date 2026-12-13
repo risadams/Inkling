@@ -115,7 +115,7 @@
   const shownIn = (name: string) => (agendas[name]?.calendars ?? []).filter((c) => c.shown)
   const colours = $derived(new Map(names.flatMap((n) => shownIn(n).map((c) => [calendarKey(n, c.id), c.colour] as const))))
   // An event's own colour, from its label or Google's palette, else its calendar's.
-  const colourOf = (e: Shown) => e.colour || colours.get(calendarKey(e.account, e.calendarId)) || 'var(--teal)'
+  const colourOf = (e: Shown) => e.colour || colours.get(calendarKey(e.account, e.calendarId)) || 'var(--accent-a)'
   const events = $derived(
     names.flatMap((n) => (agendas[n]?.events ?? []).filter((e) => !hidden.includes(calendarKey(n, e.calendarId))).map((e): Shown => ({ ...e, account: n }))),
   )
@@ -447,7 +447,7 @@
           {@const key = calendarKey(a.name, c.id)}
           <li>
             <label class="row">
-              <input type="checkbox" style:accent-color={c.colour || 'var(--teal)'} checked={!hidden.includes(key)} onchange={(e) => toggle(key, e.currentTarget.checked)} />
+              <input type="checkbox" style:accent-color={c.colour || 'var(--accent-a)'} checked={!hidden.includes(key)} onchange={(e) => toggle(key, e.currentTarget.checked)} />
               <span class="label">{c.name}</span>
             </label>
             <button class="ib save-calendar" aria-label="Save {c.name} as an .ics file" title="Save {c.name} as an .ics file" onclick={() => void exportCalendar(a.name, c)}><Icon name="download" size={14} /></button>
@@ -745,7 +745,7 @@
     gap: 6px;
     min-height: 56px;
     padding: 0 16px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   h2 {
     margin: 0 0 0 6px;
@@ -791,10 +791,10 @@
   .mweek {
     display: grid;
     grid-template-columns: repeat(7, 1fr);
-    border-radius: 8px;
+    border-radius: var(--r-md);
   }
   .mweek.shown {
-    background: color-mix(in srgb, var(--rose) 12%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
     color: var(--ink);
   }
   .initials span {
@@ -814,13 +814,13 @@
     color: inherit;
   }
   .mday:hover {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .mday.other {
     color: var(--ink-mute);
   }
   .mday.today {
-    background: var(--rose);
+    background: var(--accent);
     color: var(--paper);
     font-weight: 500;
   }
@@ -862,7 +862,7 @@
   }
   .day {
     padding: 8px 0;
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--hairline);
   }
   .day h3 {
     margin: 0 0 4px;
@@ -870,7 +870,7 @@
     color: var(--ink-soft);
   }
   .day.now h3 {
-    color: var(--rose-deep);
+    color: var(--accent);
   }
   .none {
     margin: 0;
@@ -925,8 +925,8 @@
     flex: none;
     margin: 12px 16px;
     padding: 12px 16px;
-    border: 1px solid var(--edge);
-    border-radius: 10px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-row);
     background: var(--paper-warm);
   }
   .from-file-panel header {
@@ -992,7 +992,7 @@
     width: 100%;
     padding: 10px 8px;
     border: 0;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
     border-radius: 0;
     background: none;
     font: inherit;
@@ -1039,17 +1039,17 @@
     height: 28px;
     padding: 0 12px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: none;
     font-size: 13px;
     font-weight: 500;
   }
   .views button:hover {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .views [aria-pressed='true'] {
-    background: color-mix(in srgb, var(--rose) 12%, transparent);
-    color: var(--rose-deep);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--link-hover);
     font-weight: 600;
   }
   .week {
@@ -1069,7 +1069,7 @@
     flex: 1;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    border-left: 1px solid var(--rule);
+    border-left: 1px solid var(--hairline);
   }
   .heads-row {
     flex: none;
@@ -1089,11 +1089,11 @@
     min-width: 0;
     min-height: 92px;
     padding: 4px;
-    border-right: 1px solid var(--rule);
-    border-bottom: 1px solid var(--rule);
+    border-right: 1px solid var(--hairline);
+    border-bottom: 1px solid var(--hairline);
   }
   .month-row:nth-child(2) .cell {
-    border-top: 1px solid var(--rule);
+    border-top: 1px solid var(--hairline);
   }
   .cell.other {
     background: var(--paper-warm);
@@ -1107,17 +1107,17 @@
     height: 24px;
     padding: 0 6px;
     border: 0;
-    border-radius: 12px;
+    border-radius: var(--r-lg);
     background: none;
     font: inherit;
     font-size: 13px;
     cursor: pointer;
   }
   .cell .date:hover {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .cell.now .date {
-    background: var(--rose);
+    background: var(--accent);
     color: var(--paper);
     font-weight: 600;
   }
@@ -1138,7 +1138,7 @@
     width: 100%;
     padding: 1px 6px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     background: none;
     font: inherit;
     font-size: 12px;
@@ -1176,7 +1176,7 @@
     align-self: flex-start;
     padding: 0 6px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     background: none;
     color: var(--ink-mute);
     font: inherit;
@@ -1184,7 +1184,7 @@
     cursor: pointer;
   }
   .more:hover {
-    background: var(--rule);
+    background: var(--hairline);
     color: var(--ink);
   }
   .agenda-none {
@@ -1197,7 +1197,7 @@
     grid-template-columns: repeat(var(--clocks, 1), 64px) repeat(var(--columns, 7), minmax(0, 1fr));
   }
   .heads {
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .head {
     display: flex;
@@ -1205,17 +1205,17 @@
     gap: 7px;
     height: 52px;
     padding: 0 8px;
-    border-left: 1px solid var(--rule);
+    border-left: 1px solid var(--hairline);
   }
   .head .date {
     font-size: 20px;
     font-weight: 500;
   }
   .head.now {
-    background: color-mix(in srgb, var(--rose) 5%, transparent);
+    background: color-mix(in srgb, var(--accent) 5%, transparent);
   }
   .head.now .meta {
-    color: var(--rose);
+    color: var(--accent);
     font-weight: 500;
   }
   .head.now .date {
@@ -1224,14 +1224,14 @@
     width: 30px;
     height: 30px;
     border-radius: 50%;
-    background: var(--rose);
+    background: var(--accent);
     color: var(--paper);
     font-size: 18px;
   }
   .whole {
     align-items: center;
     min-height: 30px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .all-day {
     white-space: nowrap;
@@ -1243,7 +1243,7 @@
     margin: 0;
     padding: 2px;
     list-style: none;
-    border-left: 1px solid var(--rule);
+    border-left: 1px solid var(--hairline);
     min-height: 1.6em;
   }
   .hours {
@@ -1255,7 +1255,7 @@
     position: relative;
   }
   .clock.other span {
-    color: var(--teal);
+    color: var(--accent-a);
   }
   .zone {
     align-self: end;
@@ -1265,7 +1265,7 @@
     color: var(--ink-mute);
   }
   .zone:first-child {
-    color: var(--teal);
+    color: var(--accent-a);
   }
   .clock span {
     position: absolute;
@@ -1279,8 +1279,8 @@
     margin: 0;
     padding: 0;
     list-style: none;
-    border-left: 1px solid var(--rule);
-    background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, var(--rule) 47px, var(--rule) 48px);
+    border-left: 1px solid var(--hairline);
+    background: repeating-linear-gradient(to bottom, transparent 0, transparent 47px, var(--hairline) 47px, var(--hairline) 48px);
   }
   .column li {
     position: absolute;
@@ -1300,9 +1300,9 @@
     right: 0;
     z-index: 2;
     padding: 3px 7px !important;
-    border-radius: 4px;
-    background: color-mix(in srgb, var(--ink-of, var(--teal)) 30%, var(--paper));
-    border: 2px dashed var(--ink-of, var(--teal));
+    border-radius: var(--r-sm);
+    background: color-mix(in srgb, var(--ink-of, var(--accent-a)) 30%, var(--paper));
+    border: 2px dashed var(--ink-of, var(--accent-a));
     font-size: 12px;
     pointer-events: none;
   }
@@ -1327,7 +1327,7 @@
     overflow: hidden;
     padding: 3px 7px;
     border: 0;
-    border-radius: 4px;
+    border-radius: var(--r-sm);
     background: var(--ink-of);
     color: var(--paper);
     font-size: 13px;
@@ -1344,7 +1344,7 @@
   .block[aria-pressed='true'] {
     box-shadow:
       0 0 0 2px var(--paper),
-      0 0 0 4px var(--rose);
+      0 0 0 4px var(--accent);
   }
   .block .time {
     display: block;
@@ -1368,7 +1368,7 @@
     left: 0;
     right: 0;
     height: 2px;
-    background: var(--rose);
+    background: var(--accent);
     z-index: 1;
   }
   .here {
@@ -1378,7 +1378,7 @@
     font-family: var(--hand);
     font-size: 20px;
     line-height: 1.1;
-    color: var(--teal);
+    color: var(--accent-a);
     transform: rotate(-2deg);
     white-space: nowrap;
     pointer-events: none;
@@ -1391,13 +1391,13 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--rose);
+    background: var(--accent);
   }
   .opened {
     margin: 12px 16px;
     padding: 14px 16px 16px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
     background: var(--paper);
     box-shadow: 0 10px 36px rgb(26 22 20 / 12%);
   }

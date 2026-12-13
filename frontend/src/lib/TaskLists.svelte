@@ -161,7 +161,7 @@
     color: var(--ink-mute);
   }
   .due.late {
-    color: var(--rose);
+    color: var(--accent);
   }
   .forget {
     opacity: 0;

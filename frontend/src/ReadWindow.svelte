@@ -60,6 +60,6 @@
   }
   .problem {
     margin: 12px 24px;
-    color: var(--rose-deep);
+    color: var(--danger);
   }
 </style>

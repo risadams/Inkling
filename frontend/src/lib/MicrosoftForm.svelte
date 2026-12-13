@@ -108,8 +108,8 @@
   input {
     height: 34px;
     padding: 0 10px;
-    border: 1px solid var(--edge);
-    border-radius: 4px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-sm);
     background: var(--paper);
     color: var(--ink);
   }
@@ -120,7 +120,7 @@
     color: var(--ink-mute);
   }
   .problem {
-    color: var(--rose);
+    color: var(--accent);
   }
   .buttons {
     display: flex;

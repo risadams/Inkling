@@ -1,4 +1,4 @@
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 test('adds suggestions from Google below those from the mail kept', async ({ page, open, errors, outside }) => {
@@ -51,7 +51,7 @@ test('turns suggestions from Google on in the browser, and off again', async ({ 
           })
         : ((on = false), account({ stage: 'done', people: false })),
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const box = page.getByRole('checkbox', { name: 'Contacts and the directory' })
   await expect(box).not.toBeChecked()
   await expect(page.getByText(/read this account's contacts/)).toBeVisible()
@@ -82,7 +82,7 @@ test('says why suggestions from Google stayed off', async ({ page, open, errors,
       throw new Error("permission to read your contacts wasn't given, so suggestions from Google stay off")
     },
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const box = page.getByRole('checkbox', { name: 'Contacts and the directory' })
   // Turned down at once, the box is unticked again before a check could see it ticked.
   await box.click()

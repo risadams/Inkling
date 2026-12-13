@@ -62,7 +62,7 @@ test('signs in, and shows the inbox at once', async ({ page, open, errors, outsi
   await expect(page.getByRole('navigation', { name: 'Accounts' })).toContainText('user@example.com')
   await expect(page.getByRole('progressbar', { name: 'Sync of user@example.com' })).toBeVisible()
   // How long the inbox took, with the account's other workings.
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   await expect(page.getByRole('main', { name: 'Settings' })).toContainText('1.4 s')
   expect(backend.calls).toContainEqual(['accounts.SignIn', ''])
   expect(backend.calls).toContainEqual(['accounts.List', 'a0123456789', 'INBOX', '', 100])
@@ -89,7 +89,7 @@ test('follows a sync until it is done', async ({ page, open }) => {
   await expect(nav).toContainText('Up to date', { timeout: 10_000 })
   await expect(page.getByRole('progressbar')).toHaveCount(0)
   await expect(nav).not.toContainText('in the last minute')
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   await expect(page.getByRole('main', { name: 'Settings' })).toContainText('89% of the quota')
 })
 
@@ -120,7 +120,7 @@ test('asks before removing an account, and asks an account to sign in again', as
   await expect(nav).toContainText('Needs you to sign in again')
   await expect(nav.getByRole('button', { name: 'Sign in again', exact: true })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const settings = page.getByRole('main', { name: 'Settings' })
   await settings.getByRole('button', { name: 'Remove…' }).click()
   await settings.getByRole('button', { name: 'Keep' }).click()
@@ -143,7 +143,7 @@ test('checks what Google lets an account do', async ({ page, open, errors }) => 
         ? { identities: [{ email: 'user@example.com', name: 'User', default: true, primary: true, verified: true }, { email: 'team@example.com', name: 'Team', default: false, primary: false, verified: true }], sendAs: '', label: '' }
         : { identities: [], sendAs: 'gmail: 403 insufficientPermissions', label: 'gmail: 403 insufficientPermissions', left: '' },
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const nav = page.getByRole('main', { name: 'Settings' })
   await nav.getByRole('button', { name: 'Check access' }).click()
   const result = nav.getByRole('status', { name: 'What Google allows user@example.com' })

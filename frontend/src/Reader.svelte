@@ -16,7 +16,7 @@
   import EventDetails from './lib/EventDetails.svelte'
   import { hours, span } from './lib/calendar'
   import { shortcut } from './lib/keys'
-  import { fileSize, reason, when } from './lib/accounts'
+  import { INKS, fileSize, reason, when } from './lib/accounts'
   import { describe, type Link } from './lib/links'
   import { LINK_EVENT } from './lib/messageFrame'
   import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
@@ -456,7 +456,7 @@
 
   /** A colour for whoever wrote, the same each time: one of the accounts' inks. */
   function hue(a: Address): string {
-    const inks = ['var(--teal)', 'var(--plum)', 'var(--rose)', 'var(--ochre)']
+    const inks = INKS
     let n = 0
     for (const ch of a.email ?? '') n = (n * 31 + ch.charCodeAt(0)) >>> 0
     return inks[n % inks.length]
@@ -721,8 +721,8 @@
     gap: 6px;
     margin: 4px 0 10px;
     padding: 10px 12px;
-    border: 1px solid var(--edge);
-    border-left: 3px solid var(--teal);
+    border: 1px solid var(--paper-edge);
+    border-left: 3px solid var(--accent-a);
   }
   .invitation h3 {
     display: flex;
@@ -746,7 +746,7 @@
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--paper-warm);
     font-size: 14px;
   }
@@ -762,8 +762,8 @@
     max-height: 320px;
     overflow: auto;
     padding: 10px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
     background: var(--paper-warm);
   }
   .original dl {
@@ -797,13 +797,13 @@
     gap: 2px;
     min-height: 44px;
     padding: 0 12px;
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .rule {
     width: 1px;
     height: 20px;
     margin: 0 6px;
-    background: var(--edge);
+    background: var(--paper-edge);
   }
   .close,
   .open-window {
@@ -813,7 +813,7 @@
     margin-left: 0;
   }
   .star[aria-pressed='true'] {
-    color: var(--ochre);
+    color: var(--warning);
   }
   .star[aria-pressed='true'] :global(.icon) {
     fill: currentColor;
@@ -838,8 +838,8 @@
     gap: 6px 8px;
     margin: 0 24px 12px;
     padding: 8px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
   }
   .snooze form {
     display: flex;
@@ -858,8 +858,8 @@
     gap: 4px 12px;
     margin: 0 24px 12px;
     padding: 8px 12px;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
   }
   .labels legend {
     padding: 0 4px;
@@ -875,7 +875,7 @@
     overflow-y: auto;
   }
   li {
-    border-top: 1px dashed var(--rule);
+    border-top: 1px dashed var(--hairline);
   }
   li.open {
     flex: 1;
@@ -904,7 +904,7 @@
     place-items: center;
     width: 24px;
     height: 24px;
-    border-radius: 50%;
+    border-radius: var(--r-round);
     background: color-mix(in srgb, var(--hue) 18%, transparent);
     color: var(--hue);
     font-size: 13px;
@@ -944,7 +944,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--rose);
+    background: var(--accent);
   }
   .date {
     margin-left: auto;
@@ -964,15 +964,15 @@
     align-items: flex-start;
     gap: 10px;
     padding: 8px 14px;
-    border-radius: 8px;
-    border: 1px solid var(--rose);
+    border-radius: var(--r-md);
+    border: 1px solid var(--accent);
     color: var(--ink);
     font-size: 14px;
   }
   .sender-check :global(svg) {
     flex: none;
     margin-top: 2px;
-    color: var(--rose);
+    color: var(--accent);
   }
   .sender-check p {
     margin: 0;
@@ -981,14 +981,14 @@
     display: inline-flex;
     margin-left: 6px;
     vertical-align: -2px;
-    color: var(--rose);
+    color: var(--accent);
   }
   .blocked {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 8px 14px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--paper-warm);
     color: var(--ink-soft);
     font-size: 14px;
@@ -1004,8 +1004,8 @@
   .files li {
     display: flex;
     align-items: stretch;
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
     overflow: hidden;
   }
   .files button {
@@ -1019,11 +1019,11 @@
     text-align: left;
   }
   .files button:hover:not(:disabled) {
-    background: var(--rule);
+    background: var(--hairline);
   }
   .file-icon {
     display: flex;
-    color: #8a5a3c;
+    color: var(--accent-c);
   }
   .file {
     display: flex;
@@ -1034,7 +1034,7 @@
     color: var(--ink);
   }
   .files .save {
-    border-left: 1px dashed var(--edge);
+    border-left: 1px dashed var(--paper-edge);
     font-weight: 500;
     color: var(--ink-soft);
   }
@@ -1069,7 +1069,7 @@
     max-width: 100%;
     max-height: 100%;
     background: var(--paper);
-    border-radius: 8px;
+    border-radius: var(--r-md);
     overflow: hidden;
     outline: none;
   }
@@ -1078,7 +1078,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 8px 6px 14px;
-    border-bottom: 1px solid var(--rule);
+    border-bottom: 1px solid var(--hairline);
   }
   .viewer-box .file-name {
     flex: 1;
@@ -1098,9 +1098,9 @@
   .ask {
     margin: 0 24px 12px;
     padding: 10px 12px;
-    border: 1px solid var(--edge);
-    border-left: 3px solid var(--ochre);
-    border-radius: 4px;
+    border: 1px solid var(--paper-edge);
+    border-left: 3px solid var(--warning);
+    border-radius: var(--r-sm);
     background: var(--paper-warm);
   }
   .ask p {
@@ -1112,7 +1112,7 @@
     word-break: break-all;
   }
   .warn {
-    color: var(--rose);
+    color: var(--accent);
   }
   .buttons {
     display: flex;

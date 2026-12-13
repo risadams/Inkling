@@ -1,4 +1,4 @@
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 type T = { id: string; title: string; notes: string; due: string; done: boolean; doneAt: string; parent: string; position: string; link: string }
@@ -102,7 +102,7 @@ test('turns Tasks on in the browser from the settings', async ({ page, open, err
     'accounts.List': () => listing([conversation(1)]),
     'accounts.UseTasks': (_name: unknown, want: unknown) => ((on = Boolean(want)), account({ stage: 'done', tasks: on })),
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const box = page.getByRole('checkbox', { name: 'Tasks', exact: true })
   await expect(page.getByText(/see and change this account's tasks/)).toBeVisible()
   await box.check()
@@ -120,7 +120,7 @@ test('turns the colour labels of events on in the browser from the settings', as
     'accounts.List': () => listing([conversation(1)]),
     'accounts.ShowLabels': (_name: unknown, want: unknown) => ((on = Boolean(want)), account({ stage: 'done', labels: on })),
   })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   const box = page.getByRole('checkbox', { name: 'Colour labels of events' })
   await expect(page.getByText(/Events show Google's palette colours already/)).toBeVisible()
   await box.check()

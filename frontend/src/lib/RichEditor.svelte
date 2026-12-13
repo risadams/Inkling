@@ -135,7 +135,7 @@
     min-height: 200px;
     overflow: auto;
     padding: 8px 10px;
-    border: 1px solid var(--edge);
+    border: 1px solid var(--paper-edge);
     background: #fff;
     line-height: 1.5;
     outline: none;
@@ -143,13 +143,13 @@
     overflow-wrap: anywhere;
   }
   .rich:focus-visible {
-    outline: 2px solid var(--teal);
+    outline: 2px solid var(--accent-a);
     outline-offset: -1px;
   }
   .rich :global(blockquote) {
     margin: 0 0 0 4px;
     padding-left: 10px;
-    border-left: 2px solid var(--edge);
+    border-left: 2px solid var(--paper-edge);
     color: var(--ink-mute);
   }
   .rich :global(h1),
@@ -168,6 +168,6 @@
     font-size: 0.92em;
   }
   .rich :global(a) {
-    color: var(--teal);
+    color: var(--accent-a);
   }
 </style>

@@ -168,8 +168,8 @@
     padding: 4px;
     list-style: none;
     background: var(--paper);
-    border: 1px solid var(--edge);
-    border-radius: 8px;
+    border: 1px solid var(--paper-edge);
+    border-radius: var(--r-md);
     box-shadow: 0 8px 24px rgba(26, 22, 20, 0.18);
   }
   li {

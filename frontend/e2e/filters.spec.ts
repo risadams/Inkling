@@ -1,4 +1,4 @@
-import { CLIENT, account, conversation, listing } from './helpers'
+import { CLIENT, account, conversation, listing, openSettings } from './helpers'
 import { expect, test } from './support'
 
 type F = { id: string; criteria: Record<string, unknown>; add: string[]; remove: string[]; forward: string }
@@ -67,7 +67,7 @@ test('a reader of an account without filters on offers none', async ({ page, ope
   await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
   await expect(page.getByRole('article').getByRole('heading', { name: 'Your order' })).toBeVisible()
   await expect(page.getByRole('article').getByRole('button', { name: 'Filter mail like this' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettings(page)
   await expect(page.getByRole('checkbox', { name: 'Gmail filters' })).not.toBeChecked()
   await expect(page.getByRole('group', { name: 'Filters of user@example.com' })).toHaveCount(0)
   expect(errors).toEqual([])

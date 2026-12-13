@@ -99,7 +99,7 @@
     gap: 9px;
     padding: 0 14px;
     background: var(--paper-warm);
-    border-bottom: 1px solid var(--edge);
+    border-bottom: 1px solid var(--paper-edge);
   }
   .name {
     font-size: 19px;

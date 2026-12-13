@@ -269,6 +269,27 @@ export interface OwnPGPKey {
 }
 
 /**
+ * OwnSMIMECert is one of the account's own certificates, as the page lists it.
+ */
+export interface OwnSMIMECert {
+    "fingerprint": string;
+    "addresses": string[] | null;
+    "issuer": string;
+
+    /**
+     * RFC 3339
+     */
+    "expires": string;
+    "chosen": boolean;
+    "unlocked": boolean;
+
+    /**
+     * Usable says it is valid now, and for mail.
+     */
+    "usable": boolean;
+}
+
+/**
  * PGPKeys is the keys an account holds.
  */
 export interface PGPKeys {
@@ -343,6 +364,14 @@ export interface Quota {
      * its first minute is out.
      */
     "average": number;
+}
+
+/**
+ * SMIMECerts are an account's own certificates and those it holds for other people.
+ */
+export interface SMIMECerts {
+    "own": OwnSMIMECert[] | null;
+    "theirs": TheirSMIMECert[] | null;
 }
 
 /**
@@ -532,6 +561,26 @@ export interface TheirPGPKey {
     /**
      * Usable says mail can be encrypted to it: it isn't revoked or expired.
      */
+    "usable": boolean;
+}
+
+/**
+ * TheirSMIMECert is someone else's certificate, for one of their addresses.
+ */
+export interface TheirSMIMECert {
+    "address": string;
+    "fingerprint": string;
+    "issuer": string;
+
+    /**
+     * RFC 3339
+     */
+    "expires": string;
+
+    /**
+     * RFC 3339
+     */
+    "seen": string;
     "usable": boolean;
 }
 

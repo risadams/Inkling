@@ -230,6 +230,26 @@ ALTER TABLE bodies ADD COLUMN sealed BLOB;
 UPDATE bodies SET parts_known = 0 WHERE message IN (SELECT message FROM messages
 	WHERE attachments LIKE '%application/pgp-%' OR attachments LIKE '%.asc"%');
 `,
+	// 15: S/MIME certificates (ADR 0017). The account's own, each as the .p12 file it came in,
+	// still under its password, with the certificate apart to list it by, when it was added,
+	// and whether it is the one that signs. Other people's, by the address each is for, as
+	// DER, with when it was last seen in their signed mail or added, in Unix seconds.
+	`
+CREATE TABLE IF NOT EXISTS smime_own (
+	fingerprint TEXT PRIMARY KEY,
+	p12         BLOB NOT NULL,
+	cert        BLOB NOT NULL,
+	added_s     INTEGER NOT NULL,
+	chosen      INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE TABLE IF NOT EXISTS smime_certs (
+	address     TEXT NOT NULL,
+	fingerprint TEXT NOT NULL,
+	cert        BLOB NOT NULL,
+	seen_s      INTEGER NOT NULL,
+	PRIMARY KEY (address, fingerprint)
+) STRICT;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

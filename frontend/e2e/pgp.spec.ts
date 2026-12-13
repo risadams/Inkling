@@ -68,6 +68,7 @@ test('makes a key in Settings, offers to save it, and verifies and imports other
     },
     'accounts.ImportPGPKeys': () => ({ own: 0, theirs: 1 }),
     'accounts.LockPGPKeys': () => undefined,
+    'accounts.SMIMECerts': () => ({ own: [], theirs: [] }),
     'accounts.LookUpPGPKey': (_name: unknown, address: unknown) => {
       if (address !== 'dan@example.test') throw new Error('keys.openpgp.org has no key for that address')
       const k = { address: 'dan@example.test', fingerprint: 'D'.repeat(40), trust: 'imported', mutual: false, seen: new Date(2026, 11, 13).toISOString(), usable: true }
@@ -193,6 +194,67 @@ test('encrypts a message to people who asked for it, says who has no key, and un
   const sent = backend.calls.find(([m]) => m === 'accounts.Send')![2] as { encrypt: boolean; sign: boolean }
   expect(sent.encrypt).toBe(true)
   expect(sent.sign).toBe(true)
+  expect(errors).toEqual([])
+  expect(outside).toEqual([])
+})
+
+test('imports an S/MIME certificate in Settings with its password, and unlocks, saves and removes it', async ({ page, open, errors, outside }) => {
+  type Own = { fingerprint: string; addresses: string[]; issuer: string; expires: string; chosen: boolean; unlocked: boolean; usable: boolean }
+  let own: Own[] = []
+  const theirs = [{ address: 'ben@example.test', fingerprint: 'B'.repeat(64), issuer: 'An Authority', expires: new Date(2027, 5, 1).toISOString(), seen: new Date(2026, 11, 1).toISOString(), usable: true }]
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.PGPKeys': () => ({ own: [], theirs: [] }),
+    'accounts.SMIMECerts': () => ({ own, theirs }),
+    'accounts.ImportSMIMECert': (_name: unknown, password: unknown) => {
+      if (password !== 'not a real password') throw new Error("that password doesn't open the file")
+      const c = { fingerprint: 'C'.repeat(64), addresses: ['user@example.com'], issuer: 'An Authority', expires: new Date(2027, 11, 1).toISOString(), chosen: true, unlocked: true, usable: true }
+      own = [c]
+      return c
+    },
+    'accounts.UnlockSMIMECert': () => {
+      own = own.map((c) => ({ ...c, unlocked: true }))
+    },
+    'accounts.LockPGPKeys': () => undefined,
+    'accounts.SaveSMIMECert': (_name: unknown, fp: unknown) => `C:/certs/${String(fp).slice(0, 4)}.pem`,
+    'accounts.RemoveSMIMECert': () => {
+      own = []
+    },
+  })
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Encryption', exact: true }).click()
+  const certs = page.getByRole('group', { name: /^S\/MIME certificates of / })
+  await expect(certs).toContainText('None yet.')
+  await expect(certs.getByRole('list', { name: "Other people's certificates" })).toContainText('ben@example.test')
+
+  await certs.getByRole('button', { name: 'Import a certificate' }).click()
+  await certs.getByLabel("The certificate file's password").fill('wrong')
+  await certs.getByRole('button', { name: 'Choose the file' }).click()
+  await expect(certs.getByRole('alert')).toContainText("that password doesn't open the file")
+  await certs.getByLabel("The certificate file's password").fill('not a real password')
+  await certs.getByRole('button', { name: 'Choose the file' }).click()
+  await expect(certs.getByRole('status')).toHaveText('Imported the certificate for user@example.com.')
+  const mine = certs.getByRole('list', { name: 'Your certificates' })
+  await expect(mine).toContainText('From An Authority')
+  await expect(mine).toContainText('signs your mail · unlocked')
+
+  // Locked with every key, it unlocks with its password.
+  await page.getByRole('button', { name: 'Lock now' }).click()
+  own = own.map((c) => ({ ...c, unlocked: false }))
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Look', exact: true }).click()
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Encryption', exact: true }).click()
+  await mine.getByRole('button', { name: 'Unlock' }).click()
+  await mine.getByLabel(/^Password for certificate /).fill('not a real password')
+  await mine.getByLabel(/^Password for certificate /).press('Enter')
+  await expect(mine).toContainText('unlocked')
+
+  await mine.getByRole('button', { name: 'Save certificate' }).click()
+  await expect(certs.getByRole('status')).toHaveText('Saved to C:/certs/CCCC.pem.')
+  await mine.getByRole('button', { name: 'Remove' }).click()
+  await mine.getByRole('button', { name: 'Remove' }).last().click()
+  await expect(certs).toContainText('None yet.')
+  expect(backend.calls).toContainEqual(['accounts.RemoveSMIMECert', account({ stage: 'done' }).name, 'C'.repeat(64)])
   expect(errors).toEqual([])
   expect(outside).toEqual([])
 })

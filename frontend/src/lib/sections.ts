@@ -55,6 +55,7 @@ export const ENTRIES: Entry[] = [
   { section: 'encryption', row: 'set-pgp', name: 'Make a key', hint: 'OpenPGP, to be sent encrypted mail and to sign yours' },
   { section: 'encryption', row: 'set-pgp', name: 'Import keys', hint: "Your own OpenPGP keys, or other people's" },
   { section: 'encryption', row: 'set-pgp', name: 'Verify a key', hint: "Compare someone's fingerprint with them" },
+  { section: 'encryption', row: 'set-pgp', name: 'Import a certificate', hint: 'S/MIME, from a .p12 or .pfx file' },
   { section: 'encryption', row: 'set-lock', name: 'Lock keys', hint: 'Forget the passphrases given this session' },
   { section: 'labels', row: 'set-labels', name: 'Labels', hint: "Make, rename, nest and delete an account's labels" },
   { section: 'labels', row: 'set-labels', name: 'Filters', hint: "Gmail's own filters" },

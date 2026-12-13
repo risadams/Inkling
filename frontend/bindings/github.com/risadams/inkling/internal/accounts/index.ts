@@ -18,9 +18,11 @@ export type {
     MailWith,
     Message,
     OwnPGPKey,
+    OwnSMIMECert,
     PGPKeys,
     Protection,
     Quota,
+    SMIMECerts,
     Sealing,
     Server,
     SettingsRead,
@@ -29,5 +31,6 @@ export type {
     Status,
     TaskList,
     TheirPGPKey,
+    TheirSMIMECert,
     Unsubscribing
 } from "./models.js";

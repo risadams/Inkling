@@ -177,6 +177,7 @@ type rig struct {
 	openFile func(string) error
 	notify   func(email string, arrived []store.Header)
 	keyFound func(ctx context.Context, address string) ([]byte, error)
+	pickCert func() (string, error)
 }
 
 func newRig(t *testing.T) *rig {
@@ -219,6 +220,7 @@ func (r *rig) service(t *testing.T) *Service {
 		OneClick:         r.oneClick,
 		Notify:           r.notify,
 		KeyServer:        r.keyFound,
+		PickCertificate:  r.pickCert,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

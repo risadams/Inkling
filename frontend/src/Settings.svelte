@@ -15,6 +15,7 @@
   import LabelManager from './lib/LabelManager.svelte'
   import FilterManager from './lib/FilterManager.svelte'
   import KeyManager from './lib/KeyManager.svelte'
+  import CertManager from './lib/CertManager.svelte'
   import { INKS, busy, count, quotaShare, reason, seconds, stageText, when } from './lib/accounts'
   import { SHORTCUTS } from './lib/keys'
   import { apply, changesFrom, settingsFile, type Change } from './lib/settings'
@@ -711,7 +712,7 @@
       {:else if section === 'encryption'}
         <div class="st" id="set-lock">
           <span class="wh"
-            ><span class="nm">Lock keys</span><span class="hn">Forget every passphrase given in this session. Inkling asks again when a key is next needed, and forgets them all when it quits.</span></span
+            ><span class="nm">Lock keys</span><span class="hn">Forget every passphrase and password given in this session, for OpenPGP keys and S/MIME certificates. Inkling asks again when one is next needed, and forgets them all when it quits.</span></span
           >
           <button class="quiet" onclick={() => void Accounts.LockPGPKeys().then(() => tell('Keys locked.'))}>Lock now</button>
         </div>
@@ -720,6 +721,7 @@
             <div class="st column" role="group" aria-label="OpenPGP keys of {a.email}">
               <span class="nm">{a.email}</span>
               <KeyManager account={a.name} email={a.email} />
+              <CertManager account={a.name} email={a.email} />
             </div>
           {:else}
             <p class="hn">An account's keys show here once its mail is in.</p>

@@ -30,6 +30,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [github.com/ncruces/go-sqlite3-wasm/v6](https://github.com/ncruces/go-sqlite3-wasm) | MIT-0 | Copyright (c) 2026 Nuno Cruces |
 | [github.com/ncruces/julianday](https://github.com/ncruces/julianday) | MIT | Copyright (c) 2022 Nuno Cruces |
 | [github.com/ProtonMail/go-crypto](https://github.com/ProtonMail/go-crypto) | BSD-3-Clause | Copyright (c) 2009 The Go Authors |
+| [github.com/smallstep/pkcs7](https://github.com/smallstep/pkcs7) | MIT | Copyright (c) 2015 Andrew Smith |
 | [github.com/tdewolff/parse/v2](https://github.com/tdewolff/parse) | MIT | Copyright (c) 2015 Taco de Wolff |
 | [github.com/teambition/rrule-go](https://github.com/teambition/rrule-go) | MIT | Copyright (c) 2017-2023 Teambition |
 | [github.com/wailsapp/wails/v3](https://github.com/wailsapp/wails) | MIT | Copyright (c) 2018-Present Lea Anthony |
@@ -40,6 +41,7 @@ Every module in `go.mod`. No one build has them all, because some are for one sy
 | [golang.org/x/term](https://pkg.go.dev/golang.org/x/term) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [golang.org/x/text](https://pkg.go.dev/golang.org/x/text) | BSD-3-Clause | Copyright 2009 The Go Authors |
 | [lukechampine.com/adiantum](https://github.com/lukechampine/adiantum) | MIT | Copyright (c) 2019 Luke Champine |
+| [software.sslmate.com/src/go-pkcs12](https://github.com/SSLMate/go-pkcs12) | BSD-3-Clause | Copyright (c) 2015, 2018, 2019 Opsmate, Inc.; (c) 2009 The Go Authors |
 
 go-toast is offered under the MIT licence or the Unlicense. Inkling takes it under MIT.
 
@@ -78,6 +80,7 @@ Some of the above carry work by others under a notice of its own. Nothing can ch
 | [SQLite 3.55.0](https://sqlite.org/copyright.html) | Public domain | No copyright is claimed | go-sqlite3-wasm |
 | [chacha20](https://github.com/aead/chacha20) | MIT | Copyright (c) 2016 Andreas Auernhammer | adiantum |
 | [Parts of Go's crypto libraries](https://github.com/golang/go) | BSD-3-Clause | Copyright (c) 2009 The Go Authors | circl |
+| [Go's cryptobyte and parts of its x509](https://github.com/golang/go) | BSD-3-Clause | Copyright 2017 The Go Authors | pkcs7 |
 
 The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. Two images under `build/darwin` are still the template's own: the two that the macOS disk image uses. Inkling's icons are its own, drawn from `build/icons`. All of it comes under Wails's MIT licence.
 

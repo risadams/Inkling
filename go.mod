@@ -14,6 +14,7 @@ require (
 	github.com/emersion/go-webdav v0.8.1
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/smallstep/pkcs7 v0.2.3
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/teambition/rrule-go v1.8.2
 	github.com/wailsapp/wails/v3 v3.1.0
@@ -21,6 +22,7 @@ require (
 	golang.org/x/net v0.63.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.44.0
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 require (

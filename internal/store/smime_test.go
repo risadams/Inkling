@@ -89,3 +89,36 @@ func TestTheirCerts(t *testing.T) {
 		t.Errorf("after forgetting: %+v", ben)
 	}
 }
+
+func TestSMIMEMailIsKeptWhole(t *testing.T) {
+	s := openFor(t, t.TempDir(), "1", keychain.NewMemory(), Adiantum)
+	ctx := t.Context()
+	at := time.Date(2027, 3, 1, 9, 0, 0, 0, time.UTC)
+	h := Header{ID: "m1", ThreadID: "t1", Labels: []string{"INBOX"}, Received: at, From: Address{Email: "ben@example.test"}}
+	if err := s.PutHeaders(ctx, []Header{h}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.PutBodies(ctx, []Body{{ID: "m1", SMIME: true, Sealed: []byte("the message whole")}}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok, err := s.Sealed(ctx, "m1"); err != nil || !ok || string(raw) != "the message whole" {
+		t.Errorf("kept %q, %v, %v", raw, ok, err)
+	}
+	_, bodies, err := s.Conversation(ctx, "t1")
+	if err != nil || len(bodies) != 1 || bodies[0] == nil || !bodies[0].SMIME || bodies[0].PGP {
+		t.Fatalf("the body: %+v, %v", bodies, err)
+	}
+	if err := s.KeepSealed(ctx, "m1", []byte("fetched again")); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _, _ := s.Sealed(ctx, "m1"); string(raw) != "fetched again" {
+		t.Errorf("kept again: %q", raw)
+	}
+	// Read again as plain mail, it keeps nothing whole.
+	if err := s.PutBodies(ctx, []Body{{ID: "m1", Text: "plain"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := s.Sealed(ctx, "m1"); ok {
+		t.Error("plain mail is kept whole")
+	}
+}

@@ -175,8 +175,8 @@ func (s *Service) filesOf(ctx context.Context, name, threadID, messageID string)
 	if i < 0 {
 		return nil, nil, fmt.Errorf("there is no message %q in that conversation", messageID)
 	}
-	if b := bodies[i]; b != nil && b.PGP {
-		if r := s.unseal(ctx, y, db, name, headers[i], b); r.protection != nil && r.protection.Encrypted {
+	if b := bodies[i]; b != nil && (b.PGP || b.SMIME) {
+		if r := s.reveal(ctx, y, db, name, headers[i], b); r.protection != nil && r.protection.Encrypted {
 			if r.inside == nil {
 				if r.protection.Problem == "locked" {
 					return nil, nil, ErrPGPLocked

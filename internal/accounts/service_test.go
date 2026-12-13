@@ -3,6 +3,7 @@ package accounts
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -178,6 +179,7 @@ type rig struct {
 	notify   func(email string, arrived []store.Header)
 	keyFound func(ctx context.Context, address string) ([]byte, error)
 	pickCert func() (string, error)
+	roots    *x509.CertPool
 }
 
 func newRig(t *testing.T) *rig {
@@ -221,6 +223,7 @@ func (r *rig) service(t *testing.T) *Service {
 		Notify:           r.notify,
 		KeyServer:        r.keyFound,
 		PickCertificate:  r.pickCert,
+		SMIMERoots:       r.roots,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

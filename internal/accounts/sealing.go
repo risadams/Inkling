@@ -207,7 +207,7 @@ func (s *Service) seal(ctx context.Context, name string, d compose.Draft, raw []
 // readable gives what a kept message says, decrypted if it was encrypted, to quote or to go on
 // writing, and whether it was encrypted. A message for a locked key gives ErrPGPLocked.
 func (s *Service) readable(ctx context.Context, name string, db *store.Store, h store.Header, b *store.Body) (*store.Body, bool, error) {
-	if b == nil || (!b.PGP && !strings.Contains(b.Text, "-----BEGIN PGP ")) {
+	if b == nil || (!b.PGP && !b.SMIME && !strings.Contains(b.Text, "-----BEGIN PGP ")) {
 		return b, false, nil
 	}
 	s.mu.Lock()

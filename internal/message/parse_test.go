@@ -236,3 +236,23 @@ func TestPGPMIMEIsKeptWhole(t *testing.T) {
 		t.Error("a plain message is marked")
 	}
 }
+
+func TestSMIMEIsKeptWhole(t *testing.T) {
+	signed := "From: a@example.test\r\nContent-Type: multipart/signed; micalg=sha-256; protocol=\"application/pkcs7-signature\"; boundary=b\r\n\r\n" +
+		"--b\r\nContent-Type: text/plain\r\n\r\nSigned.\r\n--b\r\nContent-Type: application/pkcs7-signature; name=smime.p7s\r\nContent-Transfer-Encoding: base64\r\n\r\nc2ln\r\n--b--\r\n"
+	_, b, err := Parse([]byte(signed), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.SMIME || b.PGP || string(b.Sealed) != signed || b.Text != "Signed." {
+		t.Errorf("a signed message: smime %v, pgp %v, kept %d bytes, text %q", b.SMIME, b.PGP, len(b.Sealed), b.Text)
+	}
+	enveloped := "From: a@example.test\r\nContent-Type: application/x-pkcs7-mime; smime-type=enveloped-data; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\nY21z\r\n"
+	if _, b, _ := Parse([]byte(enveloped), ""); !b.SMIME || b.Sealed == nil {
+		t.Error("an encrypted message isn't marked")
+	}
+	plain := "From: a@example.test\r\nContent-Type: text/plain\r\n\r\nAbout application/pkcs7-mime files.\r\n"
+	if _, b, _ := Parse([]byte(plain), ""); b.SMIME || b.Sealed != nil {
+		t.Error("a plain message is marked")
+	}
+}

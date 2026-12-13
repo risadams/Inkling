@@ -7,6 +7,7 @@ package accounts
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"os"
@@ -99,6 +100,9 @@ type Options struct {
 	// PickCalendarFile asks the user for an iCalendar file to add events from: "" when they
 	// chose none.
 	PickCalendarFile func() (string, error)
+	// SMIMERoots are the certificate authorities S/MIME signatures are checked against: nil
+	// for the system's.
+	SMIMERoots *x509.CertPool
 	// PickCertificate asks the user for a .p12 file to import an S/MIME certificate from: ""
 	// when they chose none.
 	PickCertificate func() (string, error)

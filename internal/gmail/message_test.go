@@ -190,7 +190,15 @@ func TestABodyMarksPGPMIME(t *testing.T) {
 	}
 	smime := header("Content-Type", `multipart/signed; protocol="application/pkcs7-signature"; boundary=b`)
 	smime.MimeType = "multipart/signed"
-	if b := (&message{ID: "x", Payload: smime}).body(); b.PGP {
-		t.Error("an S/MIME signature is marked as PGP")
+	if b := (&message{ID: "x", Payload: smime}).body(); b.PGP || !b.SMIME {
+		t.Errorf("an S/MIME signature: PGP %v, S/MIME %v", b.PGP, b.SMIME)
+	}
+	enveloped := header("Content-Type", `application/pkcs7-mime; smime-type=enveloped-data; name=smime.p7m`)
+	enveloped.MimeType = "application/x-pkcs7-mime"
+	if b := (&message{ID: "y", Payload: enveloped}).body(); !b.SMIME {
+		t.Error("an S/MIME encrypted message isn't marked")
+	}
+	if b := (&message{ID: "z", Payload: leaf("text/plain", "", []byte("hi"))}).body(); b.SMIME || b.PGP {
+		t.Error("plain mail is marked")
 	}
 }

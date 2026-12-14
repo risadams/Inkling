@@ -25,7 +25,7 @@ The [user guide](docs/guide/README.md) goes through it all. The plan has the ful
 
 ## Where it stands
 
-Every step of [the plan](docs/PLAN.md#steps) up to 0.9.0 is built: mail, calendar, people and tasks, the later lists, IMAP, CalDAV, and OpenPGP and S/MIME. What is left is step 8, going to other people: signed installers, the Linux promise, and the decision on whether to offer one shared Google client, which [Google's terms](docs/research/google-terms.md) make a large step. Until then, everyone makes a Google client of their own ([how](docs/guide/google-client.md)).
+Every step of [the plan](docs/PLAN.md#steps) up to 0.9.0 is built: mail, calendar, people and tasks, the later lists, IMAP, CalDAV, and OpenPGP and S/MIME. What is left is step 8, going to the owner's few friends: the Linux promise, and the decision on whether to offer one shared Google client, which [Google's terms](docs/research/google-terms.md) make a large step. Until then, everyone makes a Google client of their own ([how](docs/guide/google-client.md)).
 
 Some of it hasn't been tried against real accounts yet. The issues list says which.
 

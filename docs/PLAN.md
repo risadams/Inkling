@@ -23,7 +23,7 @@ In priority order:
 
 ## Who it's for
 
-First the maintainer, then a small circle, then open source under Apache-2.0. Until Inkling goes to people outside the circle, each person signs in with a Google OAuth client of their own ([ADR-0003](adr/0003-bring-your-own-oauth-clients.md)).
+The maintainer and a few friends. The code is open source under Apache-2.0, but Inkling isn't made for distribution beyond that circle (decided 2026-12-14). Each person signs in with a Google OAuth client of their own ([ADR-0003](adr/0003-bring-your-own-oauth-clients.md)).
 
 ## Platforms
 
@@ -223,7 +223,7 @@ Each step ends in something that runs, and each is a milestone.
 5. **0.5.0 Calendar: see, be reminded, answer.** One pass mark is a test with two accounts: the organiser sees an answer sent from Inkling and is told about it.
 6. **0.6.0 Calendar: create and change.** This completes the first usable release. "This and following" is its riskiest piece.
 7. **0.7.0 Soon after.** The "soon after" lists, mail then calendar.
-8. **0.8.0 Going to others.** Onboarding for bring-your-own clients, docs, a privacy policy, signed installers, the Linux promise, the check on the name, and the decision on Google verification.
+8. **0.8.0 Going to others.** Onboarding for bring-your-own clients, docs, a privacy policy, signed macOS builds, the Linux promise, the check on the name, and the decision on Google verification.
 9. **0.9.0 Later.** The "later" lists, in the order of [The later lists](#the-later-lists). It can run alongside step 8, which waits on decisions and credentials only the owner has.
 
 How the steps run:
@@ -297,7 +297,7 @@ These cut across every step.
 
 - **One door to the network.** Only Go makes requests, and only to a short list of hosts: Google's sign-in and API hosts, GitHub for the update check, and image hosts the user has allowed. The webview itself can reach nothing. A test fails if anything else is contacted.
 - **Logs stay on the machine** and never hold message content, subjects or addresses.
-- **No crash reports.** A "copy diagnostics" action builds a report the user reads before sharing it.
+- **No crash reports and no telemetry**, of any kind. There is no diagnostics report either: the "copy diagnostics" action once planned here was dropped on 2026-12-14.
 - **Leaving is clean.** Removing an account revokes its token with Google and deletes its database and keychain entries.
 
 **Security**
@@ -309,7 +309,7 @@ These cut across every step.
 **Housekeeping**
 
 - **Identity.** The Go module is `github.com/risadams/inkling` and the app identifier is `com.risadams.inkling`. The identifier is hard to change later, because the keychain, notifications and data folder all hang off it.
-- **Inkling is a working name.** It hasn't been checked against existing products or domains. That check comes before step 8.
+- **Inkling is the name.** It was checked against other products and marks ([the name check](research/name-check.md)), and the owner kept it on 2026-12-14: Inkling goes to its owner and a few friends, not to stores or package registries.
 - **English only at first**, with dates and times following the OS locale. The accessibility baseline matches Git Revenge's.
 - **No personal data in the repository.** Examples, fixtures, screenshots, issues and pull requests use placeholder addresses such as `user@example.com`, and test mail is generated.
 
@@ -328,6 +328,6 @@ These cut across every step.
 
 ## Distribution
 
-- **Builds.** A tagged build for Windows and macOS ends every step. Signed installers and the Linux packages come with step 8.
+- **Builds.** A tagged build for Windows and macOS ends every step. macOS builds are signed and notarised. Windows builds aren't signed, and SmartScreen warns once on a new install: there is no Azure or other code-signing service (decided 2026-12-14). Linux packages come with step 8, and never as a Flatpak.
 - **Update check.** At start-up, and when asked, Inkling asks the GitHub API for the latest release. The request carries nothing but the app's version, and the start-up check can be turned off. There is no auto-update.
 - **Licence.** Apache-2.0.

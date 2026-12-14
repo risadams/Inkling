@@ -43,6 +43,8 @@ export interface Prefs {
   zone: string
   /** The view the calendar opens on, which is also the one it was left on. */
   calendarView: string
+  /** Whether Inkling asks GitHub for a newer release as it starts. */
+  updates: boolean
 }
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
@@ -76,6 +78,8 @@ const KEPT: { [K in keyof Prefs]: { key: string; write: (v: Prefs[K]) => string;
     // 'list' is what the agenda was called before.
     read: (s) => (s === 'list' ? 'agenda' : (CALENDAR_VIEWS as readonly string[]).includes(s ?? '') ? (s as string) : 'week'),
   },
+  // Kept on this computer alone: the settings file doesn't carry it.
+  updates: { key: 'inkling.update.at-start', write: (on) => (on ? 'on' : 'off'), read: (s) => s !== 'off' },
 }
 
 /** The settings as the store keeps them, each at its start where it keeps none. */
@@ -94,6 +98,7 @@ export function readPrefs(store: Pick<Storage, 'getItem'>): Prefs {
     conversations: read('conversations'),
     zone: read('zone'),
     calendarView: read('calendarView'),
+    updates: read('updates'),
   }
 }
 

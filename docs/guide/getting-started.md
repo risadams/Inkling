@@ -20,3 +20,7 @@ There are no installers yet. Inkling is built from source, as the [README](../..
 ## Settings
 
 *Settings* takes the whole window, with its sections down the side, and a search box that finds a setting by name. Every change is kept at once, and a line at the bottom says what changed, with a way to undo it. *This computer* has the settings file, to carry your settings to another computer. It holds settings only: no mail, no sign-ins and no keys.
+
+## Updates
+
+As it starts, Inkling asks GitHub which release is the newest, and says nothing about you but its own version. When a newer one is out, the line along the bottom says so, and a click opens its page in your browser. Inkling never downloads or installs anything itself. *Settings, This computer, Updates* turns the start-up check off, and asks again whenever you like.

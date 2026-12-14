@@ -43,7 +43,7 @@ Every connection Inkling makes goes through one place in its code, which lets it
 | `login.microsoftonline.com` | signing in to Microsoft, for a Microsoft account |
 | the mail and CalDAV servers you add | your mail and calendars at other providers |
 | `keys.openpgp.org` | finding someone's OpenPGP key, only when you ask, for that one address |
-| `api.github.com` | asking which release of Inkling is the newest, once that check is built: it isn't yet. The request will carry Inkling's name and version, nothing else |
+| `api.github.com` | asking which release of Inkling is the newest: as Inkling starts, unless that is turned off in *Settings, This computer*, and when you ask there. The request carries Inkling's name and version, nothing else, and nothing is downloaded |
 
 Two things go elsewhere, and only when you ask:
 

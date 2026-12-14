@@ -9,6 +9,8 @@
   import ContextMenu from './lib/ContextMenu.svelte'
   import Mark from './lib/Mark.svelte'
   import { busy, reason } from './lib/accounts'
+  import { prefs } from './lib/prefs.svelte'
+  import { checkForUpdate } from './lib/update.svelte'
 
   // Asked once, when the page starts. It proves the page and the Go backend are joined up.
   const version = About.Version()
@@ -31,6 +33,9 @@
     }
   }
   if (!composeToken && !readToken) void refresh()
+  // The main window asks GitHub once as it starts, unless the user turned that off. What it
+  // finds shows along the bottom; when there's nothing newer, or no answer, nothing shows.
+  if (!composeToken && !readToken && prefs.updates) void checkForUpdate()
 
   const accounts = $derived(known?.accounts ?? [])
 

@@ -26,6 +26,7 @@ import (
 	"github.com/risadams/inkling/internal/mailto"
 	"github.com/risadams/inkling/internal/printing"
 	"github.com/risadams/inkling/internal/shell"
+	"github.com/risadams/inkling/internal/update"
 	"github.com/risadams/inkling/internal/windows"
 )
 
@@ -138,6 +139,8 @@ func main() {
 			application.NewService(clicked),
 			application.NewService(composeWindows),
 			application.NewService(defaultmail.New()),
+			// The update check: GitHub's latest release, at start-up and when asked (ADR 0008).
+			application.NewService(update.New(way.Client(), func(address string) error { return app.Browser.OpenURL(address) })),
 			application.NewService(printing.New(
 				func(ctx context.Context, account, threadID, messageID string) (string, error) {
 					return accounts.Printable(ctx, accountService, account, threadID, messageID)

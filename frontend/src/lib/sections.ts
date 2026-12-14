@@ -66,6 +66,7 @@ export const ENTRIES: Entry[] = [
   { section: 'keyboard', row: 'set-keys', name: 'Keyboard shortcuts', hint: 'Every command, with its keys' },
   { section: 'computer', row: 'set-default', name: 'Default mail app', hint: 'An email link anywhere opens a new message here' },
   { section: 'computer', row: 'set-client', name: 'Google client', hint: 'Inkling signs in to Google through a client of your own' },
+  { section: 'computer', row: 'set-updates', name: 'Updates', hint: 'Ask GitHub for a newer Inkling as it starts, or now' },
   { section: 'computer', row: 'set-file', name: 'Settings file', hint: 'Save these settings, or load them on another computer' },
 ]
 

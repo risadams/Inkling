@@ -79,7 +79,8 @@ type Gmail struct {
 	savedSoFar  int
 	units       int
 	requests    []string
-	refuse      []int // the statuses to answer the next fetches with, instead of the message
+	refuse      []int           // the statuses to answer the next fetches with, instead of the message
+	slow        []time.Duration // how long each of the next requests takes to be answered
 	gone        map[string]bool
 	held        int                 // how many of the newest messages haven't arrived yet
 	relabeled   map[string][]string // the labels on messages whose labels have changed
@@ -132,6 +133,14 @@ func (g *Gmail) Refuse(statuses ...int) {
 	g.refuse = append(g.refuse, statuses...)
 }
 
+// Slow makes the next requests take this long each to be answered, one each, as over a slow
+// network: what they ask is done only once the time has passed.
+func (g *Gmail) Slow(each ...time.Duration) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.slow = append(g.slow, each...)
+}
+
 // Delete makes a message gone, as if it were deleted after it was listed.
 func (g *Gmail) Delete(id string) {
 	g.mu.Lock()
@@ -164,6 +173,19 @@ func (g *Gmail) RoundTrip(req *http.Request) (*http.Response, error) {
 	// As a real transport does: a request whose context has ended isn't sent.
 	if err := req.Context().Err(); err != nil {
 		return nil, err
+	}
+	g.mu.Lock()
+	var slow time.Duration
+	if len(g.slow) > 0 {
+		slow, g.slow = g.slow[0], g.slow[1:]
+	}
+	g.mu.Unlock()
+	if slow > 0 {
+		select {
+		case <-time.After(slow):
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
 	}
 	if req.Method == http.MethodPost && req.URL.Path == "/batch/gmail/v1" {
 		return g.batch(req)

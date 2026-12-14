@@ -282,7 +282,20 @@ func (s *Service) relabel(ctx context.Context, y *syncing, db *store.Store, thre
 	s.mu.Lock()
 	life := s.ctx
 	s.mu.Unlock()
+	// Gmail hears this after the change before it, in the order the user made them.
+	y.mu.Lock()
+	before, told := y.told, make(chan struct{})
+	y.told = told
+	y.mu.Unlock()
 	go func() {
+		defer close(told)
+		if before != nil {
+			select {
+			case <-before:
+			case <-life.Done():
+				return
+			}
+		}
 		err := tell(quota.WithPriority(life, quota.Foreground), provider)
 		if err == nil || life.Err() != nil {
 			return

@@ -18,7 +18,7 @@
 
 1. **Where Wails' default build runs.** Every release in the list above, as .deb and .rpm, with an AppImage alongside. Promised features: the tray where the desktop shows one, the keychain wherever a Secret Service runs, and notifications.
 2. **LTS and stable releases only.** Ubuntu LTS (24.04, 26.04), Debian 13, the two current Fedora releases and Leap 16.0, as .deb and .rpm. Tumbleweed and Arch are best-effort.
-3. **One package everywhere.** An AppImage or a Flathub Flatpak is the promised format, so the distribution's GTK stops mattering, and native packages are best-effort. A Flatpak needs a hand-written manifest and an `io.github.` app ID.
+3. **One package everywhere.** An AppImage is the promised format, so the distribution's GTK stops mattering, and native packages are best-effort. A Flatpak was also weighed here; the owner ruled it out on 2026-12-14.
 
 Whichever is chosen, two pieces of work come with it:
 

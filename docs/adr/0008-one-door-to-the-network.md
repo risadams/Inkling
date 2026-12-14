@@ -24,7 +24,7 @@ A desktop app built on a webview has two ways out to the network: the Go process
 - **The only thing Inkling listens for is the browser coming back from sign-in** ([ADR 0003](0003-bring-your-own-oauth-clients.md)). It listens on 127.0.0.1 alone, at a port the system picks, only while a sign-in waits, and takes one answer, from a request addressed to that host and port.
 - **The update check is the only request Inkling makes on its own.** It runs at start-up and when asked, carries nothing but the app's version, and can be turned off. There is no auto-update.
 - **Logs stay on the machine.** They never hold message content, subjects or addresses.
-- **There are no crash reports and no usage statistics.** A "copy diagnostics" action builds a report that the user reads before deciding to share it.
+- **There are no crash reports, no usage statistics and no telemetry.** A "copy diagnostics" action was planned here and dropped on 2026-12-14: the owner wants no report of any kind.
 
 ## Consequences
 

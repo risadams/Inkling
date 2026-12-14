@@ -16,15 +16,8 @@ name: Release
 #   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
 #                               for notarytool: the Apple ID, its team, and an app-specific password
 #
-# Windows builds are signed the same way: the app and its installer, with Azure Artifact
-# Signing (formerly Trusted Signing), as a certificate's key may no longer leave its hardware.
-# A tag's build fails rather than make an unsigned one; a dry run without the secrets says so.
-#
-#   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
-#                               an app registration allowed to sign with the account below
-#   AZURE_SIGNING_ENDPOINT      the signing account's endpoint, e.g. https://eus.codesigning.azure.net/
-#   AZURE_SIGNING_ACCOUNT       the signing account's name
-#   AZURE_CERTIFICATE_PROFILE   its certificate profile's name
+# Windows builds aren't signed, and SmartScreen warns once on a new install. Inkling goes to
+# its owner and a few friends, and isn't worth a code-signing service (decided 2026-12-14).
 
 on:
   push:
@@ -72,45 +65,12 @@ jobs:
             exit 1
           fi
 
-      # Is there a Windows certificate to sign with? A secret can't be read in an if:.
-      - name: Windows signing
-        id: windows
-        if: runner.os == 'Windows'
-        shell: bash
-        env:
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-        run: |
-          if [ -n "$AZURE_CLIENT_SECRET" ]; then
-            echo "sign=true" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            echo "::error::A release is signed: set the AZURE_ secrets (see the top of this workflow)."
-            exit 1
-          else
-            echo "::warning::No signing secrets: this dry run isn't signed, and SmartScreen will warn of it."
-          fi
-
       - name: Windows app
         if: runner.os == 'Windows'
         shell: bash
         run: wails3 task windows:build
 
-      - name: Sign the app
-        if: steps.windows.outputs.sign == 'true'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
-          files: ${{ github.workspace }}\bin\inkling.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      # The installer is made around the app just signed: the task that makes it would build
-      # the app again first, unsigned.
+      # The installer is made around the app just built, so it isn't built twice.
       - name: Windows installer
         if: runner.os == 'Windows'
         shell: bash
@@ -121,37 +81,12 @@ jobs:
           wails3 generate webview2bootstrapper -dir .
           makensis -DARG_WAILS_AMD64_BINARY="$(cygpath -w "$GITHUB_WORKSPACE/bin/inkling.exe")" project.nsi
 
-      - name: Sign the installer
-        if: steps.windows.outputs.sign == 'true'
-        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
-        with:
-          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
-          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
-          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
-          certificate-profile-name: ${{ secrets.AZURE_CERTIFICATE_PROFILE }}
-          files: ${{ github.workspace }}\bin\inkling-amd64-installer.exe
-          file-digest: SHA256
-          timestamp-rfc3161: http://timestamp.acs.microsoft.com
-          timestamp-digest: SHA256
-
-      - name: Check the signatures, and keep the installer
+      - name: Keep the installer
         if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          SIGNED: ${{ steps.windows.outputs.sign }}
+        shell: bash
         run: |
-          $name = if ($env:SIGNED -eq 'true') { 'Inkling-windows-installer.exe' } else { 'Inkling-windows-installer-unsigned.exe' }
-          if ($env:SIGNED -eq 'true') {
-            foreach ($file in 'bin/inkling.exe', 'bin/inkling-amd64-installer.exe') {
-              $signature = Get-AuthenticodeSignature $file
-              if ($signature.Status -ne 'Valid') { throw "$file isn't signed: $($signature.Status) $($signature.StatusMessage)" }
-              Write-Output "$file is signed by $($signature.SignerCertificate.Subject)"
-            }
-          }
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item bin/inkling-amd64-installer.exe "out/$name"
+          mkdir -p out
+          cp bin/inkling-amd64-installer.exe out/Inkling-windows-installer.exe
 
       - name: macOS app
         if: runner.os == 'macOS'

@@ -3,6 +3,8 @@
 - Date: 2026-12-13
 - Status: answers issue #304. This is not legal advice. It sets out what public registers, company sites, app stores and package registries showed on this date. Whether any of it matters in law is a question for a trade mark lawyer (see the end).
 
+**Decision, 2026-12-14:** the owner keeps the name. Inkling goes to its owner and a few friends, not to the public, and isn't published to app stores, package registries or Flathub.
+
 ## Summary
 
 The name is busy. One live trade mark sits squarely on software: **Inkling Systems, Inc.** holds two live US registrations for INKLING in classes 9 and 42, renewed in 2021, and an international registration with protection granted in the European Union, live until 2032. Its wording is broad: software "for transmitting, sharing, receiving, downloading, displaying and transferring content, text, … data, files, documents" and "hosting of digital content". The company's product is a frontline training platform, now part of Echo360, not an email client. The most prominent current user of the name is **Thinking Machines Lab**, whose "Inkling" family of open-weight AI models dominates GitHub search for the name; whether it has filed a trade mark could not be checked. Other live marks found are outside software (stationery and leather goods). Wacom's INKLING pen mark is dead. In the app stores there are a dozen small apps called Inkling, mostly journals and writing aids, none of them an email or calendar client. In package registries `inkling` is taken on npm, PyPI and crates.io, and free on Homebrew, winget, the Microsoft Store and Flathub. The identifier `com.risadams.inkling` meets Apple's stated rules, but Flathub would not accept it unless the project controls the domain it reads as.

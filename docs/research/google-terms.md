@@ -27,7 +27,7 @@ For scopes that each product's policy names, use must be "limited to the practic
 | Rule | What it says | What it means for Inkling |
 |---|---|---|
 | Use | Only for "providing or improving user-facing features" that are prominent in the app. | Mail, calendar, tasks and contacts shown to their owner. Nothing else. |
-| Transfer | Not allowed, except to provide user-facing features "and only with the user's consent", for security, to comply with the law, or in a merger with the user's explicit prior consent. | Inkling transfers nothing: there is no server. A "copy diagnostics" report the user chooses to send must not carry Google data ([ADR 0008](../adr/0008-one-door-to-the-network.md) already keeps content out of logs). |
+| Transfer | Not allowed, except to provide user-facing features "and only with the user's consent", for security, to comply with the law, or in a merger with the user's explicit prior consent. | Inkling transfers nothing: there is no server, and no crash or diagnostics report ([ADR 0008](../adr/0008-one-door-to-the-network.md)). |
 | Human reading | "Don't allow humans to read the data, unless" the user agreed to it for specific messages, or for security, law, or aggregated internal operations. | The only human who reads it is its owner. The maintainer never sees it. |
 | Ads and more | No transfer or sale to ad platforms or data brokers, no "using user data for serving ads", no credit or lending decisions. | None of this happens. |
 

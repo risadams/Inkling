@@ -1,7 +1,7 @@
 # 0020 — What Linux is promised
 
-- Status: Proposed
-- Date: 2026-12-13
+- Status: Not adopted
+- Date: 2026-12-13, decided 2026-12-14
 
 ## Context
 
@@ -27,7 +27,9 @@ Whichever is chosen, two pieces of work come with it:
 
 ## Decision
 
-To be made by the owner. The proposal is **option 2**:
+**Linux is promised nothing.** On 2026-12-14 the owner decided there is no public release: Inkling goes to them and a few friends. The Go tests keep running on Linux in CI, and a run of the release workflow by hand keeps building a .deb, an .rpm and an AppImage to try (never a Flatpak). The options above are kept in case Linux is ever promised.
+
+The proposal had been **option 2**:
 
 - it promises only what a person can try before each release;
 - it is the smallest set that still covers most people (Ubuntu and Mint, Debian, Fedora);
@@ -35,6 +37,8 @@ To be made by the owner. The proposal is **option 2**:
 - the .deb and .rpm say they need GTK 4.14 or newer, so a package manager refuses an install that wouldn't run.
 
 ## Consequences
+
+None of these follow while Linux is unpromised. They are what option 2 would have brought:
 
 - Linux is promised at the public release with the same features as Windows and macOS, except the tray, which depends on the desktop.
 - The tray fallback and the missing-keychain message are built before the promise is made, and the release checklist gains a Linux pass on two desktops: Ubuntu's GNOME and KDE.

@@ -1,7 +1,7 @@
 # 0019 — How other people sign in to Google
 
-- Status: Proposed
-- Date: 2026-12-13
+- Status: Accepted
+- Date: 2026-12-13, decided 2026-12-14
 
 ## Context
 
@@ -23,7 +23,7 @@ Microsoft accounts already work the same way as bring-your-own: each user regist
 
 ## Decision
 
-To be made by the owner. Claude's recommendation is **option 4**:
+The owner chose **option 4** on 2026-12-14. Inkling goes to its owner and a few friends, so bring-your-own is expected to stay the only way:
 
 - **Keep bring-your-own as the only way for now.** It needs nothing from Google, keeps no credential anywhere, and gives each user their own quota. The setup guide brings the cost to about ten minutes, once.
 - **Don't ship a shared unverified client.** Its 100 users can never be had back, the warning screen is the first thing a new user would see, and Google may cut it off.

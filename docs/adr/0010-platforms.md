@@ -15,7 +15,7 @@ Linux needs more checking than the other two:
 ## Decision
 
 - **Windows and macOS are first-class from the first build.** The real app is exercised on both before each release, and the tray, keychain, notifications and sign-in are promised to work.
-- **Linux builds and runs the Go tests in CI from the first commit**, so nothing rots. Its promise comes at the public release, once its matrix has been checked for Wails v3 the way Git Revenge's was for v2.
+- **Linux builds and runs the Go tests in CI from the first commit**, so nothing rots. Its promise comes at the public release, once its matrix has been checked for Wails v3 the way Git Revenge's was for v2. *(2026-12-14: there is no public release, so Linux isn't promised. The matrix was checked, and [ADR 0020](0020-what-linux-is-promised.md) records it.)*
 - **Frontend tests run on both engines**, Chromium and WebKit.
 - **macOS builds are signed from the first step**, because the keychain ties access to the app's signature ([ADR 0005](0005-encrypted-store.md)).
 

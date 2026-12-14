@@ -288,3 +288,58 @@ func TestLabellingAConversation(t *testing.T) {
 		}
 	})
 }
+
+// Changes made one after another reach Gmail in the order they were made, however fast they
+// come: archive and undo it at once, and Gmail ends where the user did (#320).
+func TestChangesReachGmailInTheOrderMade(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		account := accounttest.New(1, accounttest.Small)
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		var thread string
+		for n := 0; thread == ""; n++ {
+			if m := account.Message(n); m.Has("INBOX") && !m.Has("STARRED") && !m.Has("SPAM") && !m.Has("TRASH") {
+				thread = m.ThreadID
+			}
+		}
+		gmailHas := func(label string) bool {
+			headers, _, err := gmail.New(r.google.gmail, quota.Gmail()).Conversation(t.Context(), thread)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.ContainsFunc(headers, func(h store.Header) bool { return slices.Contains(h.Labels, label) })
+		}
+		// Archived, with Gmail slow to answer, and undone at once: the undo goes after it.
+		r.google.gmail.Slow(time.Second)
+		for _, action := range []string{"archive", "unarchive"} {
+			if err := s.Act(t.Context(), a.Name, thread, action); err != nil {
+				t.Fatalf("%s: %v", action, err)
+			}
+		}
+		time.Sleep(time.Minute)
+		if !gmailHas("INBOX") {
+			t.Error("archived in Gmail, though the archive was undone")
+		}
+		// Starred and unstarred, the same.
+		r.google.gmail.Slow(time.Second)
+		for _, action := range []string{"star", "unstar"} {
+			if err := s.Act(t.Context(), a.Name, thread, action); err != nil {
+				t.Fatalf("%s: %v", action, err)
+			}
+		}
+		time.Sleep(time.Minute)
+		if gmailHas("STARRED") {
+			t.Error("starred in Gmail, though the star was taken off")
+		}
+	})
+}

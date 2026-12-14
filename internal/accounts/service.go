@@ -668,7 +668,11 @@ type syncing struct {
 	calendarMu     sync.Mutex
 	calendarWrites int
 
-	mu       sync.Mutex
+	mu sync.Mutex
+	// told is closed once Gmail has heard the newest change the user made, or given up on
+	// it; nil before the first. Each change waits for the one before, so that Gmail hears
+	// them in the order they were made (#320).
+	told     chan struct{}
 	db       *store.Store
 	quota    *quota.Limiter
 	mailbox  mail.Account

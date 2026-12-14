@@ -2,7 +2,7 @@
 
 ## Getting Inkling
 
-There are no installers yet. Inkling is built from source, as the [README](../../README.md#building-from-source) says. Windows and macOS are the platforms it is made for. Linux builds and passes its tests, and is promised at the public release.
+There are no installers yet. Inkling is built from source, as the [README](../../README.md#building-from-source) says. Windows and macOS are the platforms it is made for. Linux builds and passes its tests, but isn't promised.
 
 ## The first start
 

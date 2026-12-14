@@ -28,7 +28,7 @@ The maintainer and a few friends. The code is open source under Apache-2.0, but 
 ## Platforms
 
 - **Windows and macOS are first-class from the first build.** The real app is exercised on both before each release, and the tray, keychain, notifications and sign-in are promised to work.
-- **Linux builds and runs the Go tests in CI from the first commit.** Its promise comes at the public release ([ADR-0010](adr/0010-platforms.md)).
+- **Linux builds and runs the Go tests in CI from the first commit.** It isn't promised: there is no public release ([ADR-0010](adr/0010-platforms.md), [ADR-0020](adr/0020-what-linux-is-promised.md)).
 
 ## Architecture
 
@@ -43,7 +43,7 @@ The maintainer and a few friends. The code is open source under Apache-2.0, but 
 | Remote content | Images blocked by default; Go fetches what the user allows | [0007](adr/0007-remote-content.md) |
 | Network | One door: only Go makes requests, and only to a short list of hosts | [0008](adr/0008-one-door-to-the-network.md) |
 | Calendar | Google Calendar through its API, polled, kept whole on disk | [0009](adr/0009-calendars-through-the-google-api.md) |
-| Platforms | Windows and macOS first; Linux at the public release | [0010](adr/0010-platforms.md) |
+| Platforms | Windows and macOS; Linux built and tested, not promised | [0010](adr/0010-platforms.md) |
 | Unsubscribe | One click (RFC 8058) through the door, for senders Gmail vouches for: one fixed POST, nothing else | [0011](adr/0011-one-click-unsubscribe.md) |
 | Suggestions from Google | Contacts and the directory, through the People API, only once the user turns them on for an account; nothing found is kept | [0012](adr/0012-suggestions-from-google-contacts.md) |
 | Tasks | Google Tasks through their API, only once the user turns them on for an account; read live, kept nowhere | [0013](adr/0013-google-tasks.md) |
@@ -186,7 +186,7 @@ Noted, with no change:
 - **The cache is thin by comparison.** Mailspring keeps three months of bodies, and its users ask for control over the window and for export. Both windows are already settings here, and export is on the "later" list.
 - **Search through Gmail matches whole words only**, by Mimestream's account of the API. Results from Gmail will behave as they do in Gmail.
 - **Attachment preview is where Mailspring's worst advisories of 2026 were.** PDF preview has to keep to the same rules as message HTML, and on 2026-12-12 it couldn't. The web views' own PDF viewers can't be locked down under Wails v3.1.0: a link in a PDF can take the window elsewhere, as Wails can't cancel a navigation, and PDF script can't be turned off. Rendering the pages to images in Go would keep to the rules, at a cost. It is held back until one of those changes. Until then a PDF opens in the user's own PDF app, as any attachment does.
-- **Linux** is the most-voted request at eM Client. It stays at the public release.
+- **Linux** is the most-voted request at eM Client. It isn't promised: there is no public release (2026-12-14).
 - **Sign-in that expires.** A Google project left in "Testing" loses its sign-in every seven days. The setup guide in step 8 has to steer people to Personal mode or an Internal app.
 - **Google's terms.** Two documents need a proper reading before step 8: the Workspace developer policy, on copies of user data, and an addendum that takes effect on 2027-02-01. [ADR-0009](adr/0009-calendars-through-the-google-api.md) has the detail.
 
@@ -223,7 +223,7 @@ Each step ends in something that runs, and each is a milestone.
 5. **0.5.0 Calendar: see, be reminded, answer.** One pass mark is a test with two accounts: the organiser sees an answer sent from Inkling and is told about it.
 6. **0.6.0 Calendar: create and change.** This completes the first usable release. "This and following" is its riskiest piece.
 7. **0.7.0 Soon after.** The "soon after" lists, mail then calendar.
-8. **0.8.0 Going to others.** Onboarding for bring-your-own clients, docs, a privacy policy, signed macOS builds, the Linux promise, the check on the name, and the decision on Google verification.
+8. **0.8.0 Going to others.** Onboarding for bring-your-own clients, docs, a privacy policy, signed macOS builds, the Linux decision, the check on the name, and the decision on Google verification. All settled on 2026-12-14: the name stays, Linux isn't promised, and everyone keeps making their own Google client ([ADR 0019](adr/0019-google-sign-in-for-others.md)).
 9. **0.9.0 Later.** The "later" lists, in the order of [The later lists](#the-later-lists). It can run alongside step 8, which waits on decisions and credentials only the owner has.
 
 How the steps run:
@@ -328,6 +328,6 @@ These cut across every step.
 
 ## Distribution
 
-- **Builds.** A tagged build for Windows and macOS ends every step. macOS builds are signed and notarised. Windows builds aren't signed, and SmartScreen warns once on a new install: there is no Azure or other code-signing service (decided 2026-12-14). Linux packages come with step 8, and never as a Flatpak.
+- **Builds.** A tagged build for Windows and macOS ends every step. macOS builds are signed and notarised. Windows builds aren't signed, and SmartScreen warns once on a new install: there is no Azure or other code-signing service (decided 2026-12-14). Linux isn't promised. A run by hand builds a .deb, an .rpm and an AppImage to try, never a Flatpak.
 - **Update check.** At start-up, and when asked, Inkling asks the GitHub API for the latest release. The request carries nothing but the app's version, and the start-up check can be turned off. There is no auto-update.
 - **Licence.** Apache-2.0.

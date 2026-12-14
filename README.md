@@ -19,13 +19,13 @@ Inkling goes without all of it, and it still has to be quick enough to use all d
 - **Mail is treated as hostile.** Remote images stay blocked until you allow them, and tracking pixels stay blocked after that. A message can't run script or reach the network.
 - **The cache is small and encrypted.** It holds a year of headers and a month of message bodies, with the key in your system's keychain. Gmail answers for anything older.
 - **Encrypted mail works both ways**, with OpenPGP and with S/MIME. What it says is never written to disk.
-- **Windows and macOS come first.** Linux follows at the public release.
+- **Windows and macOS.** Linux builds and passes its tests, but isn't promised.
 
 The [user guide](docs/guide/README.md) goes through it all. The plan has the full lists for [mail](docs/PLAN.md#mail) and [calendar](docs/PLAN.md#calendar), including what is left out on purpose.
 
 ## Where it stands
 
-Every step of [the plan](docs/PLAN.md#steps) up to 0.9.0 is built: mail, calendar, people and tasks, the later lists, IMAP, CalDAV, and OpenPGP and S/MIME. What is left is step 8, going to the owner's few friends: the Linux promise, and the decision on whether to offer one shared Google client, which [Google's terms](docs/research/google-terms.md) make a large step. Until then, everyone makes a Google client of their own ([how](docs/guide/google-client.md)).
+Every step of [the plan](docs/PLAN.md#steps) up to 0.9.0 is built: mail, calendar, people and tasks, the later lists, IMAP, CalDAV, and OpenPGP and S/MIME. Step 8 is settled too: Inkling goes to its owner and a few friends, and everyone makes a Google client of their own ([how](docs/guide/google-client.md), and [why](docs/adr/0019-google-sign-in-for-others.md)).
 
 Some of it hasn't been tried against real accounts yet. The issues list says which.
 

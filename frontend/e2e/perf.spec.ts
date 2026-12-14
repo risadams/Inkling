@@ -12,7 +12,7 @@ import { expect, test } from './support'
 test.skip(!process.env.INKLING_PERF, 'the page benchmark is opt-in: set INKLING_PERF=1')
 test.describe.configure({ mode: 'serial', timeout: 10 * 60_000 })
 
-const ALL = 5_000
+const ALL = 10_000
 const all = Array.from({ length: ALL }, (_, i) =>
   conversation(i + 1, { Subject: `Subject ${i + 1}`, Snippet: `What conversation ${i + 1} says first, as Gmail gives it`, Newest: new Date(Date.UTC(2026, 10, 1) - i * 60_000).toISOString() }),
 )
@@ -67,7 +67,9 @@ async function scrollFrames(page: Page, seconds: number): Promise<number[]> {
   )
 }
 
-const rows = (page: Page) => page.evaluate(() => document.querySelectorAll('ul[aria-label="Conversations"] > li').length)
+// How many rows the list has: each row says so, as a long list draws only those in view.
+const SHOWN = `Number(document.querySelector('ul[aria-label="Conversations"] > li')?.getAttribute('aria-setsize') ?? 0)`
+const rows = (page: Page) => page.evaluate(SHOWN) as Promise<number>
 
 test('the list: showing more, and scrolling, as it grows', async ({ page, open }) => {
   await open({
@@ -81,9 +83,9 @@ test('the list: showing more, and scrolling, as it grows', async ({ page, open }
   })
   await expect(page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')).toHaveCount(100)
   const report: string[] = []
-  const at = new Set([500, 1_000, 2_000, 3_000, 4_000, 5_000])
+  const at = new Set([500, 1_000, 2_000, 3_000, 5_000, 10_000])
   for (let shown = 100; shown < ALL; shown += 100) {
-    const took = await timeClick(page, 'button.more', `document.querySelectorAll('ul[aria-label="Conversations"] > li').length >= ${shown + 100}`)
+    const took = await timeClick(page, 'button.more', `${SHOWN} >= ${shown + 100}`)
     if (process.env.INKLING_PERF_TRACE && (shown + 100) % 500 === 0) console.log(`[perf] ${shown + 100} rows: Show more took ${ms(took)}`)
     if (at.has(shown + 100)) {
       const gaps = await scrollFrames(page, 3)

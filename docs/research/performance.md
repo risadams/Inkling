@@ -8,7 +8,7 @@
 1. **Everything Go does is under its target, most of it by a factor of 50 or more.** The store's figures are those of [the store proof](store-proof.md), measured again here. Cleaning a message's HTML costs about 50 µs.
 2. **Starring is fast.** The store proof's slowest figure, 35–40 ms against 50, timed writing whole headers back. The app stars through `store.Relabel` now, which takes 1.2 ms.
 3. **A click in the page is under its target in both browser engines.** The backend stood in and answered at once. Opening a conversation took 26 ms (Chromium) and 45 ms (WebKit), starring 8 and 35 ms, and switching label 28 and 50 ms.
-4. **The conversation list misses its target.** The plan asks for 60 frames a second through 100,000 rows. The list isn't virtualised, and it slows as it grows: by 5,000 rows, 42% (Chromium) and 100% (WebKit) of frames take longer than 1/60 s. Sometimes one *Show more* stalls for over 30 seconds. Filed as [#328](https://github.com/risadams/Inkling/issues/328).
+4. **The conversation list missed its target, and was fixed.** The plan asks for 60 frames a second through 100,000 rows. At first the list wasn't virtualised, and it slowed as it grew: by 5,000 rows, 42% (Chromium) and 100% (WebKit) of frames took longer than 1/60 s, and one *Show more* sometimes stalled for over 30 seconds. Since [#328](https://github.com/risadams/Inkling/issues/328), a list longer than 500 rows draws only the rows in view. At 10,000 rows, 1% and 6% of frames run long, and the page holds about 260 elements whatever the list's length.
 
 ## How it was measured
 
@@ -69,7 +69,18 @@ The slowest of each was usually the first, before the engine had compiled the co
 | 4,000 | 73 ms | 200 ms | 13.9 ms, 20.8 ms, 7% | 27 ms, 31 ms, 68% | 51 MB |
 | 5,000 | 104 ms | 256 ms | 14.0 ms, 21.0 ms, 42% | 31 ms, 32 ms, 100% | 98 MB |
 
-In earlier runs, one *Show more* took over 30 seconds: near 5,800 rows in Chromium, and near 3,400 in WebKit. Other runs got past those points, so the benchmark now stops at 5,000. [#328](https://github.com/risadams/Inkling/issues/328) has a likely cause, a fix, and the measurements to repeat.
+In earlier runs, one *Show more* took over 30 seconds: near 5,800 rows in Chromium, and near 3,400 in WebKit. Other runs got past those points, so this first benchmark stopped at 5,000.
+
+**After [#328](https://github.com/risadams/Inkling/issues/328).** Past 500 rows the list draws only the rows in view, and a few either side. Reading the list again every 15 seconds now keeps the rows that haven't changed, so only what changed is drawn again. The same benchmark, now to 10,000 rows:
+
+| Rows | *Show more*, Chromium | WebKit | Scrolling, Chromium: median frame, 95th, share over 1/60 s | WebKit | Elements in the page |
+|---|---|---|---|---|---|
+| 500 | 32 ms | 59 ms | 6.9 ms, 7.1 ms, 0% | 16 ms, 17 ms, 0% | 4,589 |
+| 1,000 | 7 ms | 12 ms | 6.9 ms, 7.1 ms, 0% | 16 ms, 18 ms, 5% | about 300 |
+| 5,000 | 13 ms | 27 ms | 7.0 ms, 7.3 ms, 1% | 16 ms, 20 ms, 5% | about 260 |
+| 10,000 | 24 ms | 58 ms | 6.9 ms, 7.2 ms, 1% | 16 ms, 19 ms, 6% | about 260 |
+
+*Show more* still grows a little with the list, as the page keeps every row's data. 100,000 rows wasn't measured. The elements drawn don't grow, but the rows' data does.
 
 **Idle**, with a conversation open and starred: over two minutes the page asked Go for the account's state every 15 seconds, as designed, and its JavaScript heap stayed between 5 and 8 MB.
 

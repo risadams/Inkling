@@ -25,6 +25,7 @@
   import AccountGlyph from './lib/AccountGlyph.svelte'
   import { glyphOf, labelOf, letterOf } from './lib/accountLook'
   import { prefs } from './lib/prefs.svelte'
+  import { keepSame, reveal, windowOf } from './lib/rows'
   import { openUpdate, update } from './lib/update.svelte'
   import type { SectionId } from './lib/sections'
   import Mark from './lib/Mark.svelte'
@@ -133,7 +134,11 @@
       case 'j':
       case 'k': {
         const next = key === 'j' ? (at < 0 ? 0 : at + 1) : at - 1
-        if (next >= 0 && next < inbox.length) read(inbox[next])
+        if (next >= 0 && next < inbox.length) {
+          read(inbox[next])
+          const to = reveal(inView, next)
+          if (to !== null && listPane) listPane.scrollTop = to
+        }
         break
       }
       case 'c':
@@ -385,6 +390,39 @@
   }
 
   let inbox = $state<Listed[]>([])
+  // A long list is drawn a window of rows at a time: those in view, and a few either side
+  // (lib/rows.ts, #328). Every row of a view is the same height, measured from the rows drawn.
+  let listPane = $state<HTMLElement>()
+  let rowsList = $state<HTMLUListElement>()
+  let scrolled = $state(0)
+  let paneHeight = $state(0)
+  let listTop = $state(0)
+  let rowHeight = $state(0)
+  const inView = $derived({ rows: inbox.length, rowHeight, scrollTop: scrolled, viewHeight: paneHeight, listTop })
+  const span = $derived(windowOf(inView))
+  const first = $derived(span.start)
+  const after = $derived(span.end)
+  const drawn = $derived(first === 0 && after === inbox.length ? inbox : inbox.slice(first, after))
+  // After each drawing of the list, and as the letters change size: one row's height, top to
+  // top, and where the list begins in its pane.
+  $effect(() => {
+    void drawn
+    void prefs.zoom
+    void prefs.text
+    const ul = rowsList
+    const pane = listPane
+    if (!ul || !pane) return
+    untrack(() => {
+      const rows = ul.children
+      if (rows.length >= 2) {
+        const h = (rows[1] as HTMLElement).offsetTop - (rows[0] as HTMLElement).offsetTop
+        if (h > 0 && Math.abs(h - rowHeight) > 0.5) rowHeight = h
+      }
+      const top = ul.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop
+      if (Math.abs(top - listTop) > 0.5) listTop = top
+      if (pane.scrollTop !== scrolled) scrolled = pane.scrollTop
+    })
+  })
   // Where the next page of the folder begins; "" when all of it is shown.
   let next = $state('')
   let more = $state(false)
@@ -595,7 +633,12 @@
         }),
       )
       if (still()) {
-        inbox = merged(lists)
+        // Rows that haven't changed stay as they were, so only what changed is drawn again.
+        inbox = keepSame(
+          untrack(() => inbox),
+          merged(lists),
+          keyOf,
+        )
         const here = new Set(inbox.map(keyOf))
         for (const key of [...picked]) if (!here.has(key)) picked.delete(key)
         if (all || finding) next = ''
@@ -983,7 +1026,14 @@
         </div>
       </nav>
 
-      <section class="list" aria-labelledby="inbox-heading" class:narrow={reading !== '' || composing !== null}>
+      <section
+        class="list"
+        aria-labelledby="inbox-heading"
+        class:narrow={reading !== '' || composing !== null}
+        bind:this={listPane}
+        bind:clientHeight={paneHeight}
+        onscroll={(e) => (scrolled = e.currentTarget.scrollTop)}
+      >
           <header class="pane-head">
             {#if inbox.length > 0}
               <input class="pick-all" type="checkbox" aria-label="Choose every conversation shown" checked={allPicked} indeterminate={picked.size > 0 && !allPicked} onchange={pickAll} />
@@ -1067,10 +1117,22 @@
             {@const where = shared ? 'the shared inbox' : folderName}
             <p class="empty">{(shared ? accounts.some(busy) : busy(selected)) ? `Fetching ${where}…` : `Nothing in ${where}.`}</p>
           {:else}
-            <ul aria-label="Conversations">
-              {#each inbox as c (keyOf(c))}
+            <ul
+              aria-label="Conversations"
+              bind:this={rowsList}
+              style:padding-top={first > 0 ? `${first * rowHeight}px` : undefined}
+              style:padding-bottom={after < inbox.length ? `${(inbox.length - after) * rowHeight}px` : undefined}
+            >
+              {#each drawn as c, i (keyOf(c))}
                 {@const isOpen = openKey === keyOf(c)}
-                <li class:unread={c.Unread} class:current={isOpen} class:chosen={picked.has(keyOf(c))} {@attach contextMenu(() => rowMenu(c))}>
+                <li
+                  class:unread={c.Unread}
+                  class:current={isOpen}
+                  class:chosen={picked.has(keyOf(c))}
+                  aria-setsize={inbox.length}
+                  aria-posinset={first + i + 1}
+                  {@attach contextMenu(() => rowMenu(c))}
+                >
                   <input
                     class="pick"
                     type="checkbox"

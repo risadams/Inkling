@@ -25,6 +25,7 @@
   import AccountGlyph from './lib/AccountGlyph.svelte'
   import { glyphOf, labelOf, letterOf } from './lib/accountLook'
   import { prefs } from './lib/prefs.svelte'
+  import { openUpdate, update } from './lib/update.svelte'
   import type { SectionId } from './lib/sections'
   import Mark from './lib/Mark.svelte'
   import Palette from './lib/Palette.svelte'
@@ -1132,6 +1133,7 @@
       </span>
     {/if}
     <span class="meta shortcuts"><kbd>?</kbd> shortcuts</span>
+    {#if update.newer}<button class="link meta" onclick={openUpdate}>Inkling {update.newer} is out</button>{/if}
     <span class="meta">
       {#await version}
         Asking the backend for its version…

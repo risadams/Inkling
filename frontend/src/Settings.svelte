@@ -24,6 +24,7 @@
   import { copyText } from './lib/clip'
   import { CALENDAR_VIEWS, HOLDS, prefs, set, setMany, tell, told, undo, type Mode, type Theme } from './lib/prefs.svelte'
   import { SECTIONS, find, type SectionId } from './lib/sections'
+  import { checkForUpdate, openUpdate, update } from './lib/update.svelte'
 
   let {
     accounts,
@@ -269,6 +270,15 @@
 
   // Whether Inkling is the system's default mail app, read as Settings opens; and asking to be
   // it, which on some systems opens their own settings for the user to choose.
+  // The update check, asked for here.
+  let updateNote = $state('')
+  let askingGitHub = $state(false)
+  async function askGitHub() {
+    askingGitHub = true
+    updateNote = await checkForUpdate()
+    askingGitHub = false
+  }
+
   let defaultMail = $state<DefaultMailState | null>(null)
   let defaultMailNote = $state('')
   DefaultMail.State().then(
@@ -831,6 +841,21 @@
         <div class="st" id="set-client">
           <span class="wh"><span class="nm">Google client</span><span class="hn">Inkling signs in to Google through a client of your own.</span></span>
           <button class="quiet" onclick={editClient}>Change the Google client…</button>
+        </div>
+        <div class="st column" id="set-updates" role="group" aria-label="Updates">
+          <span class="wh"
+            ><span class="nm">Updates</span><span class="hn"
+              >Inkling asks GitHub which release is the newest, and says nothing about you but its own version. It downloads nothing: a newer release is yours to install.</span
+            ></span
+          >
+          <label class="small"
+            ><input type="checkbox" checked={prefs.updates} onchange={(e) => set('updates', e.currentTarget.checked, `Asking for updates at start-up turned ${e.currentTarget.checked ? 'on' : 'off'}.`)} /> Ask as Inkling starts</label
+          >
+          <div class="actions">
+            <button class="quiet" disabled={askingGitHub} onclick={() => void askGitHub()}>{askingGitHub ? 'Asking GitHub…' : 'Ask now'}</button>
+            {#if update.newer}<button class="link" onclick={openUpdate}>Open the release's page</button>{/if}
+          </div>
+          {#if updateNote}<p class="small" role="status">{updateNote}</p>{/if}
         </div>
         <div class="st column" id="set-file" role="group" aria-label="Settings file">
           <span class="wh"><span class="nm">Settings file</span><span class="hn">Move these settings and your templates to another computer. The file holds no account, no password and no mail.</span></span>

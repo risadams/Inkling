@@ -149,6 +149,28 @@ func TestStore(t *testing.T) {
 				}
 			}
 		}, nil},
+		{"star or unstar a conversation, as the app does now (Relabel)", false, 50 * time.Millisecond, func(h *held) func() {
+			n := 0
+			return func() {
+				headers, _, err := h.stores[0].Conversation(ctx, threads[n%len(threads)])
+				if err != nil {
+					t.Fatal(err)
+				}
+				changes := make([]store.Relabel, len(headers))
+				for i, m := range headers {
+					changes[i] = store.Relabel{ID: m.ID}
+					if n/len(threads)%2 == 0 {
+						changes[i].Add = []string{accounttest.Starred}
+					} else {
+						changes[i].Remove = []string{accounttest.Starred}
+					}
+				}
+				n++
+				if err := h.stores[0].Relabel(ctx, changes); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}, nil},
 	}
 
 	// The measures, each round taking every cipher in turn.

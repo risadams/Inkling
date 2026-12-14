@@ -80,7 +80,7 @@ tasks:
     env:
       INKLING_BENCH: "1"
     cmds:
-      - go test -count=1 -timeout 60m -v -run Store ./internal/bench/
+      - go test -count=1 -timeout 60m -v ./internal/bench/
 
   test:unit:
     summary: Runs the frontend's unit tests

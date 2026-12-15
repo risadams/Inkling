@@ -21,6 +21,8 @@ import (
 
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
+
+	"github.com/risadams/inkling/internal/trackers"
 )
 
 // Image is an image's bytes and its type, such as image/png.
@@ -35,16 +37,17 @@ type Options struct {
 	// brackets. Nil means none can be found.
 	Attached func(contentID string) (Image, bool)
 	// Remote returns a remote image the user has allowed, already fetched by Go (ADR 0007).
-	// Nil, or false, means the image stays blocked. It is never asked for a tracking pixel.
+	// Nil, or false, means the image stays blocked. It is never asked for a tracker.
 	Remote func(address string) (Image, bool)
 }
 
 // Remote is a remote image the message asked for, which the cleaner removed.
 type Remote struct {
 	Address string
-	// Pixel is set when the image looks like a tracking pixel: one pixel square, or hidden.
-	// Pixels stay blocked even for a sender whose images are allowed.
-	Pixel bool
+	// Tracker is set when the image looks like a tracking pixel, one pixel square or hidden,
+	// or its address is a known tracker's (internal/trackers). Trackers stay blocked even for
+	// a sender whose images are allowed.
+	Tracker bool
 }
 
 // Result is a cleaned message.
@@ -265,23 +268,24 @@ func (c *cleaner) image(raw string, isPixel bool) (string, bool) {
 			return "", false
 		}
 		address := u.String()
-		if !isPixel && c.options.Remote != nil {
+		tracker := isPixel || trackers.Is(address)
+		if !tracker && c.options.Remote != nil {
 			if img, ok := c.options.Remote(address); ok {
 				return dataAddress(img)
 			}
 		}
-		c.block(address, isPixel)
+		c.block(address, tracker)
 	}
 	return "", false
 }
 
-func (c *cleaner) block(address string, isPixel bool) {
+func (c *cleaner) block(address string, tracker bool) {
 	if i, ok := c.blocked[address]; ok {
-		c.list[i].Pixel = c.list[i].Pixel || isPixel
+		c.list[i].Tracker = c.list[i].Tracker || tracker
 		return
 	}
 	c.blocked[address] = len(c.list)
-	c.list = append(c.list, Remote{Address: address, Pixel: isPixel})
+	c.list = append(c.list, Remote{Address: address, Tracker: tracker})
 }
 
 // imageTypes are the images that may be shown. SVG is not one: it can carry script.

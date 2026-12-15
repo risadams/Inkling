@@ -314,8 +314,34 @@ func TestRemoteImagesAreBlockedAndListed(t *testing.T) {
 	if strings.Count(r.HTML, pngAddress) != 3 {
 		t.Errorf("allowed images aren't all shown: %s", r.HTML)
 	}
-	if len(r.Blocked) != 3 || !r.Blocked[0].Pixel {
+	if len(r.Blocked) != 3 || !r.Blocked[0].Tracker {
 		t.Errorf("with images allowed, blocked %v: want the three pixels", r.Blocked)
+	}
+}
+
+func TestKnownTrackersStayBlockedWhateverTheirSize(t *testing.T) {
+	message := `<img src="https://news.example/hero.png" width="600">
+		<img src="https://us1.list-manage.com/track/open.php?u=1" width="600" height="300">
+		<table background="https://r.us-east-1.awstrack.me/I0/abc"><tr><td>x</td></tr></table>
+		<p style="background-image: url(https://pstmrk.it/open?m=1)">y</p>`
+	var asked []string
+	r := clean(t, message, Options{Remote: func(address string) (Image, bool) {
+		asked = append(asked, address)
+		return png, true
+	}})
+	if !slices.Equal(asked, []string{"https://news.example/hero.png"}) {
+		t.Errorf("asked for %v: want the picture alone, and no tracker", asked)
+	}
+	want := []Remote{
+		{"https://us1.list-manage.com/track/open.php?u=1", true},
+		{"https://r.us-east-1.awstrack.me/I0/abc", true},
+		{"https://pstmrk.it/open?m=1", true},
+	}
+	if !slices.Equal(r.Blocked, want) {
+		t.Errorf("blocked\n  %v\nwant\n  %v", r.Blocked, want)
+	}
+	if strings.Count(r.HTML, pngAddress) != 1 {
+		t.Errorf("want the one picture shown: %s", r.HTML)
 	}
 }
 

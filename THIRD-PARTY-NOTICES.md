@@ -81,6 +81,7 @@ Some of the above carry work by others under a notice of its own. Nothing can ch
 | [chacha20](https://github.com/aead/chacha20) | MIT | Copyright (c) 2016 Andreas Auernhammer | adiantum |
 | [Parts of Go's crypto libraries](https://github.com/golang/go) | BSD-3-Clause | Copyright (c) 2009 The Go Authors | circl |
 | [Go's cryptobyte and parts of its x509](https://github.com/golang/go) | BSD-3-Clause | Copyright 2017 The Go Authors | pkcs7 |
+| [Simplify Gmail's list of email trackers](https://github.com/leggett/simplify-trackers) | BSD-3-Clause | Copyright (c) 2021, Michael Leggett (simpl.fyi) | Inkling's own `internal/trackers`, whose rules are taken from it |
 
 The project's skeleton began as Wails's Svelte template: the `build/` folder, the Taskfiles and the frontend's set-up. Two images under `build/darwin` are still the template's own: the two that the macOS disk image uses. Inkling's icons are its own, drawn from `build/icons`. All of it comes under Wails's MIT licence.
 

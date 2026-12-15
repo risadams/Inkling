@@ -291,9 +291,12 @@ func (c *cleaner) block(address string, tracker bool) {
 // imageTypes are the images that may be shown. SVG is not one: it can carry script.
 var imageTypes = []string{"image/png", "image/gif", "image/jpeg", "image/webp"}
 
+// Shows says whether an image of this type may be shown, such as image/png.
+func Shows(kind string) bool { return slices.Contains(imageTypes, strings.ToLower(kind)) }
+
 func dataAddress(img Image) (string, bool) {
 	kind := strings.ToLower(img.Type)
-	if !slices.Contains(imageTypes, kind) || len(img.Data) == 0 {
+	if !Shows(kind) || len(img.Data) == 0 {
 		return "", false
 	}
 	return "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(img.Data), true

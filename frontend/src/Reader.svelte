@@ -24,6 +24,7 @@
   import { LINK_EVENT } from './lib/messageFrame'
   import { snoozeChoices, when as snoozeWhen } from './lib/snooze'
   import { protectionSaid, shortKey } from './lib/protection'
+  import { imagesSaid } from './lib/images'
 
   // opened is called once the conversation is open: Go has marked it read.
   // acted is called once the user has archived, starred or binned the conversation; reply
@@ -502,6 +503,25 @@
     }
   })
 
+  // A message's remote images, shown when the user says (ADR 0007): Go fetches them, minus
+  // trackers, and shows the message again in a new frame.
+  let showingImages = $state('')
+  let triedImages = $state<string[]>([])
+  let imagesFailed = $state<{ id: string; why: string } | null>(null)
+  async function showImages(m: Message) {
+    showingImages = m.id
+    imagesFailed = null
+    try {
+      const shown = await Accounts.ShowImages(account, threadID, m.id, m.frame, view)
+      messages = messages.map((x) => (x.id === m.id ? { ...x, frame: shown.frame, blocked: shown.blocked, trackers: shown.trackers, shown: shown.shown } : x))
+      triedImages = [...triedImages, m.id]
+    } catch (error) {
+      imagesFailed = { id: m.id, why: reason(error) }
+    } finally {
+      showingImages = ''
+    }
+  }
+
   // A link clicked in a message: Go holds it, and opens it only once the user agrees here.
   // Every window hears of the click, and the one showing the message it was clicked in asks.
   let link = $state<Link | null>(null)
@@ -753,10 +773,20 @@
                 </section>
               {/if}
             {/if}
-            {#if m.blocked}
+            {#if imagesSaid(m, triedImages.includes(m.id), !!m.protection?.encrypted).line}
+              {@const images = imagesSaid(m, triedImages.includes(m.id), !!m.protection?.encrypted)}
               <div class="blocked" role="note">
                 <Icon name="image" />
-                {m.blocked === 1 ? '1 remote image was' : `${m.blocked} remote images were`} blocked.
+                <span class="said">
+                  <span>{images.line}</span>
+                  {#if images.offer && !m.shown}<span class="hint">Showing them tells the sender's servers your IP address and when you opened this message.</span>{/if}
+                  {#if imagesFailed?.id === m.id}<span class="why" role="alert">{imagesFailed.why}</span>{/if}
+                </span>
+                {#if images.offer}
+                  <button class="quiet" disabled={showingImages !== ''} onclick={() => void showImages(m)}
+                    >{showingImages === m.id ? 'Showing…' : triedImages.includes(m.id) || m.shown ? 'Try again' : 'Show images'}</button
+                  >
+                {/if}
               </div>
             {/if}
             {#if m.invitation}
@@ -1177,6 +1207,24 @@
     background: var(--paper-warm);
     color: var(--ink-soft);
     font-size: calc(14px * var(--ui));
+  }
+  .blocked .said {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .blocked .hint {
+    color: var(--ink-mute);
+    font-size: calc(13px * var(--ui));
+  }
+  .blocked .why {
+    color: var(--danger);
+    font-size: calc(13px * var(--ui));
+  }
+  .blocked button {
+    flex: none;
   }
   .files {
     display: flex;

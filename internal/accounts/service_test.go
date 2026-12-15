@@ -180,6 +180,7 @@ type rig struct {
 	keyFound func(ctx context.Context, address string) ([]byte, error)
 	pickCert func() (string, error)
 	roots    *x509.CertPool
+	images   func(allowed func(host string) bool) *http.Client
 }
 
 func newRig(t *testing.T) *rig {
@@ -224,6 +225,7 @@ func (r *rig) service(t *testing.T) *Service {
 		KeyServer:        r.keyFound,
 		PickCertificate:  r.pickCert,
 		SMIMERoots:       r.roots,
+		Images:           r.images,
 	})
 	if err := s.start(t.Context()); err != nil {
 		t.Fatal(err)

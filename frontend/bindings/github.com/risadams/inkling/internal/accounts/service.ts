@@ -861,6 +861,16 @@ export function ServerFor(address: string): $CancellablePromise<$models.Server> 
 }
 
 /**
+ * ShowImages shows a message's remote images, minus trackers: it fetches them through the
+ * door and shows the message again in a new frame, in place of frame, in the view given (see
+ * OpenIn). What it fetched is kept in memory for the session, so the message shows them when
+ * it is opened again.
+ */
+export function ShowImages(name: string, threadID: string, messageID: string, frame: string, view: string): $CancellablePromise<$models.ImagesShown> {
+    return $Call.ByID(1776410088, name, threadID, messageID, frame, view);
+}
+
+/**
  * ShowLabels turns showing events' custom colour labels on or off. Turning them on signs the
  * account in again, through the browser, asking to read the calendars' labels too; the
  * calendars are then read again.

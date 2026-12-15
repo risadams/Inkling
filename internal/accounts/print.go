@@ -38,7 +38,8 @@ func Printable(ctx context.Context, s *Service, name, threadID, messageID string
 		doc.WriteString(printedHeader(h))
 		if b := bodies[i]; b != nil {
 			b, images := s.inlineImages(ctx, y, db, b)
-			doc.WriteString(`<div>` + cleaned(b, images).HTML + `</div>`)
+			// Remote images print as they show: those the user had shown, minus trackers.
+			doc.WriteString(`<div>` + cleaned(b, images, s.pictures.of(name, h.ID)).HTML + `</div>`)
 		}
 	}
 	return s.o.Frames.Show(doc.String()), nil

@@ -12,6 +12,7 @@ export type {
     Check,
     EventsRead,
     Folder,
+    ImagesShown,
     Imported,
     Invitation,
     Listing,

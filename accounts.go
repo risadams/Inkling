@@ -51,6 +51,8 @@ func newAccounts(folder string, way *door.Door, frames accounts.Framer, open fun
 		PickSettingsFile: pickSettings,
 		PickCertificate:  pickCertificate,
 		OneClick:         way.OneClick,
+		// A message's remote images, once the user says to show them, come through the door.
+		Images: way.Images,
 		// IMAP accounts reach their own servers, and nothing else, through the door.
 		Mail: func(ctx context.Context, host string, port int) (door.Conn, error) {
 			return way.Mail(ctx, host, port)

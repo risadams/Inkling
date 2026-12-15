@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,6 +107,10 @@ type Options struct {
 	// PickCertificate asks the user for a .p12 file to import an S/MIME certificate from: ""
 	// when they chose none.
 	PickCertificate func() (string, error)
+	// Images gives a client for fetching a message's remote images once the user says to show
+	// them, from the hosts allowed says: internal/door's Images (ADR 0007). Required for
+	// ShowImages.
+	Images func(allowed func(host string) bool) *http.Client
 	// OneClick asks a sender's page to unsubscribe in one click (RFC 8058), through the door's
 	// one exception for it (ADR 0011): internal/door's OneClick.
 	OneClick func(ctx context.Context, address string) error
@@ -135,6 +140,8 @@ type Service struct {
 	unlockedCerts map[string]smime.Identity
 	// calendarShown says the calendar view is open: calendars over CalDAV are read more often.
 	calendarShown atomic.Bool
+	// pictures are the remote images the user had shown in this session (ShowImages).
+	pictures pictureCache
 }
 
 // New makes a Service. Nothing starts until Start.
@@ -441,6 +448,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("there is no account %q", name)
 	}
+	s.pictures.forget(name)
 	if y != nil {
 		y.end()
 	}

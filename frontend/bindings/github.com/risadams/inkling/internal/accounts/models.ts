@@ -133,6 +133,28 @@ export interface Folder {
 }
 
 /**
+ * ImagesShown is a message shown again with its remote images.
+ */
+export interface ImagesShown {
+    /**
+     * Frame is the address its body is shown from now; the frame before is closed.
+     */
+    "frame": string;
+
+    /**
+     * Shown is how many remote images it shows.
+     */
+    "shown": number;
+
+    /**
+     * Blocked is how many stayed blocked: Trackers of them are trackers, and the rest couldn't
+     * be fetched.
+     */
+    "blocked": number;
+    "trackers": number;
+}
+
+/**
  * Imported says how many keys an import kept, of each kind.
  */
 export interface Imported {
@@ -211,9 +233,13 @@ export interface Message {
     "frame": string;
 
     /**
-     * Blocked is how many remote images were removed from it (ADR 0007).
+     * Blocked is how many remote images were removed from it (ADR 0007), and Trackers how
+     * many of those are trackers, which stay blocked when the rest are shown (ShowImages).
+     * Shown is how many remote images it shows: those the user had shown in this session.
      */
     "blocked": number;
+    "trackers": number;
+    "shown": number;
 
     /**
      * Invitation is the event it invites the account to, when it is an invitation to one

@@ -41,8 +41,12 @@ type Message struct {
 	// Frame is the address its body is shown from (ADR 0006), or "" when it has no body:
 	// Gmail couldn't give one.
 	Frame string `json:"frame"`
-	// Blocked is how many remote images were removed from it (ADR 0007).
-	Blocked int `json:"blocked"`
+	// Blocked is how many remote images were removed from it (ADR 0007), and Trackers how
+	// many of those are trackers, which stay blocked when the rest are shown (ShowImages).
+	// Shown is how many remote images it shows: those the user had shown in this session.
+	Blocked  int `json:"blocked"`
+	Trackers int `json:"trackers"`
+	Shown    int `json:"shown"`
 	// Invitation is the event it invites the account to, when it is an invitation to one
 	// kept here; nil otherwise.
 	Invitation *Invitation `json:"invitation"`
@@ -156,8 +160,17 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 				m.Attachments = nonNil(r.files)
 			}
 			if r.body != nil {
-				result := cleaned(r.body, r.images)
-				m.Frame, m.Blocked = s.o.Frames.Show(result.HTML), len(result.Blocked)
+				var pictures map[string]clean.Image
+				if r.protection == nil || !r.protection.Encrypted {
+					pictures = s.pictures.of(name, h.ID)
+				}
+				result := cleaned(r.body, r.images, pictures)
+				m.Frame, m.Blocked, m.Shown = s.o.Frames.Show(result.HTML), len(result.Blocked), len(pictures)
+				for _, remote := range result.Blocked {
+					if remote.Tracker {
+						m.Trackers++
+					}
+				}
 				shown = append(shown, m.Frame)
 				m.Invitation = invitation(ctx, db, r.body.Invitation, s.o.Now())
 			}
@@ -405,13 +418,20 @@ func (s *Service) fetchConversation(ctx context.Context, y *syncing, db *store.S
 	return db.Conversation(ctx, threadID)
 }
 
-// cleaned is a body made safe to show. Images attached to the message aren't fetched yet, so
-// they show as missing; remote ones are blocked and counted (ADR 0007).
-func cleaned(b *store.Body, images map[string]clean.Image) clean.Result {
-	return clean.HTML(bodyHTML(b), clean.Options{Attached: func(cid string) (clean.Image, bool) {
-		img, ok := images[strings.ToLower(cid)]
-		return img, ok
-	}})
+// cleaned is a body made safe to show, with the images attached to it that were fetched, and
+// the remote images the user had shown (ShowImages). Other attached images show as missing;
+// other remote ones are blocked and listed (ADR 0007).
+func cleaned(b *store.Body, images, remote map[string]clean.Image) clean.Result {
+	return clean.HTML(bodyHTML(b), clean.Options{
+		Attached: func(cid string) (clean.Image, bool) {
+			img, ok := images[strings.ToLower(cid)]
+			return img, ok
+		},
+		Remote: func(address string) (clean.Image, bool) {
+			img, ok := remote[address]
+			return img, ok
+		},
+	})
 }
 
 // maxInline is the most images attached to one message that opening it fetches.

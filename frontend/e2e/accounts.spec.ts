@@ -226,9 +226,11 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
       opened = true
       return [
       { id: 'm1', from: { name: 'Writer 1', email: 'one@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: frame(1), blocked: 0 },
-      { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, starred: false, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3 },
+      { id: 'm2', from: { email: 'two@example.com' }, to: [{ email: 'user@example.com' }], cc: [], received: new Date(2026, 11, 11).toISOString(), subject: 'Re: Subject 1', unread: true, starred: false, attachments: [{ name: 'notes.txt', type: 'text/plain', size: 10 }], frame: frame(2), blocked: 3, trackers: 1, shown: 0 },
     ]
     },
+    // Go fetches the images, minus the tracker, and shows the message in a new frame.
+    'accounts.ShowImages': () => ({ frame: frame(3), shown: 2, blocked: 1, trackers: 1 }),
   })
 
   const row = page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')
@@ -248,7 +250,16 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   await expect(newest).toHaveAttribute('sandbox', '')
   await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 2')
   await expect(reading).toContainText('notes.txt')
-  await expect(reading.getByRole('note')).toHaveText('3 remote images were blocked.')
+  const note = reading.getByRole('note')
+  await expect(note).toContainText('2 remote images blocked, and 1 tracker.')
+  await expect(note).toContainText('your IP address')
+
+  // Shown, minus the tracker, in a new frame in the old one's place.
+  await note.getByRole('button', { name: 'Show images' }).click()
+  await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 3')
+  await expect(note).toHaveText('2 remote images shown. 1 tracker stayed blocked.')
+  await expect(note.getByRole('button')).toHaveCount(0)
+  expect(backend.calls).toContainEqual(['accounts.ShowImages', 'a0123456789', 't1', 'm2', frame(2), ''])
 
   // The older one opens in its place.
   await reading.getByRole('button', { name: /Writer 1/ }).click()

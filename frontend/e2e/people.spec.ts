@@ -36,6 +36,7 @@ test('People: everyone from the mail and Google Contacts, one person beside them
       conversations: [{ threadID: 't1', subject: 'Proofs for the spring catalogue', received: now - day, unread: true }],
       files: [{ name: 'catalogue-proofs.pdf', type: 'application/pdf', size: 2_400_000, received: now - day, threadID: 't1' }],
     }),
+    'accounts.ShowImagesFrom': undefined,
   })
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'People' }).click()
   const side = page.getByRole('navigation', { name: 'People by where they come from' })
@@ -65,6 +66,14 @@ test('People: everyone from the mail and Google Contacts, one person beside them
   await expect(maya.getByRole('button', { name: /Proofs for the spring catalogue/ })).toBeVisible()
   await expect(maya.getByRole('button', { name: /catalogue-proofs\.pdf/ })).toContainText('2.4 MB')
   expect(backend.calls).toContainEqual(['accounts.With', 'a0123456789', 'maya@example.com'])
+
+  // Her mail's remote images: blocked, until the user says to show them always.
+  await expect(maya.getByText('Remote images are blocked')).toBeVisible()
+  await maya.getByRole('button', { name: 'Always show' }).click()
+  await expect(maya.getByText('Their remote images show')).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.ShowImagesFrom', ['maya@example.com'], true])
+  await maya.getByRole('button', { name: 'Block' }).click()
+  await expect(maya.getByText('Remote images are blocked')).toBeVisible()
 
   // Written to from here.
   await maya.getByRole('button', { name: 'Write to Maya', exact: true }).click()

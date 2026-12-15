@@ -418,6 +418,14 @@ export function Identities(name: string): $CancellablePromise<mail$0.Identity[] 
 }
 
 /**
+ * ImagesFrom says whether the user said to show the remote images in mail from any of these
+ * addresses, in any account open now.
+ */
+export function ImagesFrom(addresses: string[] | null): $CancellablePromise<boolean> {
+    return $Call.ByID(4052795993, addresses);
+}
+
+/**
  * ImportPGPKeys keeps every key in text: private keys as the account's own, as they are, under
  * their own passphrases, and public keys as other people's, for each address they name. A
  * public key the account already holds as its own, or that names no address, is passed over.
@@ -868,6 +876,15 @@ export function ServerFor(address: string): $CancellablePromise<$models.Server> 
  */
 export function ShowImages(name: string, threadID: string, messageID: string, frame: string, view: string): $CancellablePromise<$models.ImagesShown> {
     return $Call.ByID(1776410088, name, threadID, messageID, frame, view);
+}
+
+/**
+ * ShowImagesFrom says to show, or no longer to show, the remote images in mail from these
+ * addresses, in every account open now: one person's mail shows its images, or doesn't,
+ * whichever account it came to. Trackers stay blocked either way.
+ */
+export function ShowImagesFrom(addresses: string[] | null, show: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2923283096, addresses, show);
 }
 
 /**

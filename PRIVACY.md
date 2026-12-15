@@ -47,7 +47,7 @@ Every connection Inkling makes goes through one place in its code, which lets it
 
 Two things go elsewhere, and only when you ask:
 
-- **Pictures in a message** that live on the sender's server. They are blocked until you choose to show them, for that message or for that sender. Loading them tells that server your IP address and when you opened the message.
+- **Pictures in a message** that live on the sender's server. They are blocked until you choose to show them, for that message or for that sender. Loading them tells that server your IP address and when you opened the message. Tracking pixels, and pictures from a bundled list of known tracking services, are never loaded.
 - **Unsubscribing** from a mailing list in one click sends the one request the list asks for.
 
 Inkling sends no analytics, no crash reports and no usage data, to anyone. It has no advertising, and no AI.

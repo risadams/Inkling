@@ -231,6 +231,7 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
     },
     // Go fetches the images, minus the tracker, and shows the message in a new frame.
     'accounts.ShowImages': () => ({ frame: frame(3), shown: 2, blocked: 1, trackers: 1 }),
+    'accounts.ShowImagesFrom': undefined,
   })
 
   const row = page.getByRole('list', { name: 'Conversations' }).getByRole('listitem')
@@ -257,9 +258,17 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   // Shown, minus the tracker, in a new frame in the old one's place.
   await note.getByRole('button', { name: 'Show images' }).click()
   await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body of 3')
-  await expect(note).toHaveText('2 remote images shown. 1 tracker stayed blocked.')
-  await expect(note.getByRole('button')).toHaveCount(0)
+  await expect(note).toContainText('2 remote images shown. 1 tracker stayed blocked.')
+  await expect(note.getByRole('button', { name: /Show images|Try again/ })).toHaveCount(0)
   expect(backend.calls).toContainEqual(['accounts.ShowImages', 'a0123456789', 't1', 'm2', frame(2), ''])
+
+  // Always for this sender, in every account; and then no more.
+  await note.getByRole('button', { name: 'Always for this sender' }).click()
+  await expect(note).toContainText('Images from two@example.com always show.')
+  expect(backend.calls).toContainEqual(['accounts.ShowImagesFrom', ['two@example.com'], true])
+  await note.getByRole('button', { name: 'Stop' }).click()
+  await expect(note.getByRole('button', { name: 'Always for this sender' })).toBeVisible()
+  expect(backend.calls).toContainEqual(['accounts.ShowImagesFrom', ['two@example.com'], false])
 
   // The older one opens in its place.
   await reading.getByRole('button', { name: /Writer 1/ }).click()
@@ -273,6 +282,29 @@ test('opens a conversation, each message in a frame of its own', async ({ page, 
   await expect(reading).toHaveCount(0)
   expect(errors).toEqual([])
   expect(outside).toEqual([])
+})
+
+test("a sender's images show as their mail opens, once the user said, minus trackers", async ({ page, open, errors }) => {
+  await page.route('**/inkling/frame/**', (route) =>
+    route.fulfill({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; sandbox" }, body: `<!doctype html><p id="text">Body ${new URL(route.request().url()).pathname.slice(-1)}</p>` }),
+  )
+  const frame = (n: number) => `/inkling/frame/${String(n).padStart(32, '0')}`
+  const backend = await open({
+    'accounts.State': () => ({ client: CLIENT, accounts: [account({ stage: 'done' })] }),
+    'accounts.List': () => listing([conversation(1)]),
+    'accounts.Open': () => [
+      { id: 'm1', from: { name: 'News', email: 'news@example.com' }, to: [], cc: [], received: new Date(2026, 11, 10).toISOString(), subject: 'Subject 1', unread: false, starred: false, attachments: [], frame: frame(1), blocked: 3, trackers: 1, shown: 0, imagesFrom: true, senderFailed: false },
+    ],
+    'accounts.ShowImages': () => ({ frame: frame(2), shown: 2, blocked: 1, trackers: 1 }),
+  })
+  await page.getByRole('list', { name: 'Conversations' }).getByRole('button', { name: /Subject 1/ }).click()
+  const reading = page.getByRole('article')
+  await expect(page.frameLocator('article iframe').locator('#text')).toHaveText('Body 2')
+  const note = reading.getByRole('note')
+  await expect(note).toContainText('2 remote images shown. 1 tracker stayed blocked.')
+  await expect(note).toContainText('Images from News always show.')
+  expect(backend.calls).toContainEqual(['accounts.ShowImages', 'a0123456789', 't1', 'm1', frame(1), ''])
+  expect(errors).toEqual([])
 })
 
 test('a link clicked in a message opens only once the user agrees', async ({ page, open, errors, outside }) => {

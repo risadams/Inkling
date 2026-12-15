@@ -24,3 +24,7 @@ The options for the default were to block remote images, to load them minus know
 - An allowed sender still learns the reader's IP address and when each message was opened. The interface says so where the choice is made.
 - The list of allowed senders is kept on the machine. It isn't shared between a user's computers.
 - Refusing local and private addresses stops a message from using Inkling to probe the user's own network.
+
+## Since
+
+- 2026-12-15 (#331): built. The bundled list of tracker addresses is `internal/trackers`, taken from Simplify Gmail's list. Two rules were added while building it. An allowed sender's images don't show by themselves in mail that failed the sender check (DMARC), since a forged sender would otherwise learn when the message was opened. Remote images are never shown in encrypted mail, because fetching an address that was decrypted would tell its server what the message hid, as in EFAIL. What was fetched is kept in memory for the session only.

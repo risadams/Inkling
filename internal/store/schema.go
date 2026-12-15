@@ -258,6 +258,13 @@ ALTER TABLE bodies ADD COLUMN smime INTEGER NOT NULL DEFAULT 0;
 UPDATE bodies SET parts_known = 0 WHERE message IN (SELECT message FROM messages
 	WHERE attachments LIKE '%pkcs7-%' OR attachments LIKE '%.p7m"%' OR attachments LIKE '%.p7s"%');
 `,
+	// 17: the senders whose remote images the user said to show (ADR 0007), by address in
+	// lower case.
+	`
+CREATE TABLE IF NOT EXISTS images_from (
+	address TEXT PRIMARY KEY
+) STRICT, WITHOUT ROWID;
+`,
 }
 
 // errNewer says the database was made by a later Inkling, whose shape this one can't read.

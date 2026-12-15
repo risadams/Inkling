@@ -242,6 +242,14 @@ export interface Message {
     "shown": number;
 
     /**
+     * ImagesFrom says the user said to show its sender's remote images (ShowImagesFrom). The
+     * page shows them as it opens, unless SenderFailed: its provider found it failed the
+     * sender check, as mail made to look like theirs would. Never in encrypted mail.
+     */
+    "imagesFrom": boolean;
+    "senderFailed": boolean;
+
+    /**
      * Invitation is the event it invites the account to, when it is an invitation to one
      * kept here; nil otherwise.
      */

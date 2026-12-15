@@ -129,7 +129,32 @@
     const email = who.emails[0]
     const from = [...new Set(who.met.map((m) => m.account))]
     untrack(() => void readMail(email, from))
+    untrack(() => void readImagesFrom(who.emails))
   })
+
+  // Whether their mail shows its remote images (ADR 0007): Go keeps who the user said, in each
+  // account. Trackers stay blocked either way.
+  let imagesFrom = $state<boolean | null>(null)
+  let imagesFailed = $state('')
+  async function readImagesFrom(emails: string[]) {
+    imagesFrom = null
+    imagesFailed = ''
+    if (emails.length === 0) return
+    try {
+      imagesFrom = await Accounts.ImagesFrom(emails)
+    } catch (error) {
+      imagesFailed = reason(error)
+    }
+  }
+  async function showImagesFrom(emails: string[], show: boolean) {
+    imagesFailed = ''
+    try {
+      await Accounts.ShowImagesFrom(emails, show)
+      imagesFrom = show
+    } catch (error) {
+      imagesFailed = reason(error)
+    }
+  }
   async function readMail(email: string | undefined, from: string[]) {
     mail = []
     mailFailed = ''
@@ -557,8 +582,15 @@
               <h3 id="p-mail" class="meta">Mail from {firstName(who)}</h3>
               <div class="line top-align">
                 <Icon name="image" />
-                <span class="stack"><span>Remote images are blocked</span><span class="mute small">As in all mail: a message shows them once you say.</span></span>
+                {#if imagesFrom}
+                  <span class="stack"><span>Their remote images show</span><span class="mute small">Trackers stay blocked. Their servers learn your IP address and when you open their mail.</span></span>
+                  <span class="tail"><button class="quiet" onclick={() => void showImagesFrom(who.emails, false)}>Block</button></span>
+                {:else}
+                  <span class="stack"><span>Remote images are blocked</span><span class="mute small">As in all mail: a message shows them once you say.</span></span>
+                  {#if imagesFrom === false}<span class="tail"><button class="quiet" onclick={() => void showImagesFrom(who.emails, true)}>Always show</button></span>{/if}
+                {/if}
               </div>
+              {#if imagesFailed}<p class="problem" role="alert">{imagesFailed}</p>{/if}
             </section>
           {/if}
           {#if who.notes}

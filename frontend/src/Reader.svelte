@@ -482,6 +482,8 @@
         starred = messages.some((m) => m.starred)
         labelled = [...new Set(messages.flatMap((m) => m.labels ?? []))]
         loading = false
+        // Mail from a sender whose images the user said to show shows them as it opens.
+        for (const m of messages) if (showsAtOnce(m)) void showImages(m)
         snoozing = false
         snoozedUntil = ''
         Accounts.SnoozedUntil(opening.name, opening.thread).then(
@@ -505,21 +507,41 @@
 
   // A message's remote images, shown when the user says (ADR 0007): Go fetches them, minus
   // trackers, and shows the message again in a new frame.
-  let showingImages = $state('')
+  let showingImages = $state<string[]>([])
   let triedImages = $state<string[]>([])
   let imagesFailed = $state<{ id: string; why: string } | null>(null)
   async function showImages(m: Message) {
-    showingImages = m.id
+    showingImages = [...showingImages, m.id]
     imagesFailed = null
     try {
-      const shown = await Accounts.ShowImages(account, threadID, m.id, m.frame, view)
+      // The frame it is shown in now, which may be newer than the one it was asked with.
+      const frame = messages.find((x) => x.id === m.id)?.frame ?? m.frame
+      const shown = await Accounts.ShowImages(account, threadID, m.id, frame, view)
       messages = messages.map((x) => (x.id === m.id ? { ...x, frame: shown.frame, blocked: shown.blocked, trackers: shown.trackers, shown: shown.shown } : x))
       triedImages = [...triedImages, m.id]
     } catch (error) {
       imagesFailed = { id: m.id, why: reason(error) }
     } finally {
-      showingImages = ''
+      showingImages = showingImages.filter((id) => id !== m.id)
     }
+  }
+  // Whether a message's images show as it opens: its sender's always do, unless the mail failed
+  // the sender check, as mail made to look like theirs would, or came encrypted.
+  const showsAtOnce = (m: Message) => m.imagesFrom && !m.senderFailed && !m.protection?.encrypted && !m.shown && imagesSaid(m, false, false).offer
+  // Always, or no longer, for a sender: every account remembers them. Their messages open now
+  // show their images at once; saying no more leaves those shown until the conversation
+  // opens again.
+  async function imagesFrom(m: Message, show: boolean) {
+    imagesFailed = null
+    const email = m.from.email.toLowerCase()
+    try {
+      await Accounts.ShowImagesFrom([email], show)
+    } catch (error) {
+      imagesFailed = { id: m.id, why: reason(error) }
+      return
+    }
+    messages = messages.map((x) => (x.from.email.toLowerCase() === email ? { ...x, imagesFrom: show } : x))
+    for (const x of messages) if (showsAtOnce(x)) void showImages(x)
   }
 
   // A link clicked in a message: Go holds it, and opens it only once the user agrees here.
@@ -779,13 +801,24 @@
                 <Icon name="image" />
                 <span class="said">
                   <span>{images.line}</span>
-                  {#if images.offer && !m.shown}<span class="hint">Showing them tells the sender's servers your IP address and when you opened this message.</span>{/if}
+                  {#if m.imagesFrom && m.senderFailed && !m.protection?.encrypted}
+                    <span class="hint">You said to show images from {person(m.from)}, but not here: their address couldn't be confirmed as this message's sender.</span>
+                  {:else if m.imagesFrom}
+                    <span class="hint">Images from {person(m.from)} always show.</span>
+                  {:else if images.offer && !m.shown}
+                    <span class="hint">Showing them tells the sender's servers your IP address and when you opened this message.</span>
+                  {/if}
                   {#if imagesFailed?.id === m.id}<span class="why" role="alert">{imagesFailed.why}</span>{/if}
                 </span>
                 {#if images.offer}
-                  <button class="quiet" disabled={showingImages !== ''} onclick={() => void showImages(m)}
-                    >{showingImages === m.id ? 'Showing…' : triedImages.includes(m.id) || m.shown ? 'Try again' : 'Show images'}</button
+                  <button class="quiet" disabled={showingImages.includes(m.id)} onclick={() => void showImages(m)}
+                    >{showingImages.includes(m.id) ? 'Showing…' : triedImages.includes(m.id) || m.shown ? 'Try again' : 'Show images'}</button
                   >
+                {/if}
+                {#if m.imagesFrom && !m.protection?.encrypted}
+                  <button class="quiet" onclick={() => void imagesFrom(m, false)}>Stop</button>
+                {:else if (images.offer || m.shown > 0) && !m.protection?.encrypted}
+                  <button class="quiet" title="Show images from {m.from.email} from now on" onclick={() => void imagesFrom(m, true)}>Always for this sender</button>
                 {/if}
               </div>
             {/if}

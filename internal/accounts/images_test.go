@@ -204,3 +204,81 @@ func TestThePicturesKeptAreCapped(t *testing.T) {
 		t.Error("a copy changed what is held")
 	}
 }
+
+// A sender the user said to show images from has their mail show them as it opens, unless
+// Gmail couldn't confirm it came from them; saying no more takes it back.
+func TestASendersImagesShowOnceTheUserSays(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.frames = &framer{}
+		account := accounttest.New(1, accounttest.Small)
+		var received []accounttest.Message
+		var sent accounttest.Message
+		for n := 0; len(received) < 2 || sent.ID == ""; n++ {
+			m := account.Message(n)
+			switch {
+			case m.Has("SENT") && !m.Has("DRAFT") && sent.ID == "":
+				sent = m
+			case m.Has("INBOX") && !m.Has("SENT") && !m.Has("SPAM") && !m.Has("TRASH") && len(received) < 2 &&
+				!slices.ContainsFunc(received, func(o accounttest.Message) bool { return o.ThreadID == m.ThreadID || o.From.Email == m.From.Email }):
+				received = append(received, m)
+			}
+		}
+		trusted, forged := received[0], received[1]
+		r.google.gmail.Authenticate(forged.ID, "mx.google.com; spf=pass smtp.mailfrom=a@relay.example; dmarc=fail (p=REJECT) header.from=bank.example")
+
+		s := r.service(t)
+		defer s.stop()
+		if err := s.SaveClient(oauth.ID, oauth.Secret); err != nil {
+			t.Fatal(err)
+		}
+		a, err := s.SignIn(t.Context(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		settle(t, s)
+		synctest.Wait()
+		opened := func(m accounttest.Message) Message {
+			t.Helper()
+			messages, err := s.Open(t.Context(), a.Name, m.ThreadID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.IndexFunc(messages, func(o Message) bool { return o.ID == m.ID })
+			if i < 0 {
+				t.Fatalf("%s isn't in its conversation", m.ID)
+			}
+			return messages[i]
+		}
+		if got := opened(trusted); got.ImagesFrom || got.SenderFailed {
+			t.Errorf("images show before the user said: %+v", got)
+		}
+
+		everyone := []string{strings.ToUpper(trusted.From.Email), forged.From.Email, sent.From.Email}
+		if err := s.ShowImagesFrom(t.Context(), everyone, true); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.ImagesFrom(t.Context(), []string{"nobody@example.com", trusted.From.Email}); err != nil || !ok {
+			t.Errorf("ImagesFrom = %v, %v: want true", ok, err)
+		}
+		if got := opened(trusted); !got.ImagesFrom || got.SenderFailed {
+			t.Errorf("an allowed sender's mail: imagesFrom %v, senderFailed %v", got.ImagesFrom, got.SenderFailed)
+		}
+		if got := opened(forged); !got.ImagesFrom || !got.SenderFailed {
+			t.Errorf("mail Gmail couldn't confirm came from an allowed sender: imagesFrom %v, senderFailed %v", got.ImagesFrom, got.SenderFailed)
+		}
+		if got := opened(sent); got.ImagesFrom {
+			t.Errorf("mail the user sent: imagesFrom %v", got.ImagesFrom)
+		}
+
+		if err := s.ShowImagesFrom(t.Context(), []string{trusted.From.Email}, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := opened(trusted); got.ImagesFrom {
+			t.Errorf("images still show once the user said no more: %+v", got)
+		}
+		if ok, err := s.ImagesFrom(t.Context(), []string{trusted.From.Email}); err != nil || ok {
+			t.Errorf("ImagesFrom = %v, %v: want false", ok, err)
+		}
+	})
+}

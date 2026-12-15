@@ -47,6 +47,11 @@ type Message struct {
 	Blocked  int `json:"blocked"`
 	Trackers int `json:"trackers"`
 	Shown    int `json:"shown"`
+	// ImagesFrom says the user said to show its sender's remote images (ShowImagesFrom). The
+	// page shows them as it opens, unless SenderFailed: its provider found it failed the
+	// sender check, as mail made to look like theirs would. Never in encrypted mail.
+	ImagesFrom   bool `json:"imagesFrom"`
+	SenderFailed bool `json:"senderFailed"`
 	// Invitation is the event it invites the account to, when it is an invitation to one
 	// kept here; nil otherwise.
 	Invitation *Invitation `json:"invitation"`
@@ -171,6 +176,8 @@ func (s *Service) open(ctx context.Context, name, threadID, messageID, view stri
 						m.Trackers++
 					}
 				}
+				m.ImagesFrom = imagesFrom(ctx, db, h)
+				m.SenderFailed = h.Auth == store.AuthFail
 				shown = append(shown, m.Frame)
 				m.Invitation = invitation(ctx, db, r.body.Invitation, s.o.Now())
 			}

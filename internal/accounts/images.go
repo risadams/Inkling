@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/risadams/inkling/internal/clean"
+	"github.com/risadams/inkling/internal/store"
 	"github.com/risadams/inkling/internal/trackers"
 )
 
@@ -262,4 +263,62 @@ func weigh(pictures map[string]clean.Image) int {
 		n += len(img.Data)
 	}
 	return n
+}
+
+// ImagesFrom says whether the user said to show the remote images in mail from any of these
+// addresses, in any account open now.
+func (s *Service) ImagesFrom(ctx context.Context, addresses []string) (bool, error) {
+	for _, db := range s.openStores() {
+		for _, address := range addresses {
+			if ok, err := db.ShowsImagesFrom(ctx, address); err != nil || ok {
+				return ok, err
+			}
+		}
+	}
+	return false, nil
+}
+
+// ShowImagesFrom says to show, or no longer to show, the remote images in mail from these
+// addresses, in every account open now: one person's mail shows its images, or doesn't,
+// whichever account it came to. Trackers stay blocked either way.
+func (s *Service) ShowImagesFrom(ctx context.Context, addresses []string, show bool) error {
+	stores := s.openStores()
+	if len(stores) == 0 {
+		return errors.New("no account is open yet")
+	}
+	for _, db := range stores {
+		for _, address := range addresses {
+			if err := db.ShowImagesFrom(ctx, address, show); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// openStores are the databases of the accounts open now.
+func (s *Service) openStores() []*store.Store {
+	s.mu.Lock()
+	syncs := make([]*syncing, 0, len(s.syncs))
+	for _, y := range s.syncs {
+		syncs = append(syncs, y)
+	}
+	s.mu.Unlock()
+	var stores []*store.Store
+	for _, y := range syncs {
+		if db := y.database(); db != nil {
+			stores = append(stores, db)
+		}
+	}
+	return stores
+}
+
+// imagesFrom says whether the user said to show the images from a message's sender. Mail the
+// user sent or is writing has none to show.
+func imagesFrom(ctx context.Context, db *store.Store, h store.Header) bool {
+	if h.From.Email == "" || slices.Contains(h.Labels, "SENT") || slices.Contains(h.Labels, "DRAFT") {
+		return false
+	}
+	remembered, err := db.ShowsImagesFrom(ctx, h.From.Email)
+	return err == nil && remembered
 }

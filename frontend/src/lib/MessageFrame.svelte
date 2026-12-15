@@ -10,8 +10,12 @@
   const src = $derived(prefs.messageText === MESSAGE_TEXT.start ? address : `${address}?text=${String(prefs.messageText)}`)
 </script>
 
+<!-- A new address is a new frame, not the old one sent elsewhere: changing a frame's src while
+     it loads can leave it blank, and each change would be a step in the window's history. -->
 {#if isMessageAddress(address)}
-  <iframe {src} {title} {...MESSAGE_FRAME}></iframe>
+  {#key src}
+    <iframe {src} {title} {...MESSAGE_FRAME}></iframe>
+  {/key}
 {/if}
 
 <style>

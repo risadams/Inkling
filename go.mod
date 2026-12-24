@@ -14,14 +14,14 @@ require (
 	github.com/emersion/go-webdav v0.8.1
 	github.com/keybase/go-keychain v0.0.1
 	github.com/ncruces/go-sqlite3 v0.39.0
-	github.com/smallstep/pkcs7 v0.2.3
+	github.com/smallstep/pkcs7 v0.3.0
 	github.com/tdewolff/parse/v2 v2.25.0
 	github.com/teambition/rrule-go v1.8.2
 	github.com/wailsapp/wails/v3 v3.1.0
-	github.com/zalando/go-keyring v0.2.8
-	golang.org/x/net v0.63.0
+	github.com/zalando/go-keyring v0.2.9
+	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
@@ -35,7 +35,7 @@ require (
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
 	lukechampine.com/adiantum v1.1.1 // indirect
 )
